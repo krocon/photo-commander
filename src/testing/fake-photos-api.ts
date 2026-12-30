@@ -1,6 +1,6 @@
 import { Injectable } from '@angular/core';
 import { cancelled, FsError } from '../app/core/errors/fs-error';
-import { ImagesApi } from '../app/core/photos/images-api';
+import { ImagesApi, versionOf } from '../app/core/photos/images-api';
 import { PhotosApi } from '../app/core/photos/photos-api';
 import {
   MetaEvent,
@@ -96,11 +96,11 @@ export class FakePhotosApi extends PhotosApi {
 @Injectable()
 export class FakeImagesApi extends ImagesApi {
   thumbUrl(scanId: string, photo: PhotoEntry, size: number): string {
-    return `thumb/${scanId}.${photo.id}.${size}?v=${photo.modifiedMs}`;
+    return `thumb/${scanId}.${photo.id}.${size}?v=${versionOf(photo)}`;
   }
 
   photoUrl(scanId: string, photo: PhotoEntry, width: number): string {
-    return `photo/${scanId}.${photo.id}.${width}?v=${photo.modifiedMs}`;
+    return `photo/${scanId}.${photo.id}.${width}?v=${versionOf(photo)}`;
   }
 
   downloadUrl(scanId: string, photo: PhotoEntry): string {

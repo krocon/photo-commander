@@ -135,7 +135,7 @@ const TOUCH: PointerEventInit = { pointerType: 'touch' };
 describe('Viewer: images', () => {
   it('shows the thumbnail at once and lays the sharp image over it', async () => {
     const { images, shown } = await setup();
-    expect(images.addresses[0]).toBe('thumb/scan-1.id-IMG_0001.jpg.256?v=1700000000000');
+    expect(images.addresses[0]).toBe('thumb/scan-1.id-IMG_0001.jpg.256?v=1700000000000-1000');
     expect(images.sharp).toEqual(['IMG_0001 1600']);
     expect(shown()).toEqual([]);
     images.load('thumb/scan-1.id-IMG_0001', 256, 171);
@@ -259,9 +259,9 @@ describe('Viewer: failures', () => {
     await pass(400);
     expect(notices.spoken()).toContain('This photo cannot be shown.');
     await pass(2000);
-    images.fail('IMG_0001.jpg.1600?v=1700000000000&retry=1');
+    images.fail('IMG_0001.jpg.1600?v=1700000000000-1000&retry=1');
     await pass(4000);
-    images.fail('IMG_0001.jpg.1600?v=1700000000000&retry=2');
+    images.fail('IMG_0001.jpg.1600?v=1700000000000-1000&retry=2');
     const asked = images.made.length;
     await pass(60_000);
     expect(images.made).toHaveLength(asked);

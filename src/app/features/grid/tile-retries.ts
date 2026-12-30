@@ -1,7 +1,7 @@
 /**
  * Images that failed, by address: asked for again after a pause (busy backend → 503, a sleeping
  * NAS), {@link RETRIES} times; `retry=n` makes the browser load them again. A changed photo has a
- * new address (`?v=<mtime>`) and gets a fresh chance. From comic-commander-tauri
+ * new address (`?v=<mtime>-<size>`) and gets a fresh chance. From comic-commander-tauri
  * `features/grid/cover-retries.ts`.
  */
 export const RETRIES = 2;

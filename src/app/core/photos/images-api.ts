@@ -19,9 +19,14 @@ export function photoWidthFor(px: number): PhotoWidth {
   return PHOTO_WIDTHS.find((s) => s >= px) ?? 0;
 }
 
+/** Tells a changed photo from the one before. Some programs keep the time of a file they change. */
+export function versionOf(photo: PhotoEntry): string {
+  return `${photo.modifiedMs ?? 0}-${photo.size}`;
+}
+
 /**
  * The addresses of the images (design 001 §4.3): ids of the scan and the photo, never a path.
- * `?v=<mtime>`: a changed photo gets a new address, everything else stays in the cache.
+ * `?v=<mtime>-<size>`: a changed photo gets a new address, everything else stays in the cache.
  */
 export abstract class ImagesApi {
   abstract thumbUrl(scanId: string, photo: PhotoEntry, size: ThumbSize): string;
@@ -33,11 +38,11 @@ export abstract class ImagesApi {
 @Injectable()
 export class BackendImagesApi extends ImagesApi {
   thumbUrl(scanId: string, photo: PhotoEntry, size: ThumbSize): string {
-    return `${imageUrl('thumb', `${scanId}.${photo.id}.${size}`)}?v=${photo.modifiedMs ?? 0}`;
+    return `${imageUrl('thumb', `${scanId}.${photo.id}.${size}`)}?v=${versionOf(photo)}`;
   }
 
   photoUrl(scanId: string, photo: PhotoEntry, width: PhotoWidth): string {
-    return `${imageUrl('photo', `${scanId}.${photo.id}.${width}`)}?v=${photo.modifiedMs ?? 0}`;
+    return `${imageUrl('photo', `${scanId}.${photo.id}.${width}`)}?v=${versionOf(photo)}`;
   }
 
   downloadUrl(scanId: string, photo: PhotoEntry): string {

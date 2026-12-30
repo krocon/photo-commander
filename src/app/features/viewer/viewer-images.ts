@@ -10,7 +10,13 @@ import {
   untracked,
 } from '@angular/core';
 import { toFsError } from '../../core/errors/fs-error';
-import { ImagesApi, photoWidthFor, PhotoWidth, thumbSizeFor } from '../../core/photos/images-api';
+import {
+  ImagesApi,
+  photoWidthFor,
+  PhotoWidth,
+  thumbSizeFor,
+  versionOf,
+} from '../../core/photos/images-api';
 import { PhotosApi } from '../../core/photos/photos-api';
 import { PhotoEntry } from '../../core/photos/photos.models';
 import { SettingsStore } from '../../core/settings/settings.store';
@@ -302,7 +308,7 @@ export class ViewerImages {
 }
 
 function keyOf(photo: PhotoEntry): string {
-  return `${photo.id} ${photo.modifiedMs}`;
+  return `${photo.id} ${versionOf(photo)}`;
 }
 
 function idOf(photo: string, width: Width): string {
