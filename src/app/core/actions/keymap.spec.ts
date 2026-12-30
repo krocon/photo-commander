@@ -1,0 +1,84 @@
+import { ActionContext, ACTIONS, CONTEXTS } from './action-catalog';
+import { ACTION_LABELS_DE } from './action-catalog.de';
+import { buildKeymap } from './keymap';
+import { normalizeChord } from './shortcut';
+
+const SYSTEMS = ['mac', 'other'] as const;
+
+/** Reachable without a key of their own: buttons, the palette and the menu lead there. */
+const WITHOUT_KEY = [
+  /^view\.(fit|names|badges|folders)$/,
+  /^photos\.(sort|format)\./,
+  /^app\.about$/,
+  /^app\.focusMenu$/,
+];
+
+describe('keymap', () => {
+  it('has only known actions, each in its own context, and valid chords', () => {
+    for (const os of SYSTEMS) {
+      const k = buildKeymap(os);
+      expect(k.notes).toEqual([]);
+      const contextOf = new Map(ACTIONS.map((a) => [a.id, a.context]));
+      for (const ctx of CONTEXTS) {
+        for (const [chord, id] of k.byContext[ctx]) expect(contextOf.get(id), chord).toBe(ctx);
+      }
+    }
+  });
+
+  it('gives every action a key, except the ones listed here', () => {
+    const k = buildKeymap('other');
+    const missing = ACTIONS.filter((a) => !a.builtin && !k.chords.has(a.id)).map((a) => a.id);
+    expect(missing.filter((id) => !WITHOUT_KEY.some((r) => r.test(id)))).toEqual([]);
+  });
+
+  it('never binds a key the table handles itself while the grid has the focus (A29)', () => {
+    const builtin = ACTIONS.flatMap((a) => a.builtin ?? []);
+    expect(builtin).toContain('Space');
+    for (const os of SYSTEMS) {
+      const k = buildKeymap(os);
+      for (const ctx of ['grid', 'global'] satisfies ActionContext[]) {
+        for (const key of builtin) {
+          expect(k.byContext[ctx].has(normalizeChord(key, os)!), `${ctx} ${key}`).toBe(false);
+        }
+      }
+    }
+  });
+
+  it('a global shortcut works in the large view, unless the large view uses the key', () => {
+    const k = buildKeymap('other');
+    const taken = [...k.byContext.viewer.keys()].filter((c) => k.byContext.global.has(c));
+    // D opens the large view and moves the photo in it (E6); g closes it either way
+    expect(taken.sort()).toEqual(['Mod++', 'Mod+-', 'Mod+0', 'Mod+=', 'd', 'g']);
+  });
+
+  it('differs per OS where it must', () => {
+    expect(buildKeymap('mac').byContext.global.get('Mod+Ctrl+f')).toBe('view.fullscreen');
+    expect(buildKeymap('other').byContext.global.get('F10')).toBe('app.focusMenu');
+    expect(buildKeymap('mac').byContext.global.has('F10')).toBe(false);
+  });
+
+  it('applies the user overrides', () => {
+    const k = buildKeymap('other', {
+      'viewer.next': ['n', 'Ctrl+Shift+N'],
+      'app.palette': [],
+      'viewer.prev': ['z'],
+      nope: ['x'],
+      'viewer.close': ['Hyper+x'],
+      'grid.move': ['x'],
+    });
+    expect(k.byContext.viewer.get('n')).toBe('viewer.next');
+    expect(k.byContext.viewer.get('Mod+Shift+n')).toBe('viewer.next');
+    expect(k.byContext.viewer.get('k')).toBeUndefined();
+    // taken over by another action of the same context
+    expect(k.byContext.viewer.get('z')).toBe('viewer.prev');
+    expect(k.chords.get('app.palette')).toBeUndefined();
+    // the keys of the table cannot be changed
+    expect(k.notes).toHaveLength(3);
+  });
+
+  it('every id is unique and has a German label', () => {
+    const ids = ACTIONS.map((a) => a.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(Object.keys(ACTION_LABELS_DE).sort()).toEqual([...ids].sort());
+  });
+});
