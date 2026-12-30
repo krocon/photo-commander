@@ -1,0 +1,66 @@
+@if (viewer.photo(); as photo) {
+  @if (!layout.focusMode()) {
+    <!-- a click on a button does not take the keyboard away from the photo -->
+    <div
+      #bar
+      class="bar"
+      role="group"
+      [attr.aria-label]="t.toolbar"
+      (mousedown)="$event.preventDefault()"
+      (pointerdown)="wake()"
+      (pointerenter)="hover($event, true)"
+      (pointerleave)="hover($event, false)"
+    >
+      <p class="title">
+        <bdi class="name" [title]="photo.rel">{{ photo.name }}</bdi>
+        <span class="count" aria-hidden="true">{{
+          t.count(photos.photoIndex() + 1, photos.visible().length)
+        }}</span>
+        <span class="visually-hidden">{{
+          t.position(photos.photoIndex() + 1, photos.visible().length)
+        }}</span>
+      </p>
+      <div class="tools">
+        <div class="set">
+          <app-action-button action="viewer.prev" icon="back" />
+          <app-action-button action="viewer.next" icon="forward" />
+        </div>
+        <div class="set">
+          <app-action-button action="viewer.zoomOut" icon="zoomOut" />
+          <span class="percent">{{
+            viewer.percent() === null ? '' : t.percent(viewer.percent()!)
+          }}</span>
+          <app-action-button action="viewer.zoomIn" icon="zoomIn" />
+          <app-action-button action="viewer.fit" icon="fit" />
+          <app-action-button action="viewer.toggleActual" icon="actual" />
+        </div>
+        <div class="set">
+          <app-action-button action="viewer.rotateLeft" icon="rotateLeft" />
+          <app-action-button action="viewer.rotateRight" icon="rotateRight" />
+        </div>
+        <div class="set">
+          <app-action-button
+            action="viewer.slideshow"
+            [icon]="viewer.playing() ? 'pause' : 'play'"
+          />
+          <app-action-button action="viewer.filmstrip" icon="filmstrip" />
+          <app-action-button action="viewer.toolbar" icon="pin" />
+        </div>
+        <div class="set">
+          <app-action-button action="photo.download" icon="download" />
+          <app-action-button action="photo.reveal" icon="reveal" />
+          <app-action-button action="photo.openExternal" icon="external" />
+        </div>
+        <div class="set">
+          <app-action-button action="view.inspector" icon="info" />
+          <app-action-button action="view.fullscreen" icon="fullscreen" />
+        </div>
+      </div>
+      <app-action-button action="viewer.close" icon="close" />
+    </div>
+  }
+  <app-viewer-stage (tapped)="tapped()" />
+  @if (filmstrip()) {
+    <app-filmstrip />
+  }
+}

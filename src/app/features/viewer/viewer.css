@@ -1,0 +1,103 @@
+/* the large view is dark in every colour scheme: what the shared buttons use follows its tokens */
+:host {
+  --color-text: var(--color-viewer-text);
+  --color-text-muted: color-mix(in srgb, var(--color-viewer-text) 80%, var(--color-viewer-bg));
+  --color-hover: color-mix(in srgb, var(--color-viewer-text) 20%, var(--color-viewer-bg));
+  --color-accent: var(--color-viewer-text);
+  --color-focus: var(--color-viewer-text);
+  color-scheme: dark;
+  position: relative;
+  display: grid;
+  grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr);
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--color-viewer-bg);
+  color: var(--color-viewer-text);
+}
+
+app-viewer-stage {
+  grid-row: 2;
+}
+
+app-filmstrip {
+  grid-row: 3;
+}
+
+/* the photo is alone now; its focus frame comes back with the next key that moves the focus */
+:host(.idle) app-viewer-stage {
+  outline: none;
+  cursor: none;
+}
+
+/* floats over the photo; pinned it has its own row, so that it never covers anything */
+.bar {
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: 1;
+  container: viewer-bar / inline-size;
+  flex-wrap: wrap;
+  column-gap: var(--space-3);
+  min-height: var(--toolbar-height);
+  padding: env(safe-area-inset-top) max(var(--space-2), env(safe-area-inset-right)) 0
+    max(var(--space-3), env(safe-area-inset-left));
+  background: var(--color-viewer-bar);
+  backdrop-filter: blur(10px);
+  transition: opacity 0.15s ease-out;
+}
+
+:host(.pinned) .bar {
+  position: relative;
+  grid-row: 1;
+}
+
+/* still there for the keyboard: the focus brings it back */
+:host(.idle:not(.pinned)) .bar:not(:focus-within) {
+  opacity: 0;
+  pointer-events: none;
+  transition-duration: 0.4s;
+}
+
+.bar,
+.tools,
+.set,
+.title {
+  display: flex;
+  align-items: center;
+}
+
+.title {
+  flex: 1 1 10rem;
+  gap: var(--space-2);
+  min-width: 0;
+  margin: 0;
+}
+
+.name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.count {
+  color: var(--color-text-muted);
+}
+
+.tools {
+  flex-wrap: wrap;
+  column-gap: var(--space-3);
+}
+
+.percent {
+  min-width: 3.4em;
+  text-align: center;
+}
+
+/* a narrow window: name and "close" first, the tools below them */
+@container viewer-bar (width < 640px) {
+  .tools {
+    order: 1;
+    flex-basis: 100%;
+    column-gap: var(--space-1);
+  }
+}
