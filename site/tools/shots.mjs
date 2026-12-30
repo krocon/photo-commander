@@ -140,15 +140,11 @@ try {
       await show('2025');
       await select('PHC_1622.jpg');
     },
+    /** Justified rows and nothing else. */
     async focus() {
-      await open(WIDE, { 'grid.fit': 'cover', 'grid.names': false, 'grid.badges': false, 'grid.tileWidth': 380 });
+      await open(WIDE, { 'grid.justified': true, 'grid.names': false, 'grid.badges': false, 'grid.tileWidth': 400 });
       await page.key('h');
-      await sleep(500);
-      // only for version 1.0.0: with reduced motion its grid stays cut off at the old size here
-      await page.size(WIDE[0], WIDE[1] - 1, WIDE[2]);
-      await sleep(500);
-      await page.size(...WIDE);
-      await sleep(500);
+      await sleep(600);
       await settled();
     },
     async shortcuts() {

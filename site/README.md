@@ -27,9 +27,10 @@ Lokal ansehen: `python3 -m http.server 4899 --bind 127.0.0.1 --directory site`, 
 ## Bei jedem Release prüfen
 
 - **Erst veröffentlichen, dann hochladen.** Die Download-Links zeigen auf `releases/download/v<Version>/…` und gehen erst, wenn
-  das GitHub-Release kein Entwurf mehr ist. Das Image auf ghcr.io ist davon unabhängig (für 1.0.0 schon öffentlich).
+  das GitHub-Release kein Entwurf mehr ist. Auch das Image auf ghcr.io entsteht erst beim
+  Veröffentlichen.
 - **Version:** im Block `release` in `index.html`. Das Skript setzt sie in alle Links und Texte ein. Für Besucher ohne JavaScript
-  steht sie noch einmal in den Links: `1.0.0` in `index.html` überall ersetzen, dann passt beides.
+  steht sie noch einmal in den Links: die alte Nummer in `index.html` überall ersetzen, dann passt beides.
 - **Dateinamen:** Sie folgen dem Muster von Tauri; GitHub macht aus dem Leerzeichen in „Photo Commander“ einen Punkt. Mit den
   echten Namen vergleichen und jeden Link einmal aufrufen:
 
@@ -39,9 +40,9 @@ Lokal ansehen: `python3 -m http.server 4899 --bind 127.0.0.1 --directory site`, 
     while read -r u; do echo "$(curl -sIL -o /dev/null -w '%{http_code}' "$u") $u"; done
   ```
 
-- **Signierung:** Über macOS sagt die Seite nichts. Signieren und Notarisieren ist für 1.0.0 vorbereitet, hängt aber an den
-  Secrets des Repos (`docs/release.md`). Wenn es gelaufen ist, darf es unter „Version …“ stehen. Dort steht jetzt, dass die Pakete
-  für Windows und Linux nicht signiert sind und noch niemand sie von Hand ausprobiert hat: streichen, sobald es nicht mehr stimmt.
+- **Signierung:** Unter „Version …“ steht, dass die macOS-App signiert und von Apple notarisiert ist (der Release-Workflow
+  prüft das und schlägt sonst fehl) und dass die Pakete für Windows und Linux nicht signiert sind und noch niemand sie von
+  Hand ausprobiert hat: streichen, sobald es nicht mehr stimmt.
 - **Docker:** Der Befehl muss zu `docs/server.md` passen.
 - **Aussagen:** RAW, Formate, 250.000 Fotos, Systemversionen – was hier steht, muss auch in der README stehen.
 
