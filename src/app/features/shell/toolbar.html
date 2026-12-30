@@ -91,5 +91,8 @@
     <button type="button" class="btn quiet" appAction="app.settings">
       <app-icon name="settings" />
     </button>
+    @if (inBrowser) {
+      <app-popup-menu icon="dots" place="end" [label]="t.more" [items]="rest()" />
+    }
   }
 </div>

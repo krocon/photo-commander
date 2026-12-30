@@ -1,0 +1,90 @@
+/* where it lies and how high it may be says whoever shows it */
+:host {
+  display: block;
+  box-sizing: border-box;
+  width: max-content;
+  min-width: 11rem;
+  max-width: min(24rem, calc(100vw - 2 * var(--space-2)));
+  overflow: auto;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-popup);
+  color: var(--color-text);
+}
+
+ul {
+  margin: 0;
+  padding: var(--space-1);
+  list-style: none;
+
+  /* it has the focus only until the first arrow key marks an entry */
+  &:focus {
+    outline: none;
+  }
+}
+
+li[tabindex] {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--control-height);
+  padding: var(--space-1) var(--space-2) var(--space-1) var(--space-1);
+  border-radius: var(--radius);
+  cursor: default;
+
+  &:hover,
+  &:focus {
+    background: var(--color-hover);
+  }
+
+  &:focus-visible {
+    outline-offset: -2px;
+  }
+
+  &[aria-disabled] {
+    color: var(--color-text-muted);
+  }
+}
+
+.check {
+  display: inline-flex;
+  flex: none;
+  width: 16px;
+  color: var(--color-accent);
+}
+
+.label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+small {
+  display: block;
+  overflow: hidden;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-small);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+kbd {
+  color: var(--color-text-muted);
+  font: inherit;
+  font-size: var(--font-size-small);
+}
+
+[role='separator'] {
+  height: 1px;
+  margin: var(--space-1) 0;
+  background: var(--color-border);
+}
+
+/* nobody types a shortcut on a touch screen */
+@media (pointer: coarse) {
+  kbd {
+    display: none;
+  }
+}

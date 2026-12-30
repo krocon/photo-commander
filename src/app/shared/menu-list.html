@@ -1,0 +1,32 @@
+<ul #list role="menu" tabindex="-1" [attr.aria-label]="label()" (keydown)="onKey($event)">
+  @for (item of items(); track item?.key ?? $index) {
+    @if (item) {
+      <!-- the keys are handled for all entries at once, above -->
+      <!-- eslint-disable-next-line @angular-eslint/template/click-events-have-key-events -->
+      <li
+        [attr.role]="role(item)"
+        tabindex="-1"
+        [attr.aria-checked]="item.checked ?? null"
+        [attr.aria-disabled]="item.disabled ? true : null"
+        (click)="choose(item)"
+      >
+        <span class="check" aria-hidden="true">
+          @if (item.checked) {
+            <app-icon name="check" [size]="14" />
+          }
+        </span>
+        <span class="label" [title]="item.detail ?? ''">
+          {{ item.label }}
+          @if (item.detail) {
+            <small>{{ item.detail }}</small>
+          }
+        </span>
+        @if (item.shortcut) {
+          <kbd aria-hidden="true">{{ item.shortcut }}</kbd>
+        }
+      </li>
+    } @else {
+      <li role="separator"></li>
+    }
+  }
+</ul>

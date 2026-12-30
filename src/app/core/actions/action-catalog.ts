@@ -113,6 +113,7 @@ export const ACTIONS: readonly ActionDef[] = [
   grid('grid.ends', 'First or last photo', { ...quiet, builtin: ['Home', 'End'] }),
   grid('grid.pages', 'One page up or down', { ...quiet, builtin: ['PageUp', 'PageDown'] }),
   grid('grid.open', 'Open photo or folder', { ...quiet, builtin: ['Enter', 'Space'] }),
+  grid('grid.menu', 'Context menu', quiet),
   // the photo with the focus; also in the large view
   photo('photo.download', 'Download original'),
   photo('photo.reveal', revealText()),
@@ -126,6 +127,7 @@ export const ACTIONS: readonly ActionDef[] = [
   tree('tree.first', 'First folder', quiet),
   tree('tree.last', 'Last folder', quiet),
   tree('tree.open', 'Show the photos of the folder', quiet),
+  tree('tree.menu', 'Context menu', quiet),
   // large view
   viewer('viewer.right', 'Next photo, or move right when zoomed in', move),
   viewer('viewer.left', 'Previous photo, or move left when zoomed in', move),
@@ -149,6 +151,7 @@ export const ACTIONS: readonly ActionDef[] = [
   viewer('viewer.filmstrip', 'Filmstrip'),
   viewer('viewer.space', 'Slide show or next photo (see settings)', quiet),
   viewer('viewer.slideshow', 'Slide show'),
+  viewer('viewer.menu', 'Context menu', quiet),
   viewer('viewer.close', 'Back to the grid'),
   // app
   app('app.palette', 'Command palette…', quiet),

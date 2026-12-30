@@ -7,6 +7,7 @@ import { PhotoEntry } from '../../core/photos/photos.models';
 import { SettingsStore } from '../../core/settings/settings.store';
 import { DialogService } from '../../shared/dialog/dialog.service';
 import { NoticeService } from '../../shared/notices';
+import { ContextMenuService } from '../menus/context-menu.service';
 import { PhotosStore } from '../photos/photos.store';
 import { LayoutStore } from '../shell/layout.store';
 import { ViewActions } from '../shell/view-actions';
@@ -524,6 +525,86 @@ describe('Viewer: keys and pointers', () => {
     drag([[500, 400]], TOUCH);
     await pass(DOUBLE_MS);
     expect(el.querySelector('.bar')).not.toBeNull();
+  });
+});
+
+describe('Viewer: context menu', () => {
+  const right = (stage: Element, init: MouseEventInit = { button: 2 }) => {
+    const e = new MouseEvent('contextmenu', { clientX: 70, clientY: 80, bubbles: true, ...init });
+    stage.dispatchEvent(e);
+  };
+
+  it('has zoom, rotation, slide show and what else is to do with a photo', async () => {
+    const { stage, viewer } = await setup();
+    const menus = TestBed.inject(ContextMenuService);
+    right(stage);
+    expect(menus.open()).toMatchObject({
+      label: 'IMG_0001.jpg',
+      anchor: { x: 70, top: 80, bottom: 80 },
+      keyboard: false,
+      before: stage,
+    });
+    expect(
+      menus
+        .open()!
+        .items()
+        .map((i) => i?.key ?? '-'),
+    ).toEqual([
+      'viewer.toggleActual',
+      'viewer.zoomIn',
+      'viewer.zoomOut',
+      '-',
+      'viewer.rotateLeft',
+      'viewer.rotateRight',
+      '-',
+      'viewer.slideshow',
+      'view.inspector',
+      '-',
+      'photo.download',
+      'photo.copyPath',
+      '-',
+      'viewer.close',
+    ]);
+    menus.close();
+    expect(viewer.open()).toBe(true);
+  });
+
+  it('opens in the middle of the photo by key', async () => {
+    const { stage, run } = await setup();
+    const menus = TestBed.inject(ContextMenuService);
+    vi.spyOn(stage, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 100, 1000, 600));
+    run('viewer.menu');
+    const wanted = { anchor: { x: 500, top: 400, bottom: 400 }, keyboard: true };
+    expect(menus.open()).toMatchObject(wanted);
+    menus.close();
+    right(stage, { button: 0 });
+    expect(menus.open()).toMatchObject(wanted);
+  });
+
+  it('the finger that opened it is no tap', async () => {
+    const { el, stage, pointer } = await setup();
+    const idle = () => el.classList.contains('idle');
+    pointer('pointerdown', 100, 100, { pointerType: 'touch' });
+    right(stage);
+    pointer('pointerup', 100, 100, { pointerType: 'touch' });
+    await pass(DOUBLE_MS + 1);
+    expect(idle()).toBe(false);
+  });
+
+  it('the slide show waits: the menu is about the photo it was opened for', async () => {
+    const { images, run, store, stage } = await setup();
+    const menus = TestBed.inject(ContextMenuService);
+    images.load('photo/scan-1.id-IMG_0001', 1600, 1200);
+    run('viewer.slideshow');
+    TestBed.tick();
+    right(stage);
+    TestBed.tick();
+    await pass(60_000);
+    expect(store.photoIndex()).toBe(0);
+    menus.close();
+    TestBed.tick();
+    await pass(60_000);
+    expect(store.photoIndex()).toBe(1);
   });
 });
 

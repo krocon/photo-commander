@@ -1,7 +1,6 @@
 import { DOCUMENT } from '@angular/common';
 import { inject, Injectable } from '@angular/core';
 import { ActionHandler, ActionService } from '../../core/actions/action.service';
-import { copyText } from '../../core/clipboard';
 import { startDownload } from '../../core/download';
 import { describeFsError, toFsError } from '../../core/errors/fs-error';
 import { FullscreenService } from '../../core/fullscreen';
@@ -18,9 +17,9 @@ import { FormatFilter } from '../photos/photo-filter';
 import { PhotosStore } from '../photos/photos.store';
 import { SettingsTransfer } from '../settings/settings-transfer';
 import { ViewerStore } from '../viewer/viewer.store';
+import { copyAndTell } from './copy-path';
 import { escStep } from './esc-step';
 import { LayoutStore } from './layout.store';
-import { SHELL_TEXTS } from './shell-texts';
 
 type BoolSetting = {
   [K in keyof SettingsValues]: SettingsValues[K] extends boolean ? K : never;
@@ -179,9 +178,7 @@ export class ViewActions {
 
   private async copyPath(scanId: string, photoId: string): Promise<void> {
     const { location } = await this.photosApi.info(scanId, photoId);
-    const copied = await copyText(location, this.doc);
-    if (copied) this.notices.show(SHELL_TEXTS.copied);
-    else this.notices.show(SHELL_TEXTS.notCopied, 'error');
+    await copyAndTell(location, this.doc, this.notices);
   }
 
   private resizeTiles(direction: 1 | -1): void {

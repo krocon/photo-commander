@@ -43,9 +43,14 @@
     "Home": "tree.first",
     "End": "tree.last",
     "Enter": "tree.open",
-    "Space": "tree.open"
+    "Space": "tree.open",
+    "Shift+F10": "tree.menu",
+    "ContextMenu": "tree.menu"
   },
-  "grid": {},
+  "grid": {
+    "Shift+F10": "grid.menu",
+    "ContextMenu": "grid.menu"
+  },
   "viewer": {
     "ArrowRight": "viewer.right",
     "ArrowLeft": "viewer.left",
@@ -83,6 +88,8 @@
     "Shift+t": "viewer.filmstrip",
     "Space": "viewer.space",
     "p": "viewer.slideshow",
-    "g": "viewer.close"
+    "g": "viewer.close",
+    "Shift+F10": "viewer.menu",
+    "ContextMenu": "viewer.menu"
   }
 }

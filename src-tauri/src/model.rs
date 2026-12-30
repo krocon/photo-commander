@@ -46,6 +46,8 @@ pub struct FolderNode {
 #[serde(rename_all = "camelCase")]
 pub struct FolderListing {
     pub path: String,
+    /// Where the folder lies, for display; empty for the list of the roots.
+    pub location: String,
     pub parent: Option<String>,
     pub folders: Vec<FolderNode>,
     pub truncated: bool,

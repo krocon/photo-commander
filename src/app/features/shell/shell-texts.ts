@@ -25,6 +25,9 @@ const EN = {
   },
   view: 'View',
   more: 'More',
+  /** `key` is empty when somebody took the shortcut away. */
+  panelsHidden: (key: string) =>
+    `Bars hidden. ${key ? `${key} or the` : 'The'} context menu brings them back.`,
 
   sidebar: 'Folders',
   recent: 'Start folders used before',

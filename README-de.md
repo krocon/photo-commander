@@ -26,6 +26,7 @@ Es gibt ihn in zwei Formen mit derselben Oberfläche:
 - **Großansicht**: Zoom bis 400 %, wobei 100 % ein Fotopixel je Bildschirmpixel bedeutet, Verschieben, Drehen der Ansicht
   (die Datei bleibt, wie sie ist), Filmstreifen, Diashow, Vollbild.
 - **Info-Panel**: Kamera, Objektiv, Belichtung, Aufnahmedatum, Größe, Farbraum und ein Histogramm.
+- **Kontextmenü**: Rechtsklick, auf Handy und Tablet langes Drücken, auf ein Foto, einen Ordner oder in der Großansicht.
 - **Tastatur**: Jede Funktion geht ohne Maus, siehe [unten](#tastatur).
 - Deutsch und Englisch, dunkel und hell.
 
@@ -102,6 +103,7 @@ Die Grenzen:
 | | `F`, `F11` | Vollbild |
 | | `B`, `Mod + \` | Ordnerbaum ein/aus |
 | | `I` | Info-Panel ein/aus |
+| | `Umschalt + F10`, Menütaste, Rechtsklick, langes Drücken | Kontextmenü zum Foto, zum Ordner oder zur Großansicht |
 | | `Tab`, `Umschalt + Tab` | nächster / voriger Bereich |
 | | `H`, `Mod + Umschalt + H` | alle Leisten ausblenden, wieder einblenden |
 | | `/`, `Mod + F` | Suche |

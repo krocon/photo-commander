@@ -2,7 +2,7 @@ import { AreaIdent, AreaModelIf, CellRendererIf, RendererCleanupFnType } from '@
 import { FolderNode } from '../../core/library/library.models';
 import { PhotoEntry } from '../../core/photos/photos.models';
 import { iconElement } from '../../shared/icon';
-import { GridItem, isPhoto } from '../photos/photos.store';
+import { GridItem, isPhoto, keyOfItem } from '../photos/photos.store';
 
 /** What the renderer asks the grid. */
 export interface TileContext {
@@ -24,6 +24,23 @@ export interface DrawnTile {
   readonly cleanup?: RendererCleanupFnType;
   /** Another size or scan: the image stays until the one from the new address is there. */
   readonly refresh?: () => void;
+}
+
+/** Which item a tile stands for; not in the DOM, because the key of a folder is its path. */
+const ITEMS = new WeakMap<Element, GridItem>();
+
+/** The item whose tile holds this element, `undefined` = beside the tiles. */
+export function itemOfTile(target: EventTarget | null): GridItem | undefined {
+  const tile = target instanceof Element ? target.closest('.pc-tile') : null;
+  return tile ? ITEMS.get(tile) : undefined;
+}
+
+/** The tile of an item, `undefined` = it is not drawn at the moment. */
+export function tileOfItem(grid: Element, key: string): Element | undefined {
+  return [...grid.querySelectorAll('.pc-tile')].find((tile) => {
+    const item = ITEMS.get(tile);
+    return item !== undefined && keyOfItem(item) === key;
+  });
 }
 
 /**
@@ -53,6 +70,7 @@ export class TileRenderer implements CellRendererIf {
   tile(doc: Document, item: GridItem): DrawnTile {
     const tile = doc.createElement('div');
     tile.className = 'pc-tile';
+    ITEMS.set(tile, item);
     const frame = doc.createElement('div');
     frame.className = 'pc-frame';
     tile.append(frame);

@@ -56,7 +56,7 @@
       <app-action-icon action="viewer.close" icon="close" />
     </div>
   }
-  <app-viewer-stage (tapped)="tapped()" />
+  <app-viewer-stage (tapped)="tapped()" (contextmenu)="onContextMenu($event)" />
   @if (filmstrip()) {
     <app-filmstrip />
   }

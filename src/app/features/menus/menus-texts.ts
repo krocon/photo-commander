@@ -10,6 +10,11 @@ const EN = {
   go: 'Go',
   help: 'Help',
   fillTiles: 'Fill tiles',
+  /** Context menu. */
+  show: 'Show large',
+  showPhotos: 'Show photos',
+  withSubfolders: 'With subfolders',
+  readAgain: 'Read again',
   paletteTitle: 'Command palette',
   palettePlaceholder: 'Type a command…',
   paletteEmpty: 'No command matches.',

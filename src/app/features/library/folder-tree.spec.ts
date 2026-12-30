@@ -4,6 +4,7 @@ import { folder, listing, photos, ref } from '../../../testing/fixtures';
 import { ActionContext } from '../../core/actions/action-catalog';
 import { KeyboardDispatcher } from '../../core/actions/keyboard-dispatcher';
 import { NoticeService } from '../../shared/notices';
+import { ContextMenuService } from '../menus/context-menu.service';
 import { LayoutStore } from '../shell/layout.store';
 import { FolderTree } from './folder-tree';
 import { treeRows } from './folder-tree.store';
@@ -217,6 +218,56 @@ describe('FolderTree', () => {
     item('2024').click();
     await settle();
     expect([layout.overlay(), layout.gridRequests()]).toEqual([null, 1]);
+  });
+
+  it('has a menu for the folder under the pointer, which does not open it', async () => {
+    const { item, settle, library, el } = await setup();
+    const menus = TestBed.inject(ContextMenuService);
+    const right = (target: Element, init: MouseEventInit = {}) =>
+      target.dispatchEvent(
+        new MouseEvent('contextmenu', {
+          clientX: 30,
+          clientY: 50,
+          button: 2,
+          bubbles: true,
+          ...init,
+        }),
+      );
+    right(item('2025').querySelector('.name')!);
+    await settle();
+    expect(menus.open()).toMatchObject({
+      label: '2025',
+      anchor: { x: 30, top: 50, bottom: 50 },
+      keyboard: false,
+      before: item('2025'),
+    });
+    expect(
+      menus
+        .open()!
+        .items()
+        .map((i) => i?.key),
+    ).toContain('rescan');
+    expect(item('2025').tabIndex).toBe(0);
+    expect(library.path()).toBe('/photos');
+    menus.close();
+    right(el.querySelector('ul')!);
+    expect(menus.open()).toBeNull();
+  });
+
+  it('opens the menu of the folder with the cursor by key, whoever sends it', async () => {
+    const { item, settle, fixture, key } = await setup();
+    const menus = TestBed.inject(ContextMenuService);
+    fixture.componentInstance.focus();
+    await key('ArrowDown');
+    vi.spyOn(item('2024'), 'getBoundingClientRect').mockReturnValue(new DOMRect(5, 60, 200, 20));
+    await key('ContextMenu');
+    const wanted = { label: '2024', anchor: { x: 5, top: 60, bottom: 80 }, keyboard: true };
+    expect(menus.open()).toMatchObject(wanted);
+    menus.close();
+    // Windows: the browser turns the key into this event on the row with the focus
+    item('2024').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true }));
+    await settle();
+    expect(menus.open()).toMatchObject(wanted);
   });
 
   it('names a listing that was cut', () => {

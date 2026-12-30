@@ -25,7 +25,13 @@ describe('FolderCache', () => {
       .mockRejectedValueOnce({ code: 'permission_denied', message: '' });
     expect(await cache.load('/secret')).toBeNull();
     expect(cache.error('/secret')?.code).toBe('permission_denied');
-    spy.mockResolvedValueOnce({ path: '/secret', parent: null, folders: [], truncated: false });
+    spy.mockResolvedValueOnce({
+      path: '/secret',
+      location: '',
+      parent: null,
+      folders: [],
+      truncated: false,
+    });
     await cache.load('/secret');
     expect(cache.error('/secret')).toBeUndefined();
   });

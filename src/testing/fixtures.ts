@@ -45,7 +45,7 @@ export function ref(path: string): FolderRef {
 }
 
 export function listing(path: string, folders: readonly FolderNode[] = []): FolderListing {
-  return { path, parent: null, folders, truncated: false };
+  return { path, location: path.slice(1), parent: null, folders, truncated: false };
 }
 
 export function openedFolder(path: string, recursive = false, scanId = 'scan-1'): OpenedFolder {

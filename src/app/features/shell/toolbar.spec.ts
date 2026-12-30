@@ -3,16 +3,18 @@ import { fakes, openWith, tick } from '../../../testing/setup';
 import { photo, photos } from '../../../testing/fixtures';
 import { catalogProblems } from '../../../testing/catalog-check';
 import { setLanguage } from '../../core/i18n/i18n';
+import { Host } from '../../core/backend/host';
 import { SettingsStore } from '../../core/settings/settings.store';
 import { DialogService } from '../../shared/dialog/dialog.service';
+import { NoticeService } from '../../shared/notices';
 import { LibraryStore } from '../library/library.store';
 import { PhotosStore } from '../photos/photos.store';
 import { LayoutStore } from './layout.store';
 import { Toolbar } from './toolbar';
 import { ViewActions } from './view-actions';
 
-async function setup(path = '/photos', narrow = false) {
-  const api = fakes();
+async function setup(path = '/photos', narrow = false, host: Host = 'web') {
+  const api = fakes({ host });
   TestBed.inject(ViewActions).register();
   const layout = TestBed.inject(LayoutStore);
   layout.narrow.set(narrow);
@@ -149,9 +151,9 @@ describe('Toolbar: buttons', () => {
     expect(document.activeElement).toBe(button('Back'));
     expect(stops()).toEqual([button('Back')]);
     await key('End');
-    expect(document.activeElement).toBe(button('Settings'));
+    expect(document.activeElement).toBe(button('More'));
     await key('ArrowRight');
-    expect(document.activeElement).toBe(button('Settings'));
+    expect(document.activeElement).toBe(button('More'));
     await key('Home');
     expect(document.activeElement).toBe(button('Folder sidebar'));
   });
@@ -194,6 +196,35 @@ describe('Toolbar: buttons', () => {
     await fixture.whenStable();
     expect((await key('Escape')).defaultPrevented).toBe(true);
     expect(entries()).toHaveLength(0);
+  });
+
+  it('a browser has no menu bar: what else needs a key is behind a button', async () => {
+    const { el, layout, button, fixture } = await setup();
+    const labels = () =>
+      [...el.querySelectorAll('[role=menu] .label')].map((l) => l.textContent?.trim());
+    expect([...el.querySelectorAll('button')].at(-1)).toBe(button('More'));
+    button('More').click();
+    await fixture.whenStable();
+    expect(labels()).toEqual([
+      'Read folder again',
+      'Hide all panels',
+      'Command palette…',
+      'Export settings…',
+      'Import settings…',
+      'About Photo Commander',
+    ]);
+    // the button goes with the bar: say what brings both back
+    el.querySelectorAll<HTMLElement>('[role=menu] [tabindex]')[1].click();
+    expect(layout.focusMode()).toBe(true);
+    expect(TestBed.inject(NoticeService).notice()?.text).toBe(
+      'Bars hidden. H or the context menu brings them back.',
+    );
+  });
+
+  it('the desktop app has a menu bar and no such button', async () => {
+    const { button } = await setup('/photos', false, 'desktop');
+    expect(button('More')).toBeUndefined();
+    expect(button('Settings')).toBeDefined();
   });
 
   it('a narrow window keeps the most important and puts the rest in a menu', async () => {

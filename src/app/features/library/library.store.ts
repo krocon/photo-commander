@@ -95,8 +95,10 @@ export class LibraryStore {
     return this.photos.reopen();
   }
 
-  toggleRecursive(): Promise<void> {
+  /** With or without the subfolders from now on, starting with this folder. */
+  toggleRecursive(path = this.path()): Promise<void> {
     this.settings.set('library.recursive', !this.recursive());
+    if (path !== null && path !== this.path()) return this.open(path);
     this.remember();
     return this.path() === null ? Promise.resolve() : this.show();
   }

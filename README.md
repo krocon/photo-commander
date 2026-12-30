@@ -25,6 +25,7 @@ It runs in two ways, with the same interface:
 - **Large view**: zoom up to 400 %, where 100 % means one photo pixel per screen pixel, pan, turn the view (the file stays
   as it is), film strip, slideshow, full screen.
 - **Info panel**: camera, lens, exposure, date taken, size, colour space and a histogram.
+- **Context menu**: right click, or a long press on a phone or tablet, on a photo, a folder or in the large view.
 - **Keyboard**: every function works without a mouse, see [below](#keyboard).
 - English and German, dark and light.
 
@@ -98,6 +99,7 @@ The limits:
 | | `F`, `F11` | full screen |
 | | `B`, `Mod + \` | folder tree on/off |
 | | `I` | info panel on/off |
+| | `Shift + F10`, menu key, right click, long press | context menu of the photo, the folder or the large view |
 | | `Tab`, `Shift + Tab` | next / previous area |
 | | `H`, `Mod + Shift + H` | hide all bars, show them again |
 | | `/`, `Mod + F` | search |

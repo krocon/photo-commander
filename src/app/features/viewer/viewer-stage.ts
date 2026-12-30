@@ -13,6 +13,7 @@ import {
   viewChild,
   ViewEncapsulation,
 } from '@angular/core';
+import { anchorAt, MenuAnchor } from '../menus/context-menu.service';
 import { PhotosStore } from '../photos/photos.store';
 import { DOUBLE_MS, SLOP, swipe } from './gestures';
 import { ViewerImages } from './viewer-images';
@@ -124,6 +125,11 @@ export class ViewerStage {
     this.host.focus({ preventScroll: true });
   }
 
+  /** Where a menu opens that no pointer asked for. */
+  centre(): MenuAnchor {
+    return anchorAt(this.host, true);
+  }
+
   private measure({ width, height }: DOMRectReadOnly): void {
     this.viewer.stage.set({ width, height });
   }
@@ -213,7 +219,8 @@ export class ViewerStage {
     this.release();
   }
 
-  private release(): void {
+  /** What was pressed is neither a click nor a drag any more. */
+  release(): void {
     this.press = null;
     this.dragging.set(false);
   }

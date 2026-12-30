@@ -14,9 +14,11 @@ import { Icon } from '../../shared/icon';
 import { FORMAT_FILTERS } from '../photos/photo-filter';
 import { PhotosStore } from '../photos/photos.store';
 import { ActionButton } from '../../shared/action-button';
+import { actionItem, PopupItem } from '../../shared/menu-list';
+import { NoticeService } from '../../shared/notices';
 import { Breadcrumbs } from './breadcrumbs';
 import { LayoutStore } from './layout.store';
-import { actionItem, PopupItem, PopupMenu } from './popup-menu';
+import { PopupMenu } from './popup-menu';
 import { SHELL_TEXTS } from './shell-texts';
 
 /**
@@ -43,6 +45,7 @@ export class Toolbar {
   private readonly actions = inject(ActionService);
   protected readonly photos = inject(PhotosStore);
   protected readonly layout = inject(LayoutStore);
+  private readonly notices = inject(NoticeService);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   private readonly field = viewChild.required<ElementRef<HTMLInputElement>>('field');
   protected readonly t = SHELL_TEXTS;
@@ -73,6 +76,23 @@ export class Toolbar {
       ...items('view.loupe', 'view.inspector', 'view.fit', 'view.fullscreen'),
       null,
       ...items('app.shortcuts', 'app.settings', 'app.exportSettings', 'app.importSettings'),
+      ...items('app.about'),
+    ];
+  });
+
+  /** A browser has no menu bar. */
+  protected readonly inBrowser = this.actions.host === 'web';
+  /** What only a key would reach there; the other functions have a button. */
+  protected readonly rest = computed<PopupItem[]>(() => {
+    const items = (...ids: string[]) => ids.map((id) => actionItem(this.actions, id));
+    return [
+      ...items('folder.rescan'),
+      null,
+      { ...actionItem(this.actions, 'view.focusMode'), run: () => this.hidePanels() },
+      ...items('app.palette'),
+      null,
+      ...items('app.exportSettings', 'app.importSettings'),
+      null,
       ...items('app.about'),
     ];
   });
@@ -148,6 +168,12 @@ export class Toolbar {
     buttons[to].focus();
     e.preventDefault();
     e.stopPropagation();
+  }
+
+  /** This bar goes, too: somebody who never used the key has to know the way back. */
+  private hidePanels(): void {
+    this.actions.run('view.focusMode');
+    this.notices.show(this.t.panelsHidden(this.actions.shortcut('view.focusMode')));
   }
 
   private keepOneStop(): void {

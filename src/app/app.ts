@@ -21,6 +21,8 @@ import { Inspector } from './features/inspector/inspector';
 import { FolderPicker } from './features/library/folder-picker';
 import { LibraryStore } from './features/library/library.store';
 import { CommandPalette } from './features/menus/command-palette';
+import { ContextMenu } from './features/menus/context-menu';
+import { LongPress } from './features/menus/long-press';
 import { MenuBar } from './features/menus/menu-bar';
 import { MenuService } from './features/menus/menu.service';
 import { PhotosStore } from './features/photos/photos.store';
@@ -51,6 +53,7 @@ const WHILE_VIEWING = new Set([
   imports: [
     AboutDialog,
     CommandPalette,
+    ContextMenu,
     FolderPicker,
     ImportDialog,
     Inspector,
@@ -128,6 +131,7 @@ export class App {
     });
     dispatcher.setFallback('grid', (e) => this.gridKey(e));
     dispatcher.attach(doc);
+    inject(LongPress).attach(doc);
   }
 
   /** Digits start the search (E2); the keys of the table reach it from anywhere. */

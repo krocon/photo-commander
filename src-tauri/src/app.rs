@@ -138,6 +138,7 @@ impl AppCore {
             let tops = self.library.tops();
             return Ok(FolderListing {
                 path: String::new(),
+                location: String::new(),
                 parent: None,
                 folders: tops.iter().map(|p| node(p, folders::name_of(p))).collect(),
                 truncated: false,
@@ -147,6 +148,7 @@ impl AppCore {
         let (list, truncated) = folders::read(&place.path)?;
         Ok(FolderListing {
             path: paths::text(&place.path),
+            location: self.library.location(&place.path),
             parent: place.parent(),
             folders: list.into_iter().map(|f| node(&f.path, f.name)).collect(),
             truncated,

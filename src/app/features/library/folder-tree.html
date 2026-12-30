@@ -1,5 +1,10 @@
 @if (tree.rows().length) {
-  <ul role="tree" [attr.aria-label]="t.tree" (focusin)="onFocus($event)">
+  <ul
+    role="tree"
+    [attr.aria-label]="t.tree"
+    (focusin)="onFocus($event)"
+    (contextmenu)="onContextMenu($event)"
+  >
     @for (row of tree.rows(); track row.kind + row.path) {
       @if (row.kind === 'folder') {
         <!-- the keys are actions of the catalog (`tree.*`) -->

@@ -11,16 +11,25 @@ import {
   viewChild,
 } from '@angular/core';
 import { actionDef } from '../../core/actions/action-catalog';
+import { ActionService } from '../../core/actions/action.service';
 import { describeFsError } from '../../core/errors/fs-error';
 import { SettingsStore } from '../../core/settings/settings.store';
 import { NoticeService } from '../../shared/notices';
 import { LibraryStore } from '../library/library.store';
-import { isPhoto, PhotosStore } from '../photos/photos.store';
+import {
+  anchorAt,
+  byKeyboard,
+  ContextMenuService,
+  MenuAnchor,
+  pointOf,
+} from '../menus/context-menu.service';
+import { GridItem, isPhoto, keyOfItem, PhotosStore } from '../photos/photos.store';
 import { LayoutStore } from '../shell/layout.store';
 import { ViewerStore } from '../viewer/viewer.store';
 import { GridLayout, GridPlace } from './grid-layout';
 import { GRID_TEXTS } from './grid-texts';
 import { JustifiedTiles } from './justified-tiles';
+import { itemOfTile, tileOfItem } from './tile-renderer';
 import { TileSource } from './tile-source';
 import { UniformTiles } from './uniform-tiles';
 
@@ -44,6 +53,7 @@ const NAVIGATION: ReadonlySet<string> = new Set(
   templateUrl: './photo-grid.html',
   styleUrl: './photo-grid.css',
   changeDetection: ChangeDetectionStrategy.OnPush,
+  host: { '(contextmenu)': 'onContextMenu($event)' },
 })
 export class PhotoGrid {
   protected readonly store = inject(PhotosStore);
@@ -51,6 +61,7 @@ export class PhotoGrid {
   private readonly viewer = inject(ViewerStore);
   private readonly settings = inject(SettingsStore);
   private readonly notices = inject(NoticeService);
+  private readonly menus = inject(ContextMenuService);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   protected readonly t = GRID_TEXTS;
   protected readonly describe = describeFsError;
@@ -74,7 +85,9 @@ export class PhotoGrid {
   });
 
   constructor() {
-    inject(DestroyRef).onDestroy(() => clearTimeout(this.sayTimer));
+    const destroyRef = inject(DestroyRef);
+    destroyRef.onDestroy(() => clearTimeout(this.sayTimer));
+    inject(ActionService).register('grid.menu', { run: () => this.menuAtCursor() }, destroyRef);
     effect(() => {
       const justified = this.settings.values()['grid.justified'];
       untracked(() => {
@@ -125,6 +138,30 @@ export class PhotoGrid {
     host.focus({ preventScroll: true });
     host.dispatchEvent(new KeyboardEvent('keydown', { key: e.key, code: e.code, bubbles: true }));
     return true;
+  }
+
+  protected onContextMenu(e: MouseEvent): void {
+    if (byKeyboard(e)) this.menuAtCursor();
+    else this.menuOf(itemOfTile(e.target), pointOf(e));
+  }
+
+  private menuAtCursor(): void {
+    const item = this.store.current();
+    const grid = this.host.nativeElement;
+    // scrolled away: the menu is still about the cursor
+    const tile = item ? tileOfItem(grid, keyOfItem(item)) : undefined;
+    this.menuOf(item ?? undefined, anchorAt(tile ?? grid, true), true);
+  }
+
+  /** As with a click, the photo or folder gets the cursor; beside the tiles nothing does. */
+  private menuOf(item: GridItem | undefined, at: MenuAnchor, keyboard = false): void {
+    const shown = this.store.opened()?.folder;
+    if (!shown) return;
+    // the keys go on here afterwards
+    this.focus();
+    if (item) this.store.setCursor(keyOfItem(item));
+    if (isPhoto(item)) this.menus.photo(at, keyboard);
+    else this.menus.folder(item ?? shown, at, item ? 'tile' : 'shown', keyboard);
   }
 
   protected pickFolder(): void {

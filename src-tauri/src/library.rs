@@ -207,8 +207,8 @@ impl Library {
         self.choose(&folder)
     }
 
-    /// Where a photo lies, for display: the full path; on a server the name of the root and the
-    /// way below it – how the folders are mounted there is nobody's business.
+    /// Where a photo or a folder lies, for display: the full path; on a server the name of the root
+    /// and the way below it – how the folders are mounted there is nobody's business.
     pub fn location(&self, path: &Path) -> String {
         if !self.is_fixed() {
             return paths::text(path);
@@ -218,7 +218,12 @@ impl Library {
             .iter()
             .find_map(|root| {
                 let rel = paths::rel_display(root, path)?;
-                Some(format!("{}/{rel}", folders::name_of(root)))
+                let name = folders::name_of(root);
+                Some(if rel.is_empty() {
+                    name
+                } else {
+                    format!("{name}/{rel}")
+                })
             })
             .unwrap_or_else(|| folders::name_of(path))
     }
@@ -436,7 +441,10 @@ mod tests {
     fn a_server_does_not_say_where_its_folders_are() {
         let f = fixture();
         let photo = f.base.join("Tour/a/1.jpg");
-        assert_eq!(f.server(&["Tour"]).location(&photo), "Tour/a/1.jpg");
+        let server = f.server(&["Tour"]);
+        assert_eq!(server.location(&photo), "Tour/a/1.jpg");
+        assert_eq!(server.location(&f.base.join("Tour/a")), "Tour/a");
+        assert_eq!(server.location(&f.base.join("Tour")), "Tour");
         let l = f.desktop(Some("Tour"));
         assert_eq!(l.location(&photo), paths::text(&photo));
     }

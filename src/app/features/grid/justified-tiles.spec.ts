@@ -2,10 +2,13 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { folder, photos } from '../../../testing/fixtures';
 import { fakes, openWith, tick } from '../../../testing/setup';
+import { ActionService } from '../../core/actions/action.service';
 import { PhotoMeta } from '../../core/photos/photos.models';
 import { SettingsStore } from '../../core/settings/settings.store';
 import { LibraryStore } from '../library/library.store';
+import { ContextMenuService } from '../menus/context-menu.service';
 import { PhotosStore } from '../photos/photos.store';
+import { ViewActions } from '../shell/view-actions';
 import { ViewerStore } from '../viewer/viewer.store';
 import { JustifiedTiles, LEARN_MS } from './justified-tiles';
 import { PhotoGrid } from './photo-grid';
@@ -314,6 +317,92 @@ describe('PhotoGrid with justified rows', () => {
     expect(viewport().scrollTop).toBeGreaterThan(3000);
     expect(part(JustifiedTiles).place()!.key).toBe(place.key);
     expect(store.cursor()).toBe(list[3].id);
+  });
+
+  describe.each([['justified rows'], ['even tiles']])('context menu, %s', (layout) => {
+    let menus: ContextMenuService;
+    beforeEach(async () => {
+      menus = TestBed.inject(ContextMenuService);
+      TestBed.inject(ViewActions).register();
+      settings.set('grid.justified', layout === 'justified rows');
+      api.library.tree = { '/photos': [folder('/photos/2025')] };
+      await openWith(api.photos, photos(6));
+      await settle();
+    });
+
+    const tileOf = (name: string) =>
+      [...el().querySelectorAll<HTMLElement>('.pc-tile')].find((t) => t.title === name)!;
+    const right = async (target: () => Element, init: MouseEventInit = { button: 2 }) => {
+      // the table drops a second one within 50 ms, and one right after it was made
+      await tick(60);
+      target().dispatchEvent(
+        new MouseEvent('contextmenu', { clientX: 70, clientY: 80, bubbles: true, ...init }),
+      );
+    };
+
+    it('is about the photo or the folder under the pointer, which gets the cursor', async () => {
+      await right(() => tileOf('IMG_0003.jpg').querySelector('.pc-frame')!);
+      expect(store.currentPhoto()?.name).toBe('IMG_0003.jpg');
+      expect(menus.open()).toMatchObject({
+        label: 'IMG_0003.jpg',
+        anchor: { x: 70, top: 80, bottom: 80 },
+        keyboard: false,
+      });
+      // the keys go on in the grid afterwards
+      expect(el().contains(menus.open()!.before)).toBe(true);
+      expect(
+        menus
+          .open()!
+          .items()
+          .map((i) => i?.key),
+      ).toContain('photo.copyPath');
+      menus.close();
+      await right(() => tileOf('2025'));
+      expect(store.cursor()).toBe('/photos/2025');
+      expect(menus.open()!.label).toBe('2025');
+      expect(
+        menus
+          .open()!
+          .items()
+          .map((i) => i?.key),
+      ).toEqual(['show', 'recursive', undefined, 'copy']);
+    });
+
+    it('beside the tiles is about the folder that is shown', async () => {
+      const cursor = store.cursor();
+      await right(() => el());
+      expect(menus.open()!.label).toBe('photos');
+      expect(
+        menus
+          .open()!
+          .items()
+          .map((i) => i?.key),
+      ).toContain('rescan');
+      expect(store.cursor()).toBe(cursor);
+    });
+
+    it('opens by key at the tile with the cursor, whoever sends it', async () => {
+      store.setCursor('id-IMG_0002.jpg');
+      await settle();
+      vi.spyOn(tileOf('IMG_0002.jpg'), 'getBoundingClientRect').mockReturnValue(
+        new DOMRect(200, 10, 150, 100),
+      );
+      const wanted = {
+        label: 'IMG_0002.jpg',
+        anchor: { x: 275, top: 60, bottom: 60 },
+        keyboard: true,
+      };
+      TestBed.inject(ActionService).run('grid.menu');
+      expect(menus.open()).toMatchObject(wanted);
+      menus.close();
+      await right(() => el().querySelector('.tiles')!, { button: 0 });
+      expect(menus.open()).toMatchObject(wanted);
+    });
+  });
+
+  it('has no menu while no folder is open', () => {
+    el().dispatchEvent(new MouseEvent('contextmenu', { button: 2, bubbles: true }));
+    expect(TestBed.inject(ContextMenuService).open()).toBeNull();
   });
 
   it('costs nothing while it is off', async () => {

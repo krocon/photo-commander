@@ -52,6 +52,16 @@ describe('keymap', () => {
     expect(taken.sort()).toEqual(['Mod++', 'Mod+-', 'Mod+0', 'Mod+=', 'd', 'g', 'j']);
   });
 
+  it('has the keys of a context menu wherever there is one', () => {
+    for (const os of SYSTEMS) {
+      const { byContext } = buildKeymap(os);
+      for (const ctx of ['tree', 'grid', 'viewer'] satisfies ActionContext[]) {
+        expect(byContext[ctx].get('Shift+F10'), ctx).toBe(`${ctx}.menu`);
+        expect(byContext[ctx].get('ContextMenu'), ctx).toBe(`${ctx}.menu`);
+      }
+    }
+  });
+
   it('differs per OS where it must', () => {
     expect(buildKeymap('mac').byContext.global.get('Mod+Ctrl+f')).toBe('view.fullscreen');
     expect(buildKeymap('other').byContext.global.get('F10')).toBe('app.focusMenu');

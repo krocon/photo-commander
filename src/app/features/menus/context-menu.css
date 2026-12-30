@@ -1,0 +1,18 @@
+:host {
+  position: fixed;
+  inset: 0;
+  /* over the panels, below the dialogs */
+  z-index: 150;
+  display: none;
+}
+
+:host(.open) {
+  display: block;
+}
+
+app-menu-list {
+  position: absolute;
+  top: 0;
+  left: 0;
+  max-height: calc(100dvh - 2 * var(--space-2));
+}

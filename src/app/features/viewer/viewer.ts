@@ -17,6 +17,7 @@ import { SettingsStore } from '../../core/settings/settings.store';
 import { DialogService } from '../../shared/dialog/dialog.service';
 import { NoticeService } from '../../shared/notices';
 import { GRID_TEXTS } from '../grid/grid-texts';
+import { byKeyboard, ContextMenuService, pointOf } from '../menus/context-menu.service';
 import { PhotosStore } from '../photos/photos.store';
 import { LayoutStore } from '../shell/layout.store';
 import { ActionIcon } from './action-icon';
@@ -61,6 +62,7 @@ export class Viewer {
   private readonly settings = inject(SettingsStore);
   private readonly dialogs = inject(DialogService);
   private readonly notices = inject(NoticeService);
+  private readonly menus = inject(ContextMenuService);
   private readonly doc = inject(DOCUMENT);
   protected readonly t = VIEWER_TEXTS;
 
@@ -95,6 +97,8 @@ export class Viewer {
       const seconds = Number(this.settings.values()['viewer.interval']);
       if (!this.viewer.playing() || !this.images.settled()) return;
       if (this.viewer.zoomed() || this.dialogs.open() !== null) return;
+      // the menu is about the photo it was opened for
+      if (this.menus.open() !== null) return;
       const timer = setTimeout(() => this.advance(), seconds * 1000);
       onCleanup(() => clearTimeout(timer));
     });
@@ -165,6 +169,7 @@ export class Viewer {
         enabled: () => (settings.get('viewer.space') === 'next' ? next : slideshow).enabled(),
       },
       'viewer.slideshow': slideshow,
+      'viewer.menu': { run: () => this.menuAtCentre() },
       'viewer.close': { run: () => viewer.close() },
     };
   }
@@ -208,6 +213,20 @@ export class Viewer {
       const text = GRID_TEXTS.photo(photo.name, this.photos.photoIndex() + 1, this.count());
       this.notices.say(problem ? `${text}. ${problem}` : text);
     });
+  }
+
+  // ---- context menu -----------------------------------------------------------------------
+
+  protected onContextMenu(e: MouseEvent): void {
+    if (byKeyboard(e)) return this.menuAtCentre();
+    this.stage()?.release();
+    this.stage()?.focus();
+    this.menus.viewer(pointOf(e));
+  }
+
+  private menuAtCentre(): void {
+    const stage = this.stage();
+    if (stage) this.menus.viewer(stage.centre(), true);
   }
 
   // ---- toolbar and pointer ----------------------------------------------------------------

@@ -29,6 +29,8 @@ export interface FolderNode extends FolderRef {
 
 export interface FolderListing {
   readonly path: string;
+  /** Where the folder lies, for display; `''` for the list of the roots. */
+  readonly location: string;
   readonly parent: string | null;
   readonly folders: readonly FolderNode[];
   readonly truncated: boolean;

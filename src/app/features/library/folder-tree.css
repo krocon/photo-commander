@@ -26,6 +26,8 @@ p {
   white-space: nowrap;
   cursor: default;
   user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
   /* thousands of folders in one place: only those in view are laid out and drawn */
   content-visibility: auto;
   contain-intrinsic-size: auto var(--control-height);

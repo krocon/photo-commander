@@ -13,6 +13,13 @@ import { describeFsError } from '../../core/errors/fs-error';
 import { num } from '../../core/i18n/format';
 import { NoticeService } from '../../shared/notices';
 import { GRID_TEXTS } from '../grid/grid-texts';
+import {
+  anchorAt,
+  byKeyboard,
+  ContextMenuService,
+  MenuAnchor,
+  pointOf,
+} from '../menus/context-menu.service';
 import { PhotosStore } from '../photos/photos.store';
 import { LayoutStore } from '../shell/layout.store';
 import { FolderCache } from './folder-cache';
@@ -39,6 +46,7 @@ export class FolderTree {
   private readonly cache = inject(FolderCache);
   private readonly layout = inject(LayoutStore);
   private readonly notices = inject(NoticeService);
+  private readonly menus = inject(ContextMenuService);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   protected readonly t = LIBRARY_TEXTS;
   protected readonly describe = describeFsError;
@@ -78,6 +86,7 @@ export class FolderTree {
             if (row) this.show(row);
           },
         },
+        'tree.menu': { run: () => this.menuAtCursor() },
       },
       inject(DestroyRef),
     );
@@ -117,6 +126,24 @@ export class FolderTree {
     // the row stands in for one that is still being read: that one stays the goal
     if (path === undefined || path === this.tree.active()?.path) return;
     this.tree.setActive(path);
+  }
+
+  protected onContextMenu(e: MouseEvent): void {
+    if (byKeyboard(e)) return this.menuAtCursor();
+    const element = (e.target as Element).closest<HTMLElement>('[data-path]');
+    const row = this.tree.folders().find((r) => r.path === element?.dataset['path']);
+    if (element && row) this.menuOf(row, element, pointOf(e));
+  }
+
+  private menuAtCursor(): void {
+    const [row, element] = [this.tree.active(), this.activeElement()];
+    if (row && element) this.menuOf(row, element, anchorAt(element), true);
+  }
+
+  private menuOf(row: FolderRow, element: HTMLElement, at: MenuAnchor, keyboard = false): void {
+    // the cursor follows the focus
+    element.focus({ preventScroll: true });
+    this.menus.folder(row, at, 'tree', keyboard);
   }
 
   private expand(): void {

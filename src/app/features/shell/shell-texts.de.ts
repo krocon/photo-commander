@@ -24,6 +24,8 @@ export const SHELL_TEXTS_DE: Translation<ShellTextsEn> = {
   },
   view: 'Ansicht',
   more: 'Mehr',
+  panelsHidden: (key) =>
+    `Leisten ausgeblendet. ${key ? `${key} oder das` : 'Das'} Kontextmenü holt sie zurück.`,
 
   sidebar: 'Ordner',
   recent: 'Früher genutzte Startordner',

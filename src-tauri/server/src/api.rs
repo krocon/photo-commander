@@ -331,7 +331,7 @@ mod tests {
         let (_, tree) = t.call("list_folders", json!({ "path": null })).await;
         assert_eq!(
             tree,
-            json!({ "path": "", "parent": null, "truncated": false,
+            json!({ "path": "", "location": "", "parent": null, "truncated": false,
                 "folders": [{ "path": t.lib, "name": "lib", "photos": null }] })
         );
 
@@ -360,6 +360,9 @@ mod tests {
         let sub = tree["folders"][0]["path"].clone();
         let (_, inner) = t.call("list_folders", json!({ "path": sub })).await;
         assert_eq!(inner["parent"], json!(t.lib));
+        // for "copy path": the name of the root, not where it is mounted
+        assert_eq!(tree["location"], "lib");
+        assert_eq!(inner["location"], "lib/Sommer 2025");
 
         // metadata of all photos as events, details of one
         let args = json!({ "scanId": scan_id });
