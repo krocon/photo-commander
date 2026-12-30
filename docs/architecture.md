@@ -86,7 +86,7 @@ Ablage außerhalb der Foto-Ordner:
 
 | Nr. | Entscheidung | Begründung |
 |---|---|---|
-| A28 | GuiExpert 1.1.119: `TableSignalComponent`, `CoverGridFactory`, `coverGridFill`, **eingebaute Kachel-Navigation** | weder CC noch FnF nutzen das bisher (beide rechnen Breite und Cursor selbst) → Prüfung gleich in Phase 2 |
+| A28 | GuiExpert 1.1.122: `TableSignalComponent`, `CoverGridFactory`, `coverGridFill`, **eingebaute Kachel-Navigation** | weder CC noch FnF nutzen das bisher (beide rechnen Breite und Cursor selbst) → in Phase 2 im Browser geprüft: Pfeile mit Umbruch am Zeilenende, `Home`/`End`, `PgUp`/`PgDn`, 20 000 Kacheln, Cursor bleibt beim Umfließen am Foto; `F2` und `⌘A/C/D` reicht die Table weiter |
 | A29 | Tasten-Aufteilung: Pfeile, `Home`/`End`, `PgUp`/`PgDn`, `Enter`, `Space` gehören der Table, alles andere dem `KeyboardDispatcher`. `Space` wird auf `ACTIVATE_CELL` gelegt | die Table meldet `Space` (Auswahl umschalten) als erledigt und stoppt das Ereignis; so führen Enter, Leertaste und Doppelklick über dasselbe `(cellActivated)` |
 | A30 | Der Cursor ist ein Eintrags-Schlüssel im `PhotosStore` (Foto-Id oder Pfad einer Ordner-Kachel); `FocusModel` der Table und Großansicht folgen ihm. `PhotoEntry` bleibt dasselbe Objekt, Metadaten liegen daneben in einer Map | die Table hält den Fokus an der Objekt-Identität (`===`) |
 | A31 | Großansicht als Ebene über Leisten, Baum und montiertem Raster (`inert`), kein Router. Der Inspector gehört der Shell und bleibt daneben angedockt; die Bühne passt sich der Restbreite an | Scrollposition und Fokus bleiben von selbst (CC A32); ein Inspector für beide Ansichten |
