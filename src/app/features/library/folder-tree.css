@@ -61,7 +61,6 @@ p {
     border-width: 0 1.5px 1.5px 0;
     content: '';
     rotate: -45deg;
-    transition: rotate 120ms;
   }
 
   &:hover {
