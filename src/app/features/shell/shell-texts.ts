@@ -1,3 +1,4 @@
+import { num } from '../../core/i18n/format';
 import { translatable } from '../../core/i18n/i18n';
 import { SHELL_TEXTS_DE } from './shell-texts.de';
 
@@ -6,6 +7,38 @@ const EN = {
   notCopied: 'The path could not be copied.',
   restarted: 'The server was started again.',
   reload: 'Load page again',
+
+  toolbar: 'Toolbar',
+  path: 'Folder path',
+  /** The folders between the first and the last two of a long path. */
+  between: 'Folders in between',
+  search: 'Search',
+  clearSearch: 'Clear search text',
+  format: (name: string) => `Format: ${name}`,
+  formats: { all: 'All', jpeg: 'JPEG', raw: 'RAW', other: 'Other' },
+  sort: (by: string) => `Sort: ${by}`,
+  sorts: {
+    name: 'Name',
+    taken: 'Date taken',
+    modified: 'Date modified',
+    size: 'File size',
+  },
+  view: 'View',
+  more: 'More',
+
+  sidebar: 'Folders',
+  recent: 'Start folders used before',
+  sidebarWidth: 'Width of the folder sidebar',
+
+  status: 'Status',
+  dimensions: (width: number, height: number) => `${width} × ${height}`,
+  tiles: 'Photo in the tile',
+  fit: 'Fit',
+  fill: 'Fill',
+  tileSize: 'Tile size',
+  px: (n: number) => `${n} px`,
+  folderRead: (name: string, photos: string) => `${name}: ${photos}`,
+  position: (at: number, of: number) => `[${num(at)}/${num(of)}]`,
 } as const;
 
 export type ShellTextsEn = typeof EN;

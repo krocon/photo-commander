@@ -1,3 +1,4 @@
+import { num } from '../../core/i18n/format';
 import type { Translation } from '../../core/i18n/i18n';
 import type { ShellTextsEn } from './shell-texts';
 
@@ -6,4 +7,35 @@ export const SHELL_TEXTS_DE: Translation<ShellTextsEn> = {
   notCopied: 'Der Pfad ließ sich nicht kopieren.',
   restarted: 'Der Server wurde neu gestartet.',
   reload: 'Seite neu laden',
+
+  toolbar: 'Werkzeugleiste',
+  path: 'Ordnerpfad',
+  between: 'Ordner dazwischen',
+  search: 'Suchen',
+  clearSearch: 'Suchtext löschen',
+  format: (name) => `Format: ${name}`,
+  formats: { all: 'Alle', jpeg: 'JPEG', raw: 'RAW', other: 'Sonstige' },
+  sort: (by) => `Sortierung: ${by}`,
+  sorts: {
+    name: 'Name',
+    taken: 'Aufnahmedatum',
+    modified: 'Änderungsdatum',
+    size: 'Dateigröße',
+  },
+  view: 'Ansicht',
+  more: 'Mehr',
+
+  sidebar: 'Ordner',
+  recent: 'Früher genutzte Startordner',
+  sidebarWidth: 'Breite der Ordnerleiste',
+
+  status: 'Status',
+  dimensions: (width, height) => `${width} × ${height}`,
+  tiles: 'Foto in der Kachel',
+  fit: 'Einpassen',
+  fill: 'Ausfüllen',
+  tileSize: 'Kachelgröße',
+  px: (n) => `${n} px`,
+  folderRead: (name, photos) => `${name}: ${photos}`,
+  position: (at, of) => `[${num(at)}/${num(of)}]`,
 };

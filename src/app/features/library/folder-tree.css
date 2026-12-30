@@ -1,0 +1,124 @@
+:host {
+  display: block;
+  min-height: 0;
+  overflow: hidden auto;
+}
+
+ul {
+  margin: 0;
+  padding: var(--space-1) 0;
+  list-style: none;
+}
+
+p {
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  color: var(--color-text-muted);
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  height: var(--control-height);
+  padding-inline: calc(var(--space-1) + (var(--level) - 1) * 14px) var(--space-3);
+  /* a row that comes into view brings its neighbours along */
+  scroll-margin-block: calc(2 * var(--control-height));
+  white-space: nowrap;
+  cursor: default;
+  user-select: none;
+  /* thousands of folders in one place: only those in view are laid out and drawn */
+  content-visibility: auto;
+  contain-intrinsic-size: auto var(--control-height);
+
+  &:hover {
+    background: var(--color-hover);
+  }
+
+  &[aria-selected='true'] {
+    background: var(--color-surface-2);
+    box-shadow: inset 2px 0 var(--color-accent);
+    font-weight: 600;
+  }
+
+  &:focus-visible {
+    outline-offset: -2px;
+  }
+}
+
+.arrow {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 22px;
+  height: 100%;
+  color: var(--color-text-muted);
+
+  &::before {
+    width: 6px;
+    height: 6px;
+    margin-left: -3px;
+    border: solid;
+    border-width: 0 1.5px 1.5px 0;
+    content: '';
+    rotate: -45deg;
+    transition: rotate 120ms;
+  }
+
+  &:hover {
+    color: var(--color-text);
+  }
+
+  &.none {
+    visibility: hidden;
+  }
+}
+
+.row[aria-expanded='true'] .arrow::before {
+  margin: -3px 0 0;
+  rotate: 45deg;
+}
+
+/* a quick answer does not flicker */
+.row[aria-busy='true'] .arrow {
+  animation: wait 800ms 300ms infinite alternate;
+}
+
+@keyframes wait {
+  to {
+    opacity: 0.2;
+  }
+}
+
+.name {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.count {
+  flex: none;
+  margin-left: var(--space-2);
+  color: var(--color-text-muted);
+  font-size: var(--font-size-small);
+  font-weight: 400;
+}
+
+.note {
+  padding: 0 var(--space-3) var(--space-1) calc(var(--space-1) + (var(--level) - 1) * 14px + 8px);
+  color: var(--color-text-muted);
+  font-size: var(--font-size-small);
+}
+
+.error {
+  color: var(--color-error);
+}
+
+.note button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-text);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}

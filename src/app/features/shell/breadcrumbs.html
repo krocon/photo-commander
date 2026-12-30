@@ -1,0 +1,28 @@
+<nav [attr.aria-label]="t.path">
+  <ol>
+    @for (folder of first(); track folder.path) {
+      <li>
+        <button type="button" [title]="folder.name" (click)="open(folder)">
+          {{ folder.name }}
+        </button>
+      </li>
+    }
+    @if (between().length) {
+      <li class="menu">
+        <app-popup-menu icon="dots" [label]="t.between" [items]="between()" />
+      </li>
+    }
+    @for (folder of last(); track folder.path) {
+      <li>
+        <button type="button" [title]="folder.name" (click)="open(folder)">
+          {{ folder.name }}
+        </button>
+      </li>
+    }
+    @if (current(); as folder) {
+      <li class="current">
+        <span aria-current="location" [title]="folder.name">{{ folder.name }}</span>
+      </li>
+    }
+  </ol>
+</nav>

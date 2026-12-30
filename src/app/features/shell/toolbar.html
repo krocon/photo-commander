@@ -1,0 +1,95 @@
+<!-- the buttons carry the focus; the arrows between them are handled here -->
+<!-- eslint-disable-next-line @angular-eslint/template/interactive-supports-focus -->
+<div
+  class="bar"
+  role="toolbar"
+  [attr.aria-label]="t.toolbar"
+  (keydown)="onKey($event)"
+  (focusin)="onFocusIn($event)"
+  (mousedown)="onMouseDown($event)"
+>
+  <button type="button" class="btn quiet" appAction="view.sidebar">
+    <app-icon name="sidebar" />
+  </button>
+  <button type="button" class="btn quiet" appAction="folder.back"><app-icon name="back" /></button>
+  @if (!layout.narrow()) {
+    <button type="button" class="btn quiet" appAction="folder.forward">
+      <app-icon name="forward" />
+    </button>
+    <button type="button" class="btn quiet" appAction="folder.up"><app-icon name="up" /></button>
+  }
+  <app-breadcrumbs />
+  <div class="search" role="search">
+    <app-icon class="lens" name="search" [size]="15" />
+    <input
+      #field
+      type="search"
+      class="input"
+      enterkeyhint="search"
+      autocomplete="off"
+      autocapitalize="off"
+      spellcheck="false"
+      [placeholder]="t.search"
+      [attr.aria-label]="t.search"
+      [value]="photos.query()"
+      (input)="onInput($event)"
+      (keydown)="onFieldKey($event)"
+    />
+    @if (photos.query()) {
+      <button
+        type="button"
+        class="clear"
+        tabindex="-1"
+        [attr.aria-label]="t.clearSearch"
+        [title]="t.clearSearch"
+        (click)="clearByButton()"
+      >
+        <app-icon name="close" [size]="14" />
+      </button>
+    } @else if (searchKey()) {
+      <kbd aria-hidden="true">{{ searchKey() }}</kbd>
+    }
+  </div>
+  @if (layout.narrow()) {
+    <app-popup-menu
+      icon="dots"
+      place="end"
+      [label]="t.more"
+      [marked]="photos.format() !== 'all'"
+      [items]="more()"
+    />
+  } @else {
+    <app-popup-menu
+      icon="filter"
+      [label]="t.format(t.formats[photos.format()])"
+      [text]="t.formats[photos.format()]"
+      [marked]="photos.format() !== 'all'"
+      [items]="formats()"
+    />
+    <button type="button" class="btn quiet" appAction="folder.toggleRecursive">
+      <app-icon name="recursive" />
+    </button>
+    <app-popup-menu
+      [icon]="photos.sortDesc() ? 'descending' : 'ascending'"
+      [label]="t.sort(t.sorts[photos.sort()])"
+      [text]="t.sorts[photos.sort()]"
+      [items]="sorts()"
+    />
+    <div class="segmented" role="group" [attr.aria-label]="t.view">
+      <button type="button" class="btn" appAction="view.grid"><app-icon name="grid" /></button>
+      <button type="button" class="btn" appAction="view.loupe"><app-icon name="loupe" /></button>
+    </div>
+    <button type="button" class="btn quiet" appAction="view.fullscreen">
+      <app-icon [name]="fullscreen() ? 'windowed' : 'fullscreen'" />
+    </button>
+    <button type="button" class="btn quiet" appAction="view.inspector">
+      <app-icon name="info" />
+    </button>
+    <button type="button" class="btn quiet" appAction="app.shortcuts">
+      <app-icon name="help" />
+    </button>
+    <button type="button" class="btn quiet" appAction="app.settings">
+      <app-icon name="settings" />
+    </button>
+  }
+</div>

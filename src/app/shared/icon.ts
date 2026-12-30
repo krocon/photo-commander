@@ -13,6 +13,7 @@ const PATHS = {
   search: 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM16 16l4.5 4.5',
   close: 'M6 6l12 12M18 6L6 18',
   recursive: 'M12 4l9 5-9 5-9-5zM3.5 13.5L12 18l8.5-4.5',
+  filter: 'M4 5h16l-6.2 7.5V18l-3.6 2v-7.5z',
   sort: 'M7 5v14M4 16l3 3 3-3M13 7h7M13 12h5M13 17h3',
   ascending: 'M12 19V5M6 11l6-6 6 6',
   descending: 'M12 5v14M6 13l6 6 6-6',
@@ -46,6 +47,7 @@ const PATHS = {
   zoomIn: 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM16 16l4.5 4.5M11 8v6M8 11h6',
   zoomOut: 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM16 16l4.5 4.5M8 11h6',
   more: 'M5 12h.1M12 12h.1M19 12h.1',
+  dots: 'M5 11.4a.6.6 0 1 0 0 1.2.6.6 0 0 0 0-1.2zM12 11.4a.6.6 0 1 0 0 1.2.6.6 0 0 0 0-1.2zM19 11.4a.6.6 0 1 0 0 1.2.6.6 0 0 0 0-1.2z',
 } as const;
 
 export type IconName = keyof typeof PATHS;
