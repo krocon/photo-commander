@@ -4,7 +4,8 @@ import { OS, Os } from '../app/core/actions/platform';
 import { AboutApi } from '../app/core/about/about-api';
 import { Host, HOST } from '../app/core/backend/host';
 import { LibraryApi } from '../app/core/library/library-api';
-import { KeymapApi, MenuApi, MenuSpec } from '../app/core/menu/menu-api';
+import { FsError } from '../app/core/errors/fs-error';
+import { KeymapApi, KeymapOverrides, MenuApi, MenuSpec } from '../app/core/menu/menu-api';
 import { ImagesApi } from '../app/core/photos/images-api';
 import { PhotosApi } from '../app/core/photos/photos-api';
 import { PhotoEntry } from '../app/core/photos/photos.models';
@@ -37,12 +38,34 @@ export class FakeMenuApi extends MenuApi {
   }
 }
 
+/** `keymap.json` in memory. */
+export class FakeKeymapApi extends KeymapApi {
+  bindings: Record<string, string[]> = {};
+  warning: KeymapOverrides['warning'] = null;
+  failLoad: FsError | null = null;
+  failSave: FsError | null = null;
+  readonly saved: Record<string, string[]>[] = [];
+
+  loadOverrides(): Promise<KeymapOverrides> {
+    if (this.failLoad) return Promise.reject(this.failLoad);
+    return Promise.resolve({ bindings: this.bindings, warning: this.warning });
+  }
+
+  saveOverrides(bindings: Record<string, string[]>): Promise<void> {
+    if (this.failSave) return Promise.reject(this.failSave);
+    this.saved.push(bindings);
+    this.bindings = bindings;
+    return Promise.resolve();
+  }
+}
+
 /** Every backend facade as a fake; nothing is kept between tests. */
 export function fakes(options: { host?: Host; os?: Os; providers?: Provider[] } = {}) {
   const library = new FakeLibraryApi();
   const photos = new FakePhotosApi();
   const settings = new FakeSettingsApi();
   const menu = new FakeMenuApi();
+  const keymap = new FakeKeymapApi();
   TestBed.configureTestingModule({
     providers: [
       { provide: HOST, useValue: options.host ?? 'web' },
@@ -57,14 +80,11 @@ export function fakes(options: { host?: Host; os?: Os; providers?: Provider[] } 
         provide: AboutApi,
         useValue: { appInfo: () => Promise.resolve({ name: '', version: '0', os: '', arch: '' }) },
       },
-      {
-        provide: KeymapApi,
-        useValue: { loadOverrides: () => Promise.resolve({ bindings: {}, warning: null }) },
-      },
+      { provide: KeymapApi, useValue: keymap },
       ...(options.providers ?? []),
     ],
   });
-  return { library, photos, settings, menu };
+  return { library, photos, settings, menu, keymap };
 }
 
 /** Opens `path` with these photos, as after a finished scan. */

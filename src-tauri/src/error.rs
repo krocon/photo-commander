@@ -20,6 +20,8 @@ pub enum FsErrorCode {
     OutsideLibrary,
     /// The chosen start folder contains the app's own folders, or lies in them (A38).
     OverlapsAppData,
+    /// A file somebody wants to write lies in a photo folder: refused (A43).
+    InPhotoFolder,
     /// A scan id the registry does not know (any more): open the folder again (A14).
     UnknownScan,
     /// A photo id that scan did not list.

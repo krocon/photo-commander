@@ -147,6 +147,10 @@ zurück: Dialog, Zoom, Vollbild, Großansicht, Suche. Im Browser verlässt es zu
   | Windows | `%APPDATA%\io.github.krocon.photocommander` | `%LOCALAPPDATA%\io.github.krocon.photocommander` |
   | Container | `/config` | `/config/cache` |
 
+- „Einstellungen exportieren …“ in den Einstellungen schreibt eine JSON-Datei mit Sprache, Farben, Ansicht und deinen
+  eigenen Kürzeln, „Einstellungen importieren …“ liest sie auf einem anderen Rechner oder in einem anderen Browser ein. Darin
+  stehen kein Ordner, kein Pfad und keine Grenze des Caches. Wohin die Desktop-App sie speichert, bestimmst du; einen Ort im
+  Foto-Ordner lehnt sie ab.
 - Kein Konto, keine Telemetrie, keine Suche nach Updates.
 - Der Server ist für das eigene Netz gedacht. Ohne Passwort kann jeder, der ihn erreicht, die Fotos sehen und herunterladen:
   [`docs/server-de.md`](docs/server-de.md#zugang-und-sicherheit).

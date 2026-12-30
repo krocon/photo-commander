@@ -11,6 +11,8 @@ export const ERROR_TEXTS_DE: Translation<ErrorTextsEn> = {
   outside_library: 'Dieser Ordner liegt außerhalb des Startordners.',
   overlaps_app_data:
     'In diesem Ordner liegen die Einstellungen und der Cache von Photo Commander, er kann nicht Startordner sein. Wähle einen Ordner mit Fotos, zum Beispiel „Bilder“.',
+  in_photo_folder:
+    'Dieser Ordner gehört zu deinen Fotos, und dorthin schreibt Photo Commander nie. Wähle einen anderen.',
   unknown_scan: 'Der Ordner muss neu geöffnet werden.',
   unknown_photo: 'Dieses Foto gehört nicht zum geöffneten Ordner.',
   unsupported_format: 'Dieses Format lässt sich nicht anzeigen.',

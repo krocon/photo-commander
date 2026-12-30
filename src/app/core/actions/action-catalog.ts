@@ -153,6 +153,8 @@ export const ACTIONS: readonly ActionDef[] = [
   app('app.palette', 'Command palette…', quiet),
   app('app.shortcuts', 'Keyboard shortcuts…'),
   app('app.settings', 'Settings…'),
+  app('app.exportSettings', 'Export settings…'),
+  app('app.importSettings', 'Import settings…'),
   app('app.about', 'About Photo Commander'),
   app('app.escape', 'Close, step by step', quiet),
   app('app.focusMenu', 'Menu bar', quiet),

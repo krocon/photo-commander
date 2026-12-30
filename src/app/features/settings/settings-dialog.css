@@ -66,6 +66,10 @@ h3 {
   }
 }
 
+.transfer {
+  margin-block-start: var(--space-2);
+}
+
 .number[aria-invalid='true'] {
   border-color: var(--color-error);
 }

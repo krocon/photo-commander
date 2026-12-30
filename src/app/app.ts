@@ -24,6 +24,7 @@ import { CommandPalette } from './features/menus/command-palette';
 import { MenuBar } from './features/menus/menu-bar';
 import { MenuService } from './features/menus/menu.service';
 import { PhotosStore } from './features/photos/photos.store';
+import { ImportDialog } from './features/settings/import-dialog';
 import { SettingsDialog } from './features/settings/settings-dialog';
 import { LayoutStore } from './features/shell/layout.store';
 import { SHELL_TEXTS } from './features/shell/shell-texts';
@@ -51,6 +52,7 @@ const WHILE_VIEWING = new Set([
     AboutDialog,
     CommandPalette,
     FolderPicker,
+    ImportDialog,
     Inspector,
     MenuBar,
     Notices,

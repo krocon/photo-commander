@@ -90,6 +90,31 @@ pub fn overlap(a: &Path, b: &Path) -> bool {
     touch(a, b) || touch(&real(a), &real(b))
 }
 
+/// `path` (it need not exist yet) lies in the folder `dir` or is that folder: by its text, by
+/// where it really is, or because a folder above it is the same one – a bind mount or a firmlink
+/// of macOS gives a folder a second path without being a link.
+pub fn inside(dir: &Path, path: &Path) -> bool {
+    let at = real(path);
+    path.starts_with(dir)
+        || at.starts_with(real(dir))
+        || at.ancestors().any(|above| same_folder(above, dir))
+}
+
+#[cfg(unix)]
+fn same_folder(a: &Path, b: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    match (fs::metadata(a), fs::metadata(b)) {
+        (Ok(a), Ok(b)) => (a.dev(), a.ino()) == (b.dev(), b.ino()),
+        _ => false,
+    }
+}
+
+/// `real` is all there is: the standard library knows no identity of a folder here.
+#[cfg(not(unix))]
+fn same_folder(_: &Path, _: &Path) -> bool {
+    false
+}
+
 /// First 16 hex digits of the SHA-256 of `bytes` (A13).
 pub fn short_hash(bytes: &[u8]) -> String {
     format!("{:016x}", short_hash_u64(bytes))
@@ -169,6 +194,42 @@ mod tests {
         // the cache folder does not exist yet
         assert!(overlap(&base.join("photos"), &base.join("app/cache/x")));
         assert_eq!(real(&base.join("photos/new/y")), base.join("app/new/y"));
+    }
+
+    #[test]
+    fn inside_goes_one_way_only() {
+        let i = |a: &str, b: &str| inside(Path::new(a), Path::new(b));
+        assert!(i("/x/photos", "/x/photos/a/b.json"));
+        assert!(i("/x/photos", "/x/photos"));
+        assert!(!i("/x/photos", "/x/photos2/b.json"));
+        assert!(!i("/x/photos", "/x/b.json"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn neither_a_link_nor_a_second_way_leads_inside() {
+        let d = tempfile::tempdir().unwrap();
+        let base = fs::canonicalize(d.path()).unwrap();
+        fs::create_dir_all(base.join("photos/2025")).unwrap();
+        fs::create_dir(base.join("other")).unwrap();
+        std::os::unix::fs::symlink(base.join("photos/2025"), base.join("link")).unwrap();
+        std::os::unix::fs::symlink(base.join("photos"), base.join("root")).unwrap();
+        std::os::unix::fs::symlink(base.join("other"), base.join("photos/out")).unwrap();
+        let photos = base.join("photos");
+        assert!(inside(&photos, &base.join("link/new.json")));
+        assert!(inside(&base.join("root"), &base.join("link/new.json")));
+        // named below the folder, though it lies elsewhere
+        assert!(inside(&photos, &photos.join("out/new.json")));
+        assert!(!inside(&photos, &base.join("other/new.json")));
+        // a macOS firmlink: two paths without any link, one folder
+        #[cfg(target_os = "macos")]
+        {
+            let second = Path::new("/System/Volumes/Data")
+                .join(base.strip_prefix("/").unwrap())
+                .join("photos/new.json");
+            assert!(second.parent().unwrap().is_dir());
+            assert!(inside(&photos, &second));
+        }
     }
 
     #[test]

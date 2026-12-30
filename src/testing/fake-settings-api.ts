@@ -20,6 +20,11 @@ export class FakeSettingsApi extends SettingsApi {
   failLoad: FsError | null = null;
   failSave: FsError | null = null;
   failClear: FsError | null = null;
+  failExport: FsError | null = null;
+  /** The name chosen in the save dialog; `null`: closed. */
+  exportedAs: string | null = 'settings.json';
+  /** What `exportToFile` got last. */
+  exported = '';
   usage: CacheUsage = { thumbFiles: 0, thumbBytes: 0, previewFiles: 0, previewBytes: 0 };
 
   load(): Promise<LoadedSettings> {
@@ -37,6 +42,13 @@ export class FakeSettingsApi extends SettingsApi {
     if (this.failSave) return Promise.reject(this.failSave);
     this.stored = { ...settings };
     return Promise.resolve(this.saveWarnings);
+  }
+
+  exportToFile(fileName: string, text: string): Promise<string | null> {
+    this.calls.push(`export ${fileName}`);
+    if (this.failExport) return Promise.reject(this.failExport);
+    this.exported = text;
+    return Promise.resolve(this.exportedAs);
   }
 
   cacheUsage(): Promise<CacheUsage> {

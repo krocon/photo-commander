@@ -317,7 +317,14 @@ describe('CommandPalette', () => {
     const { actions, show } = await open();
     actions.setGate((def) => def.group === 'app');
     const { labels } = await show();
-    expect(labels()).toEqual(['About Photo Commander', 'Keyboard shortcuts…', 'Quit', 'Settings…']);
+    expect(labels()).toEqual([
+      'About Photo Commander',
+      'Export settings…',
+      'Import settings…',
+      'Keyboard shortcuts…',
+      'Quit',
+      'Settings…',
+    ]);
   });
 
   it('finds words of the label and the group, in both languages', async () => {

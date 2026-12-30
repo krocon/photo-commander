@@ -139,6 +139,17 @@
         </button>
       </section>
     }
+    <section class="section" aria-labelledby="pc-set-file">
+      <h3 id="pc-set-file">{{ t.transfer.title }}</h3>
+      <p>{{ t.transfer.intro }}</p>
+      <div class="control transfer">
+        @for (id of transfer; track id) {
+          <button type="button" class="btn" (click)="actions.run(id)">
+            {{ actions.def(id)?.label }}
+          </button>
+        }
+      </div>
+    </section>
     <section class="section" aria-labelledby="pc-set-photos">
       <h3 id="pc-set-photos">{{ t.readOnlyTitle }}</h3>
       <p>{{ t.readOnly }}</p>

@@ -15,7 +15,8 @@ let modalSeq = 0;
  *
  * Modal frame: `role="dialog"` + `aria-modal`, focus trap, Escape closes, focus
  * goes to the first `[data-autofocus]` (or first focusable) element. The opener gets
- * the focus back through {@link DialogService.close}.
+ * the focus back through {@link DialogService.close}. The frame can have the focus itself:
+ * WebKit gives none to a clicked button, and with the focus on the page Escape would not arrive.
  */
 @Component({
   selector: 'app-modal',
@@ -23,6 +24,7 @@ let modalSeq = 0;
     <div class="backdrop" [class.fill]="fill()" (pointerdown)="onBackdrop($event)">
       <div
         class="dialog"
+        tabindex="-1"
         [attr.role]="dialogRole()"
         [attr.aria-describedby]="describedBy()"
         aria-modal="true"

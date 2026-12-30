@@ -10,6 +10,7 @@ const BACKEND_CODES = [
   'io',
   'outside_library',
   'overlaps_app_data',
+  'in_photo_folder',
   'unknown_scan',
   'unknown_photo',
   'unsupported_format',

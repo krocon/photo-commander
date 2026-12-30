@@ -12,6 +12,7 @@
 //! - [`meta_hub`]        metadata of a whole folder for sorting (E3)
 //! - [`image`]           decoding, thumbnails, large images and their caches
 //! - [`settings`], [`keymap_file`], [`config_file`], [`fs_atomic`]  the app's own files
+//! - [`settings_export`] the settings as a file for somewhere else (A43)
 //! - `commands`          (`desktop`) the thin Tauri layer
 
 pub mod about;
@@ -41,6 +42,7 @@ pub mod scan;
 pub mod scan_cache;
 pub mod scan_hub;
 pub mod settings;
+pub mod settings_export;
 pub mod streams;
 
 /// Where our own page comes from: only it may read the pixels of an image (A36, histogram).
@@ -151,6 +153,8 @@ pub fn run() {
             commands::cache_usage,
             commands::clear_cache,
             commands::load_keymap_overrides,
+            commands::save_keymap_overrides,
+            commands::export_settings,
             commands::toggle_fullscreen,
             commands::is_fullscreen,
             commands::set_window_theme,

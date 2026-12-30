@@ -60,6 +60,8 @@ pub struct MenuSpec {
 pub struct SystemLabels {
     pub about: String,
     pub settings: String,
+    pub export_settings: String,
+    pub import_settings: String,
     pub services: String,
     pub hide: String,
     pub hide_others: String,
@@ -84,6 +86,8 @@ impl Default for SystemLabels {
         Self {
             about: text("About Photo Commander"),
             settings: text("Settings…"),
+            export_settings: text("Export Settings…"),
+            import_settings: text("Import Settings…"),
             services: text("Services"),
             hide: text("Hide Photo Commander"),
             hide_others: text("Hide Others"),
@@ -105,10 +109,12 @@ impl Default for SystemLabels {
 }
 
 impl SystemLabels {
-    fn all(&self) -> [&str; 18] {
+    fn all(&self) -> [&str; 20] {
         [
             &self.about,
             &self.settings,
+            &self.export_settings,
+            &self.import_settings,
             &self.services,
             &self.hide,
             &self.hide_others,
@@ -359,6 +365,8 @@ pub fn apply(app: &tauri::AppHandle, spec: &MenuSpec) -> tauri::Result<()> {
                 .accelerator("CmdOrCtrl+,")
                 .build(app)?,
         )
+        .item(&MenuItemBuilder::with_id("app.exportSettings", &t.export_settings).build(app)?)
+        .item(&MenuItemBuilder::with_id("app.importSettings", &t.import_settings).build(app)?)
         .separator()
         .services_with_text(&t.services)
         .separator()
@@ -487,12 +495,14 @@ mod tests {
         let parsed = serde_json::from_str::<MenuSpec>(json).unwrap();
         assert!(validate(&parsed).is_ok());
         assert_eq!(parsed.system, SystemLabels::default());
-        let json = r#"{"menus":[],"system":{"edit":"Bearbeiten","selectAll":""}}"#;
+        let json = r#"{"menus":[],"system":{"edit":"Bearbeiten","exportSettings":"Einstellungen exportieren …","selectAll":""}}"#;
         let german = serde_json::from_str::<MenuSpec>(json).unwrap();
         assert_eq!(
             (german.system.edit.as_str(), german.system.cut.as_str()),
             ("Bearbeiten", "Cut")
         );
+        assert_eq!(german.system.export_settings, "Einstellungen exportieren …");
+        assert_eq!(german.system.import_settings, "Import Settings…");
         assert!(validate(&german).is_err());
         let bad_id = MenuSpec {
             menus: vec![TopMenu {

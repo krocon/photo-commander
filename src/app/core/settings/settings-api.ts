@@ -13,6 +13,11 @@ export abstract class SettingsApi {
   abstract load(): Promise<LoadedSettings>;
   /** Writes the values that differ from the defaults; resolves with what Rust dropped. */
   abstract save(settings: Readonly<Record<string, unknown>>): Promise<readonly SettingsWarning[]>;
+  /**
+   * Desktop: save dialog, then the settings file (A43). Resolves with the name chosen, `null` when
+   * the dialog was closed. A browser downloads the file, its server writes none.
+   */
+  abstract exportToFile(fileName: string, text: string): Promise<string | null>;
   abstract cacheUsage(): Promise<CacheUsage>;
   /** Empties a cache of the app; resolves with what is left. */
   abstract clearCache(what: CacheKind): Promise<CacheUsage>;
@@ -30,6 +35,10 @@ export class BackendSettingsApi extends SettingsApi {
 
   save(settings: Readonly<Record<string, unknown>>): Promise<readonly SettingsWarning[]> {
     return call<SettingsWarning[]>('save_settings', { settings });
+  }
+
+  exportToFile(fileName: string, text: string): Promise<string | null> {
+    return call<string | null>('export_settings', { fileName, text });
   }
 
   cacheUsage(): Promise<CacheUsage> {
@@ -57,6 +66,10 @@ export class MemorySettingsApi extends SettingsApi {
   save(settings: Readonly<Record<string, unknown>>): Promise<readonly SettingsWarning[]> {
     this.stored = { ...settings };
     return Promise.resolve([]);
+  }
+
+  exportToFile(): Promise<string | null> {
+    return Promise.resolve(null);
   }
 
   cacheUsage(): Promise<CacheUsage> {

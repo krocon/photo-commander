@@ -40,7 +40,7 @@ const actionsOf = (os: Os, over?: Partial<ActionLookup>) =>
     .filter((i): i is ResolvedAction => i.kind === 'action');
 
 describe('menu model', () => {
-  it('has the same menus on every OS; Quit, Settings and About are Rust’s on macOS', () => {
+  it('has the same menus on every OS; Quit, About and the settings are Rust’s on macOS', () => {
     for (const os of ['mac', 'other'] as const) {
       expect(buildMenuModel(os).map((m) => m.label)).toEqual([
         'File',
@@ -53,6 +53,8 @@ describe('menu model', () => {
     const [mac, other] = [idsOf('mac').flat(), idsOf('other').flat()];
     expect(other.filter((id) => !mac.includes(id)).sort()).toEqual([
       'app.about',
+      'app.exportSettings',
+      'app.importSettings',
       'app.quit',
       'app.settings',
     ]);
@@ -137,6 +139,10 @@ describe('menu model', () => {
     });
     expect(JSON.stringify(spec)).not.toContain('shortcut"');
     expect(spec.system.edit).toBe('Edit');
+    expect([spec.system.exportSettings, spec.system.importSettings]).toEqual([
+      'Export Settings…',
+      'Import Settings…',
+    ]);
     setLanguage('de');
     expect(JSON.parse(JSON.stringify(toSpec(menus))).system.edit).toBe('Bearbeiten');
     expect(isRadio('photos.sort.desc')).toBe(false);

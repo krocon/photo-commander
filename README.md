@@ -143,6 +143,9 @@ dialog, zoom, full screen, large view, search. In a browser it leaves full scree
   | Windows | `%APPDATA%\io.github.krocon.photocommander` | `%LOCALAPPDATA%\io.github.krocon.photocommander` |
   | Container | `/config` | `/config/cache` |
 
+- “Export settings…” in the settings writes one JSON file with language, colours, view and your own shortcuts, “Import
+  settings…” reads it on another computer or in another browser. It holds no folder, no path and no limit of the cache. You
+  choose where the desktop app saves it, but it refuses a place inside the photo folder.
 - No account, no telemetry, no update check.
 - The server is meant for your own network. Without a password everybody who reaches it can see and download the photos:
   [`docs/server.md`](docs/server.md#access-and-security).

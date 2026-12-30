@@ -72,7 +72,8 @@ export class Toolbar {
       null,
       ...items('view.loupe', 'view.inspector', 'view.fit', 'view.fullscreen'),
       null,
-      ...items('app.shortcuts', 'app.settings', 'app.about'),
+      ...items('app.shortcuts', 'app.settings', 'app.exportSettings', 'app.importSettings'),
+      ...items('app.about'),
     ];
   });
 

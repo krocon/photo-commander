@@ -16,6 +16,7 @@ import { nextTileWidth } from '../grid/tile-size';
 import { LibraryStore } from '../library/library.store';
 import { FormatFilter } from '../photos/photo-filter';
 import { PhotosStore } from '../photos/photos.store';
+import { SettingsTransfer } from '../settings/settings-transfer';
 import { ViewerStore } from '../viewer/viewer.store';
 import { escStep } from './esc-step';
 import { LayoutStore } from './layout.store';
@@ -47,6 +48,7 @@ export class ViewActions {
   private readonly photosApi = inject(PhotosApi);
   private readonly images = inject(ImagesApi);
   private readonly menu = inject(MenuApi);
+  private readonly transfer = inject(SettingsTransfer);
   private readonly doc = inject(DOCUMENT);
   private done = false;
 
@@ -110,6 +112,8 @@ export class ViewActions {
       'app.palette': this.dialog('palette'),
       'app.shortcuts': this.dialog('shortcuts'),
       'app.settings': this.dialog('settings'),
+      'app.exportSettings': { run: () => void this.transfer.export() },
+      'app.importSettings': this.dialog('importSettings'),
       'app.about': this.dialog('about'),
       'app.escape': { run: () => this.escape(), enabled: () => this.nextStep() !== null },
     });
