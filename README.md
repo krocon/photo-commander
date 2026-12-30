@@ -72,7 +72,9 @@ sponsored by Lime Technology, Inc.
 The limits:
 
 - **RAW** files are not developed. You see the JPEG preview the camera stored in the file. Its size depends on the camera,
-  and 100 % means 100 % of the preview. So far only DNG files of an iPhone have been checked with real photos.
+  and 100 % means 100 % of the preview. A 60-megapixel Sony ARW
+  (ILCE-7RM4), for example, holds a preview of only 1616 × 1080. Checked with real photos so far: DNG of an iPhone and ARW of
+  that Sony.
 - **PSD and PSB** show the merged image Photoshop saves with the file. If it was switched off when saving, only a
   placeholder appears; layers are not calculated.
 - Images with more than 8 bits per channel or with floating point values are shown in 8-bit sRGB, values above white are
@@ -100,6 +102,9 @@ The limits:
 | | `Mod + K`, `Mod + Shift + P` | command palette |
 | | `?`, `Mod + /` | list of shortcuts |
 | | `Mod + ,` | settings |
+| Photo | `Mod + S` | download the original (in the browser) |
+| | `Mod + Shift + R`, `Mod + Shift + O` | show in the file manager, open with the default app (desktop app) |
+| | `Mod + Shift + C` | copy the path |
 | Folders | `Backspace`, `Alt + ↑` | one level up |
 | | `Alt + ←`, `Alt + →` | back, forward |
 | Tree | arrow keys, `Enter` | move, open and close, choose |
@@ -115,7 +120,8 @@ The limits:
 | | `+`, `-` | zoom |
 | | `Shift` + arrow keys, `W A S D`, zoomed in also the arrow keys alone | move the visible part |
 | | `[`, `]` or `Shift + L`, `Shift + R` | turn left, right |
-| | `T` | keep the bar and the film strip visible |
+| | `T`, `Shift + T` | keep the bar visible, film strip on/off |
+| | `P` | slideshow on/off |
 | | `Space` | slideshow on/off (or next photo, see settings) |
 | | `Esc`, `G` | back to the grid |
 

@@ -74,8 +74,9 @@ sponsored by Lime Technology, Inc.
 Die Grenzen:
 
 - **RAW**-Dateien werden nicht entwickelt. Du siehst die JPEG-Vorschau, die die Kamera in der Datei abgelegt hat. Ihre Größe
-  hängt von der Kamera ab, und 100 % heißt 100 % der Vorschau. Mit echten Fotos sind bisher nur DNG-Dateien vom iPhone
-  geprüft.
+  hängt von der Kamera ab, und 100 % heißt 100 % der Vorschau. In einem ARW der Sony
+  ILCE-7RM4 mit 60 Megapixeln steckt zum Beispiel nur eine Vorschau mit 1616 × 1080. Mit echten Fotos geprüft sind bisher
+  DNG vom iPhone und ARW dieser Sony.
 - **PSD und PSB** zeigen das Gesamtbild, das Photoshop mitspeichert. War das beim Speichern abgeschaltet, erscheint nur ein
   Platzhalter; Ebenen werden nicht berechnet.
 - Bilder mit mehr als 8 Bit je Kanal oder mit Gleitkommawerten erscheinen in 8 Bit sRGB, Werte über Weiß werden
@@ -104,6 +105,9 @@ Die Grenzen:
 | | `Mod + K`, `Mod + Umschalt + P` | Befehlspalette |
 | | `?`, `Mod + /` | Liste der Kürzel |
 | | `Mod + ,` | Einstellungen |
+| Foto | `Mod + S` | Original herunterladen (im Browser) |
+| | `Mod + Umschalt + R`, `Mod + Umschalt + O` | im Dateimanager zeigen, mit der Standard-App öffnen (Desktop-App) |
+| | `Mod + Umschalt + C` | Pfad kopieren |
 | Ordner | `Rücktaste`, `Alt + ↑` | eine Ebene höher |
 | | `Alt + ←`, `Alt + →` | zurück, vor |
 | Baum | Pfeiltasten, `Enter` | bewegen, auf- und zuklappen, wählen |
@@ -119,7 +123,8 @@ Die Grenzen:
 | | `+`, `-` | Zoom |
 | | `Umschalt` + Pfeiltasten, `W A S D`, bei Zoom auch die Pfeiltasten allein | Ausschnitt verschieben |
 | | `[`, `]` oder `Umschalt + L`, `Umschalt + R` | links, rechts drehen |
-| | `T` | Leiste und Filmstreifen sichtbar halten |
+| | `T`, `Umschalt + T` | Leiste sichtbar halten, Filmstreifen ein/aus |
+| | `P` | Diashow ein/aus |
 | | `Leertaste` | Diashow ein/aus (oder nächstes Foto, siehe Einstellungen) |
 | | `Esc`, `G` | zurück zum Raster |
 

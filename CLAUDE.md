@@ -42,7 +42,7 @@ Kürzel. Betrieb `docs/server.md`, `docs/unraid.md`, Release `docs/release.md`.
 src/app/app.*            Raster aus Leisten, Baum, Kacheln, Inspector; Großansicht liegt darüber (A31)
 src/app/core/            backend (Transport), actions (Katalog, Keymaps, Dispatcher), settings, i18n, theme, library, photos
 src/app/features/        shell, library, photos, grid, inspector, viewer, menus, help, settings
-src/app/shared/          Dialog, Icons, Meldungen
+src/app/shared/          Dialog, Icons, Meldungen, Aktionsknopf
 src/testing/             Attrappen aller Fassaden, `fakes()` und `openWith()` in setup.ts
 src-tauri/src/           Kern `pc_lib` und die Tauri-Hülle (Feature `desktop`)
 src-tauri/src/image/     Decoder, Pools, Disk-Cache, EXIF
