@@ -19,7 +19,8 @@ use crate::photo_file::PhotoFile;
 use crate::photo_registry::PhotoRegistry;
 use crate::scan_hub::{ScanHub, ScanListener, Target};
 use crate::settings::{self, LoadedSettings, SettingsWarning};
-use crate::{folders, opener, paths, scan_cache};
+use crate::{folders, opener, paths, scan_cache, settings_export};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
@@ -69,7 +70,7 @@ pub struct AppCore {
     hub: ScanHub,
     meta: MetaHub,
     images: ImageService,
-    /// One reader or writer of `settings.json` at a time.
+    /// One reader or writer of `settings.json`, one writer of `keymap.json` at a time.
     settings_lock: Mutex<()>,
 }
 
@@ -273,6 +274,21 @@ impl AppCore {
         keymap_file::load(&self.dirs.config)
     }
 
+    /// The shortcuts of an imported settings file become the user's own (A42).
+    pub fn save_keymap_overrides(
+        &self,
+        bindings: BTreeMap<String, Vec<String>>,
+    ) -> Result<(), FsError> {
+        let _one = lock(&self.settings_lock);
+        keymap_file::save(&self.dirs.config, bindings)
+    }
+
+    /// Writes a settings file to `target`, chosen by a person in the save dialog – refused below
+    /// every folder whose photos may be shown (A42).
+    pub fn export_settings(&self, target: &Path, text: &str) -> Result<(), FsError> {
+        settings_export::write(target, text, &self.library.guard().roots())
+    }
+
     /// No scan and no metadata pass is running.
     pub fn is_idle(&self) -> bool {
         self.hub.is_idle() && self.meta.is_idle()
@@ -433,6 +449,11 @@ mod tests {
         }
         core.save_settings(serde_json::Map::new()).unwrap();
         core.clear_cache(CacheKind::All).unwrap();
+        let export = r#"{"format":"photo-commander-settings","version":1,"settings":{}}"#;
+        for target in ["x.json", "2025/x.json", "a.jpg"] {
+            let e = core.export_settings(&f.lib.join(target), export);
+            assert_eq!(e.unwrap_err().code, FsErrorCode::InPhotoFolder, "{target}");
+        }
         assert_eq!(snapshot(&f.lib), before);
         // it did write – into its own folders
         assert!(
@@ -585,6 +606,30 @@ mod tests {
         assert!(core.photo_file(&fotos.scan_id, &photos[0].id).is_ok());
         let state = core.use_recent_folder(&state.recent[0].id).unwrap();
         assert_eq!(state.roots[0].name, "Fotos");
+    }
+
+    #[test]
+    fn an_export_goes_anywhere_but_into_a_folder_with_photos() {
+        let f = fixture(&["a.jpg"]);
+        let old = f.base.join("Tour");
+        fs::create_dir(&old).unwrap();
+        let options = Options {
+            roots: Roots::Chosen {
+                pictures: Some(old.clone()),
+            },
+            max_scans: 4,
+        };
+        let core = AppCore::new(f.dirs(), options);
+        core.choose_start_folder(&f.lib).unwrap();
+        let text = r#"{"format":"photo-commander-settings","version":1,"settings":{}}"#;
+        // the start folder and the ones before it
+        for folder in [&f.lib, &old] {
+            let e = core.export_settings(&folder.join("x.json"), text);
+            assert_eq!(e.unwrap_err().code, FsErrorCode::InPhotoFolder);
+        }
+        let target = f.base.join("x.json");
+        core.export_settings(&target, text).unwrap();
+        assert_eq!(fs::read_to_string(target).unwrap(), text);
     }
 
     #[test]

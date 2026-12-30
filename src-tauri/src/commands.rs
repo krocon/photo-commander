@@ -1,7 +1,7 @@
 //! Thin Tauri command layer of the desktop app: turns an `AppHandle` into the app's folders and a
 //! `Channel` into a listener, runs the blocking work of [`crate::app::AppCore`] on
 //! `spawn_blocking`, returns `FsError` on failure. What the app does lives in `app.rs`; only what
-//! needs a window or the desktop is here: the folder dialog, the menu, full screen, quitting,
+//! needs a window or the desktop is here: the dialogs of the system, the menu, full screen, quitting,
 //! other programs.
 //!
 //! **Commands are never synchronous**: a synchronous command runs on the main thread in Tauri 2
@@ -22,7 +22,8 @@ use crate::model::{
 };
 use crate::settings::{LoadedSettings, SettingsWarning};
 use crate::streams::{Alive, Streams};
-use crate::{about, opener, platform};
+use crate::{about, opener, platform, settings_export};
+use std::collections::BTreeMap;
 use std::sync::{Arc, OnceLock};
 use tauri::ipc::{Channel, IpcResponse};
 use tauri::{AppHandle, Manager, WebviewWindow};
@@ -275,6 +276,46 @@ pub async fn load_keymap_overrides(app: AppHandle) -> Result<KeymapOverrides, Fs
     blocking(move || Ok(core(&app)?.load_keymap_overrides())).await
 }
 
+/// The shortcuts of an imported settings file replace the user's own.
+#[tauri::command]
+pub async fn save_keymap_overrides(
+    app: AppHandle,
+    bindings: BTreeMap<String, Vec<String>>,
+) -> Result<(), FsError> {
+    blocking(move || core(&app)?.save_keymap_overrides(bindings)).await
+}
+
+/// Save dialog, then the settings file the frontend made (A42). `null`: closed without a choice,
+/// else the name of the file.
+#[tauri::command]
+pub async fn export_settings(
+    app: AppHandle,
+    file_name: String,
+    text: String,
+) -> Result<Option<String>, FsError> {
+    blocking(move || {
+        settings_export::check(&text)?;
+        let mut dialog = app
+            .dialog()
+            .file()
+            .add_filter("JSON", &["json"])
+            .set_file_name(settings_export::file_name(&file_name)?);
+        // the system would start where a folder was chosen last – with the photos
+        if let Ok(documents) = app.path().document_dir() {
+            dialog = dialog.set_directory(documents);
+        }
+        let Some(picked) = dialog.blocking_save_file() else {
+            return Ok(None);
+        };
+        let path = picked
+            .into_path()
+            .map_err(|_| FsError::new(FsErrorCode::InvalidPath, "not a local file", None))?;
+        core(&app)?.export_settings(&path, &text)?;
+        Ok(path.file_name().map(|n| n.to_string_lossy().into_owned()))
+    })
+    .await
+}
+
 // --- window ---------------------------------------------------------------------------------
 
 /// Full screen on/off – a command instead of a window permission for the WebView.
@@ -354,6 +395,6 @@ mod command_rules {
                 count += 1;
             }
         }
-        assert_eq!(count, 21);
+        assert_eq!(count, 23);
     }
 }

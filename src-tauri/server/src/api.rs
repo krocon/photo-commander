@@ -6,7 +6,8 @@
 //! Commands that report events (`open_folder`, `read_metadata`) answer with an event stream
 //! ([`crate::events`]); closing the connection is how a listener leaves. What needs a window or a
 //! desktop (the folder dialog and its recent folders, the file manager, other programs, full
-//! screen, the menu, quitting) does not exist here – nor a command that ends somebody's scan.
+//! screen, the menu, quitting) does not exist here – nor a command that ends somebody's scan, nor
+//! one that writes a file besides `settings.json`: a browser downloads its export (A42).
 //!
 //! From comic-commander-tauri `server/src/api.rs` (MIT, same author).
 
@@ -36,6 +37,7 @@ pub fn status_of(code: FsErrorCode) -> StatusCode {
         | C::NotADirectory
         | C::OutsideLibrary
         | C::OverlapsAppData
+        | C::InPhotoFolder
         | C::InvalidMenu
         | C::InvalidSettings => StatusCode::BAD_REQUEST,
         C::PermissionDenied => StatusCode::FORBIDDEN,
@@ -481,6 +483,9 @@ mod tests {
             "set_app_menu",
             "set_window_theme",
             "quit_app",
+            // a server writes nothing but its own files (A42)
+            "export_settings",
+            "save_keymap_overrides",
             "nonsense",
         ] {
             let (status, e) = t.call(desktop, json!({ "id": "x" })).await;
