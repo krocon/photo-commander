@@ -17,6 +17,8 @@
   flex-direction: column;
   padding: 6px;
   cursor: default;
+  /* the table sets its own for rows of text */
+  line-height: 1.4;
 }
 
 .pc-frame {
