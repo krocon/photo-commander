@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { CRATES, JXL, PIN, table, trimManifest, workspaceManifest } from './vendor-craft.mjs';
+import { CRATES, droppedFeatures, JXL, PIN, table, trimManifest, workspaceManifest } from './vendor-craft.mjs';
 
 const COPY = join(dirname(fileURLToPath(import.meta.url)), '../src-tauri/vendor/craft');
 
@@ -52,6 +52,20 @@ workspace = true
   );
   // a comment about it may stay
   assert.match(trimManifest('# AVIF: craft-video\n'), /craft-video/);
+});
+
+test('droppedFeatures: the features the copy loses, which its code still asks for', () => {
+  assert.deepEqual(droppedFeatures(MANIFEST), ['avif']);
+  assert.deepEqual(droppedFeatures(trimManifest(MANIFEST)), []);
+});
+
+test('workspaceManifest: the compiler knows the features the copy lost', () => {
+  const out = (dropped) => table(workspaceManifest('', [], dropped), 'workspace.lints.rust').filter(Boolean);
+  assert.deepEqual(out([]), ['unsafe_code = "forbid"']);
+  assert.deepEqual(out(['avif-decode', 'b']), [
+    'unsafe_code = "forbid"',
+    `unexpected_cfgs = { level = "warn", check-cfg = ['cfg(feature, values("avif-decode", "b"))'] }`,
+  ]);
 });
 
 test('table: the lines of one table, up to the next', () => {

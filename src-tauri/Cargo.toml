@@ -37,8 +37,6 @@ tauri = { version = "2.12.4", features = [], optional = true }
 tauri-plugin-dialog = { version = "2", optional = true }
 open = { version = "5", optional = true }
 sha2 = "0.10"
-# search keys compare NFC (file names come in NFC and NFD)
-unicode-normalization = "0.1"
 # writes the thumbnails and previews (image/render.rs)
 jpeg-encoder = "0.7.1"
 # decoders copied from storytold/craft-libs (docs/architecture.md A40), used only by image/{decode,raw,meta}.rs

@@ -51,8 +51,19 @@ export function table(toml, name) {
   return out;
 }
 
-/** The workspace manifest the copied crates inherit from: only the dependencies they name. */
-export function workspaceManifest(root, manifests) {
+/** Features that go with the crates that are not copied. The code still asks for them. */
+export function droppedFeatures(toml) {
+  return table(toml, 'features')
+    .filter((l) => DROPPED.test(l))
+    .map((l) => /^([\w-]+)\s*=/.exec(l)?.[1])
+    .filter(Boolean);
+}
+
+/**
+ * The workspace manifest the copied crates inherit from: only the dependencies they name, and the
+ * `dropped` features made known to the compiler, or it warns about each place that asks for one.
+ */
+export function workspaceManifest(root, manifests, dropped = []) {
   const used = new Set();
   for (const m of manifests)
     for (const line of m.split('\n')) {
@@ -60,11 +71,13 @@ export function workspaceManifest(root, manifests) {
       if (hit) used.add(hit[1]);
     }
   const deps = table(root, 'workspace.dependencies').filter((l) => used.has(/^([\w-]+)\s*=/.exec(l)?.[1] ?? ''));
+  const values = dropped.map((f) => `"${f}"`).join(', ');
+  const known = values ? [`unexpected_cfgs = { level = "warn", check-cfg = ['cfg(feature, values(${values}))'] }`] : [];
   return [
     '# Written by scripts/vendor-craft.mjs', '[workspace]', 'resolver = "3"', 'members = ["crates/*"]',
     'exclude = ["vendor/*"]', '', '[workspace.package]',
     ...table(root, 'workspace.package').filter(Boolean), '', '[workspace.dependencies]', ...deps, '',
-    '[workspace.lints.rust]', 'unsafe_code = "forbid"', '', '[workspace.lints.clippy]', '',
+    '[workspace.lints.rust]', 'unsafe_code = "forbid"', ...known, '', '[workspace.lints.clippy]', '',
   ].join('\n');
 }
 
@@ -88,18 +101,21 @@ function main() {
   rmSync(target, { recursive: true, force: true });
   mkdirSync(join(target, 'crates'), { recursive: true });
   const manifests = [];
+  const dropped = [];
   for (const c of CRATES) {
     const to = join(target, 'crates', c);
     mkdirSync(to);
     for (const d of ['src', ...(EXTRA[c] ?? [])]) cpSync(join(src, 'crates', c, d), join(to, d), { recursive: true });
     for (const f of ['README.md', 'NOTICE']) if (existsSync(join(src, 'crates', c, f))) cpSync(join(src, 'crates', c, f), join(to, f));
-    const manifest = trimManifest(readFileSync(join(src, 'crates', c, 'Cargo.toml'), 'utf8'));
+    const original = readFileSync(join(src, 'crates', c, 'Cargo.toml'), 'utf8');
+    dropped.push(...droppedFeatures(original));
+    const manifest = trimManifest(original);
     writeFileSync(join(to, 'Cargo.toml'), manifest);
     manifests.push(manifest);
   }
   for (const c of JXL) cpSync(join(src, 'vendor', c), join(target, 'vendor', c), { recursive: true });
   for (const f of ['LICENSE-MIT', 'LICENSE-APACHE', 'NOTICE', 'ATTRIBUTION.md']) cpSync(join(src, f), join(target, f));
-  writeFileSync(join(target, 'Cargo.toml'), workspaceManifest(readFileSync(join(src, 'Cargo.toml'), 'utf8'), manifests));
+  writeFileSync(join(target, 'Cargo.toml'), workspaceManifest(readFileSync(join(src, 'Cargo.toml'), 'utf8'), manifests, dropped));
 
   const patches = join(vendor, 'patches');
   const applied = existsSync(patches) ? readdirSync(patches).filter((f) => f.endsWith('.patch')).sort() : [];
