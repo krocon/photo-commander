@@ -12,6 +12,8 @@ const EN = {
   outside_library: 'This folder lies outside the start folder.',
   overlaps_app_data:
     'This folder contains the settings and the cache of Photo Commander and cannot be the start folder. Choose a folder with photos, for example “Pictures”.',
+  in_photo_folder:
+    'This folder belongs to your photos, and Photo Commander never writes there. Choose another one.',
   unknown_scan: 'The folder has to be opened again.',
   unknown_photo: 'This photo is not in the opened folder.',
   unsupported_format: 'This format cannot be shown.',

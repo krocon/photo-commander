@@ -209,6 +209,12 @@ describe('Toolbar: buttons', () => {
     for (const label of ['Up one folder', 'Sort by date taken', 'Show RAW only', 'Photo info']) {
       expect(entries).toContain(label);
     }
+    expect(entries.slice(-4)).toEqual([
+      'Settings…',
+      'Export settings…',
+      'Import settings…',
+      'About Photo Commander',
+    ]);
     layout.narrow.set(false);
     await fixture.whenStable();
     expect(button('Include subfolders')).toBeDefined();

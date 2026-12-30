@@ -20,7 +20,7 @@ const sep: MenuNode = { kind: 'separator' };
 /** `os` of a desktop window: a browser has no menu bar, so "Download" (browser only) is not here. */
 export function buildMenuModel(os: Os): TopMenuNode[] {
   const t = MENUS_TEXTS;
-  // Rust puts the app menu (About, Settings, Quit), Edit and Window around these on macOS
+  // Rust puts the app menu (About, settings, Quit), Edit and Window around these on macOS
   const own = os === 'other';
   return [
     {
@@ -90,7 +90,16 @@ export function buildMenuModel(os: Os): TopMenuNode[] {
       items: [
         a('app.shortcuts'),
         a('app.palette'),
-        ...(own ? [sep, a('app.settings'), a('app.about')] : []),
+        ...(own
+          ? [
+              sep,
+              a('app.settings'),
+              a('app.exportSettings'),
+              a('app.importSettings'),
+              sep,
+              a('app.about'),
+            ]
+          : []),
       ],
     },
   ];

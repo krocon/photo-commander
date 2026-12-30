@@ -15,6 +15,8 @@ export const MENUS_TEXTS_DE: Translation<MenusTextsEn> = {
   system: {
     about: 'Über Photo Commander',
     settings: 'Einstellungen …',
+    exportSettings: 'Einstellungen exportieren …',
+    importSettings: 'Einstellungen importieren …',
     services: 'Dienste',
     hide: 'Photo Commander ausblenden',
     hideOthers: 'Andere ausblenden',

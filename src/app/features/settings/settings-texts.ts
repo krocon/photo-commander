@@ -2,7 +2,14 @@ import { bytes, num } from '../../core/i18n/format';
 import { translatable } from '../../core/i18n/i18n';
 import type { SettingScope } from '../../core/settings/settings.models';
 import type { Section, ShownKey } from './settings-rows';
+import type { ImportProblem } from './settings-transfer';
 import { SETTINGS_TEXTS_DE } from './settings-texts.de';
+
+function amount(settings: number, shortcuts: number): string {
+  const s = settings === 1 ? '1 setting' : `${num(settings)} settings`;
+  if (!shortcuts) return s;
+  return `${s}, ${shortcuts === 1 ? '1 shortcut' : `${num(shortcuts)} shortcuts`}`;
+}
 
 const EN = {
   title: 'Settings',
@@ -72,6 +79,46 @@ const EN = {
   clearNo: 'Cancel',
   cleared: 'The cache was cleared.',
   clearFailed: 'The cache could not be cleared.',
+  // export and import (A42)
+  transfer: {
+    title: 'Export and import',
+    intro:
+      'Language, colours, view and your own shortcuts as one file, for another computer or another browser. Folders and the limits of the cache are not part of it.',
+    exported: (file: string) => `Settings exported: ${file}`,
+    exportFailed: 'The settings were not exported.',
+    /** The general texts of these errors speak of reading. */
+    writeErrors: {
+      io: 'The disk may be full or write-protected.',
+      permission_denied: 'The app has no permission to write there.',
+    },
+    importTitle: 'Import settings',
+    importIntro:
+      'Choose a file you exported with Photo Commander. Before anything changes you see what is in it.',
+    choose: 'Choose file…',
+    problems: {
+      too_large: 'This file is too large for a settings file.',
+      foreign: 'This is not a settings file of Photo Commander.',
+      newer: 'This file comes from a newer version of Photo Commander.',
+      unreadable: 'The file could not be read.',
+      nothing: 'There is nothing in this file that this version can use.',
+    } satisfies Record<ImportProblem, string>,
+    unchanged: 'Nothing was changed.',
+    question: (file: string) => `Replace your settings with those in “${file}”?`,
+    taken: (settings: number, shortcuts: number) => `Taken over: ${amount(settings, shortcuts)}`,
+    replacesShortcuts: 'Your own shortcuts are replaced as well.',
+    shortcutsStay:
+      'The shortcuts stay as they are. They belong to the server, in the file keymap.json in its config folder.',
+    skipped: (n: number) =>
+      n === 1
+        ? 'Skipped: 1 entry that cannot be used here'
+        : `Skipped: ${num(n)} entries that cannot be used here`,
+    rest: 'Settings the file does not name stay as they are.',
+    importYes: 'Import',
+    cancel: 'Cancel',
+    shortcutsFailed: 'The shortcuts could not be saved.',
+    imported: (settings: number, shortcuts: number, skipped: number) =>
+      `Imported: ${amount(settings, shortcuts)}.${skipped ? ` Skipped: ${num(skipped)}.` : ''}`,
+  },
   // your photos
   readOnlyTitle: 'Your photos',
   readOnly:

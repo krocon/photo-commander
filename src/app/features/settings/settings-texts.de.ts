@@ -2,6 +2,11 @@ import { bytes, num } from '../../core/i18n/format';
 import type { Translation } from '../../core/i18n/i18n';
 import type { SettingsTextsEn } from './settings-texts';
 
+function amount(settings: number, shortcuts: number): string {
+  const s = settings === 1 ? '1 Einstellung' : `${num(settings)} Einstellungen`;
+  return shortcuts ? `${s}, ${num(shortcuts)} Kürzel` : s;
+}
+
 export const SETTINGS_TEXTS_DE: Translation<SettingsTextsEn> = {
   title: 'Einstellungen',
   close: 'Schließen',
@@ -70,6 +75,44 @@ export const SETTINGS_TEXTS_DE: Translation<SettingsTextsEn> = {
   clearNo: 'Abbrechen',
   cleared: 'Der Cache ist geleert.',
   clearFailed: 'Der Cache ließ sich nicht leeren.',
+  transfer: {
+    title: 'Export und Import',
+    intro:
+      'Sprache, Farben, Ansicht und deine eigenen Kürzel als eine Datei, für einen anderen Rechner oder Browser. Ordner und die Grenzen des Caches gehören nicht dazu.',
+    exported: (file) => `Einstellungen exportiert: ${file}`,
+    exportFailed: 'Die Einstellungen wurden nicht exportiert.',
+    writeErrors: {
+      io: 'Vielleicht ist der Datenträger voll oder schreibgeschützt.',
+      permission_denied: 'Die App darf dort nicht schreiben.',
+    },
+    importTitle: 'Einstellungen importieren',
+    importIntro:
+      'Wähle eine Datei, die du mit Photo Commander exportiert hast. Bevor sich etwas ändert, siehst du, was darin steht.',
+    choose: 'Datei wählen …',
+    problems: {
+      too_large: 'Diese Datei ist zu groß für eine Einstellungsdatei.',
+      foreign: 'Das ist keine Einstellungsdatei von Photo Commander.',
+      newer: 'Diese Datei stammt von einer neueren Version von Photo Commander.',
+      unreadable: 'Die Datei ließ sich nicht lesen.',
+      nothing: 'In dieser Datei steht nichts, was diese Version verwenden kann.',
+    },
+    unchanged: 'Es wurde nichts geändert.',
+    question: (file) => `Deine Einstellungen durch die aus „${file}“ ersetzen?`,
+    taken: (settings, shortcuts) => `Übernommen: ${amount(settings, shortcuts)}`,
+    replacesShortcuts: 'Auch deine eigenen Kürzel werden ersetzt.',
+    shortcutsStay:
+      'Die Kürzel bleiben, wie sie sind. Sie gehören dem Server und stehen in der Datei keymap.json in seinem Konfigurationsordner.',
+    skipped: (n) =>
+      n === 1
+        ? 'Übersprungen: 1 Eintrag, der hier nicht zu verwenden ist'
+        : `Übersprungen: ${num(n)} Einträge, die hier nicht zu verwenden sind`,
+    rest: 'Einstellungen, die nicht in der Datei stehen, bleiben, wie sie sind.',
+    importYes: 'Importieren',
+    cancel: 'Abbrechen',
+    shortcutsFailed: 'Die Kürzel ließen sich nicht speichern.',
+    imported: (settings, shortcuts, skipped) =>
+      `Importiert: ${amount(settings, shortcuts)}.${skipped ? ` Übersprungen: ${num(skipped)}.` : ''}`,
+  },
   readOnlyTitle: 'Deine Fotos',
   readOnly:
     'Photo Commander schreibt nie in deine Foto-Ordner. Einstellungen, Thumbnails und Vorschauen liegen im Ordner der App.',

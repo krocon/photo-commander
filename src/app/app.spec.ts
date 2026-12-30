@@ -2,6 +2,7 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { photos } from '../testing/fixtures';
 import { fakes, tick } from '../testing/setup';
 import { App } from './app';
+import { ActionService } from './core/actions/action.service';
 import { BackendStatus } from './core/backend/backend-status';
 import { LayoutStore } from './features/shell/layout.store';
 import { PhotosStore } from './features/photos/photos.store';
@@ -74,6 +75,28 @@ describe('App', () => {
     await settle();
     await press('d');
     expect(TestBed.inject(ViewerStore).open()).toBe(false);
+  });
+
+  it('an import of settings is on the screen at once', async () => {
+    TestBed.inject(ActionService).run('app.importSettings');
+    await settle();
+    const input = el<HTMLInputElement>('app-import-dialog input[type=file]')!;
+    const settings = {
+      'appearance.theme': 'light',
+      'layout.sidebar': false,
+      'general.language': 'de',
+    };
+    const text = JSON.stringify({ format: 'photo-commander-settings', version: 1, settings });
+    Object.defineProperty(input, 'files', { value: [new File([text], 'x.json')] });
+    input.dispatchEvent(new Event('change'));
+    await settle();
+    expect(document.documentElement.dataset['theme']).toBe('dark');
+    el('app-import-dialog .btn.primary')!.click();
+    await settle();
+    expect(el('app-import-dialog')).toBeNull();
+    expect(document.documentElement.dataset['theme']).toBe('light');
+    expect(el('app-sidebar')).toBeNull();
+    expect(el('app-notices')!.textContent).toContain('Importiert: 3 Einstellungen.');
   });
 
   it('H leaves nothing but the photos', async () => {

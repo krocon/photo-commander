@@ -72,6 +72,8 @@ export const ACTION_LABELS_DE: Record<string, string> = {
   'app.palette': 'Befehlspalette …',
   'app.shortcuts': 'Tastaturkürzel …',
   'app.settings': 'Einstellungen …',
+  'app.exportSettings': 'Einstellungen exportieren …',
+  'app.importSettings': 'Einstellungen importieren …',
   'app.about': 'Über Photo Commander',
   'app.escape': 'Schrittweise schließen',
   'app.focusMenu': 'Menüleiste',

@@ -17,6 +17,8 @@ const EN = {
   system: {
     about: 'About Photo Commander',
     settings: 'Settings…',
+    exportSettings: 'Export Settings…',
+    importSettings: 'Import Settings…',
     services: 'Services',
     hide: 'Hide Photo Commander',
     hideOthers: 'Hide Others',

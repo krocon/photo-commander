@@ -1,0 +1,51 @@
+<app-modal
+  [heading]="t.transfer.importTitle"
+  [dialogRole]="plan() ? 'alertdialog' : 'dialog'"
+  describedBy="pc-import-text"
+  (closed)="dialogs.close()"
+>
+  <div id="pc-import-text">
+    @if (plan(); as p) {
+      <p>{{ t.transfer.question(p.fileName) }}</p>
+      <ul>
+        <li>{{ t.transfer.taken(p.taken.settings, p.taken.shortcuts) }}</li>
+        @if (p.replacesShortcuts) {
+          <li>{{ t.transfer.replacesShortcuts }}</li>
+        }
+        @if (p.shortcutsStay) {
+          <li>{{ t.transfer.shortcutsStay }}</li>
+        }
+        @if (p.skipped) {
+          <li>{{ t.transfer.skipped(p.skipped) }}</li>
+        }
+        <li>{{ t.transfer.rest }}</li>
+      </ul>
+    } @else {
+      <p>{{ t.transfer.importIntro }}</p>
+    }
+  </div>
+  @if (error(); as e) {
+    <p class="error" role="alert">{{ e }}</p>
+  }
+  <div class="buttons">
+    <button type="button" class="btn" (click)="dialogs.close()">{{ t.transfer.cancel }}</button>
+    @if (plan(); as p) {
+      <button type="button" class="btn primary" (click)="apply(p)">
+        {{ t.transfer.importYes }}
+      </button>
+    } @else {
+      <button type="button" class="btn primary" data-autofocus (click)="file.click()">
+        {{ t.transfer.choose }}
+      </button>
+    }
+  </div>
+</app-modal>
+<!-- outside the dialog: its focus trap would count the hidden field as a stop -->
+<input
+  #file
+  type="file"
+  hidden
+  accept=".json,application/json"
+  [attr.aria-label]="t.transfer.choose"
+  (change)="onFile($event)"
+/>

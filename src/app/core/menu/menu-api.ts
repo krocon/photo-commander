@@ -26,6 +26,8 @@ export type SystemLabels = Readonly<
   Record<
     | 'about'
     | 'settings'
+    | 'exportSettings'
+    | 'importSettings'
     | 'services'
     | 'hide'
     | 'hideOthers'
@@ -81,15 +83,21 @@ export interface KeymapOverrides {
   warning: { code: string; file: string } | null;
 }
 
-/** Facade of `load_keymap_overrides`. */
+/** Facade of `keymap.json`. */
 @Injectable({ providedIn: 'root', useClass: forwardRef(() => BackendKeymapApi) })
 export abstract class KeymapApi {
   abstract loadOverrides(): Promise<KeymapOverrides>;
+  /** Desktop: replaces the file (import of settings, A42). A server has no command for this. */
+  abstract saveOverrides(bindings: Readonly<Record<string, string[]>>): Promise<void>;
 }
 
 @Injectable({ providedIn: 'root' })
 export class BackendKeymapApi extends KeymapApi {
   loadOverrides(): Promise<KeymapOverrides> {
     return call<KeymapOverrides>('load_keymap_overrides');
+  }
+
+  saveOverrides(bindings: Readonly<Record<string, string[]>>): Promise<void> {
+    return call<void>('save_keymap_overrides', { bindings });
   }
 }

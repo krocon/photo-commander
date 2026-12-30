@@ -7,6 +7,7 @@ import { Host } from '../../core/backend/host';
 import { SCHEMA, SETTING_KEYS, SettingKey } from '../../core/settings/settings.models';
 import { SettingsStore } from '../../core/settings/settings.store';
 import { DialogService } from '../../shared/dialog/dialog.service';
+import { ViewActions } from '../shell/view-actions';
 import { SettingsDialog } from './settings-dialog';
 import { NOT_SHOWN, scopeOf, SECTION_KEYS, SECTIONS } from './settings-rows';
 
@@ -228,6 +229,17 @@ describe('SettingsDialog', () => {
       ]);
       expect(second.el.textContent).not.toContain('Measuring');
     });
+  });
+
+  it('exports and imports through the actions of the app', async () => {
+    const { api, button, update, dialogs } = await render();
+    TestBed.inject(ViewActions).register();
+    button('Export settings…').click();
+    await update();
+    expect(api.calls.at(-1)).toMatch(/^export photo-commander-settings-\d{4}-\d\d-\d\d\.json$/);
+    expect(dialogs.open()).toBe('settings');
+    button('Import settings…').click();
+    expect(dialogs.open()).toBe('importSettings');
   });
 
   it('explains every problem with the file until it is dismissed', async () => {

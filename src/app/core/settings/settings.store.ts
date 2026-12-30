@@ -115,12 +115,17 @@ export class SettingsStore {
   }
 
   set<K extends SettingKey>(key: K, value: SettingsValues[K]): void {
-    if (!acceptsValue(SCHEMA[key], value)) return;
+    this.setAll({ [key]: value } as Partial<SettingsValues>);
+  }
+
+  /** Several at once, with one write; a value that is not valid is left out. */
+  setAll(values: Readonly<Partial<SettingsValues>>): void {
     const next = { ...this.stored() };
-    if (value === DEFAULTS[key]) {
-      delete next[key];
-    } else {
-      next[key] = value;
+    for (const key of SETTING_KEYS) {
+      const value = values[key];
+      if (value === undefined || !acceptsValue(SCHEMA[key], value)) continue;
+      if (value === DEFAULTS[key]) delete next[key];
+      else next[key] = value;
     }
     this.update(next);
   }

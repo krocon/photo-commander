@@ -8,6 +8,7 @@ import {
   Injector,
   signal,
 } from '@angular/core';
+import { ActionService } from '../../core/actions/action.service';
 import { HOST } from '../../core/backend/host';
 import { describeFsError, FsError, toFsError } from '../../core/errors/fs-error';
 import { LANGUAGES, matchLanguage } from '../../core/i18n/languages';
@@ -49,6 +50,8 @@ export class SettingsDialog {
   private readonly injector = inject(Injector);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
   protected readonly web = inject(HOST) === 'web';
+  protected readonly actions = inject(ActionService);
+  protected readonly transfer = ['app.exportSettings', 'app.importSettings'] as const;
   protected readonly t = SETTINGS_TEXTS;
   protected readonly caches = CACHES;
   protected readonly sections = SECTIONS.map((id) => ({

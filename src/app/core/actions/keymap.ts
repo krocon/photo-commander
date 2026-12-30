@@ -7,6 +7,24 @@ import { normalizeChord } from './shortcut';
 
 type KeymapFile = Record<ActionContext, Record<string, string>>;
 
+/** = Rust `keymap_file.rs`, which drops what is beyond. */
+const MAX_CHORDS = 8;
+const MAX_CHORD_BYTES = 40;
+
+/** A valid entry of `keymap.json`: a known action that can have other keys, and only chords. */
+export function isBinding(id: string, chords: unknown): chords is string[] {
+  const def = actionDef(id);
+  if (!def || def.builtin || !Array.isArray(chords) || chords.length > MAX_CHORDS) return false;
+  return chords.every(
+    (c) =>
+      typeof c === 'string' &&
+      new TextEncoder().encode(c).length <= MAX_CHORD_BYTES &&
+      !/\p{Cc}/u.test(c) &&
+      // valid is the same on every system
+      normalizeChord(c, 'other') !== null,
+  );
+}
+
 /** The shortcuts in force: context → chord → action, and action → chords. */
 export interface Keymap {
   byContext: Record<ActionContext, Map<string, string>>;

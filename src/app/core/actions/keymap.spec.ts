@@ -1,6 +1,6 @@
 import { ActionContext, ACTIONS, CONTEXTS } from './action-catalog';
 import { ACTION_LABELS_DE } from './action-catalog.de';
-import { buildKeymap } from './keymap';
+import { buildKeymap, isBinding } from './keymap';
 import { normalizeChord } from './shortcut';
 
 const SYSTEMS = ['mac', 'other'] as const;
@@ -9,7 +9,7 @@ const SYSTEMS = ['mac', 'other'] as const;
 const WITHOUT_KEY = [
   /^view\.(fit|names|badges|folders)$/,
   /^photos\.(sort|format)\./,
-  /^app\.about$/,
+  /^app\.(about|exportSettings|importSettings)$/,
   /^app\.focusMenu$/,
 ];
 
@@ -74,6 +74,21 @@ describe('keymap', () => {
     expect(k.chords.get('app.palette')).toBeUndefined();
     // the keys of the table cannot be changed
     expect(k.notes).toHaveLength(3);
+  });
+
+  it('knows what a shortcut of the user is', () => {
+    expect(isBinding('viewer.next', ['j', 'Cmd+Shift+P', 'Mod++'])).toBe(true);
+    expect(isBinding('viewer.next', [])).toBe(true);
+    for (const chords of [undefined, 'j', [''], [1], ['Hyper+x'], ['Mod+'], ['a\u0000'], [['j']]]) {
+      expect(isBinding('viewer.next', chords), String(chords)).toBe(false);
+    }
+    // unknown, or built into the table
+    expect(isBinding('nope', ['j'])).toBe(false);
+    expect(isBinding('__proto__', [])).toBe(false);
+    expect(isBinding('grid.move', ['j'])).toBe(false);
+    // Rust counts bytes
+    expect(isBinding('viewer.next', ['ü'.repeat(20)])).toBe(true);
+    expect(isBinding('viewer.next', ['ü'.repeat(21)])).toBe(false);
   });
 
   it('every id is unique and has a German label', () => {

@@ -109,6 +109,15 @@ describe('SettingsStore', () => {
     expect(saves().at(-1)).toBe('save {"cache.previewsGiB":4}');
   });
 
+  it('sets several values with one write; the others stay', async () => {
+    api.stored = { 'cache.thumbsGiB': 5, 'grid.tileWidth': 300, 'future.key': 1 };
+    const store = make('desktop');
+    await store.init();
+    store.setAll({ 'grid.tileWidth': 220, 'grid.names': false, 'grid.fit': 'nonsense' as never });
+    await vi.runAllTimersAsync();
+    expect(saves()).toEqual(['save {"cache.thumbsGiB":5,"future.key":1,"grid.names":false}']);
+  });
+
   it('refuses values the schema does not take', async () => {
     const store = make('desktop');
     await store.init();
