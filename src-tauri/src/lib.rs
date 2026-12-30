@@ -160,3 +160,34 @@ pub fn run() {
         .run(tauri::generate_context!())
         .expect("error while running Photo Commander");
 }
+
+#[cfg(all(test, feature = "desktop"))]
+mod tests {
+    use super::*;
+    use crate::folders::LinkGuard;
+    use crate::image::{ImageBody, ImageReply};
+    use crate::photo_file::PhotoFile;
+
+    #[test]
+    fn the_web_view_gets_the_whole_original_or_an_error() {
+        let d = tempfile::tempdir().unwrap();
+        let path = d.path().join("a.jpg");
+        let bytes: Vec<u8> = (0..700_000).map(|i| i as u8).collect();
+        std::fs::write(&path, &bytes).unwrap();
+        let guard = LinkGuard::new(vec![d.path().to_path_buf()]);
+        let photo = PhotoFile::open(&path, &guard).unwrap();
+        let reply = || ImageReply {
+            status: 200,
+            content_type: "image/jpeg",
+            body: ImageBody::File(photo.clone()),
+        };
+        let r = http_reply(reply());
+        assert_eq!((r.status().as_u16(), r.body() == &bytes), (200, true));
+        assert_eq!(r.headers()["content-type"], "image/jpeg");
+        // shorter than when it was opened: an error that is asked again, nothing half
+        std::fs::write(&path, b"short").unwrap();
+        let r = http_reply(reply());
+        assert_eq!((r.status().as_u16(), r.body().len()), (500, 0));
+        assert_eq!(r.headers()["cache-control"], "no-store");
+    }
+}
