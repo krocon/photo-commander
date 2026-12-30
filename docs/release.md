@@ -22,8 +22,9 @@ pnpm version:check          # Teil von `pnpm check` und aller Workflows
 2. `pnpm version:set X.Y.Z`, `pnpm notices`, `pnpm check`, Commit `chore: release X.Y.Z`, pushen.
 3. Tag pushen: `git tag vX.Y.Z && git push origin vX.Y.Z`. Der Workflow **Release** prüft, dass Tag und `package.json`
    übereinstimmen, baut auf macOS, Windows und Linux und legt einen **Entwurf** an (Versionen `0.x` als Pre-release).
-4. Pakete aus dem Entwurf installieren und starten, Release Notes prüfen. Sie entstehen aus den Conventional Commits seit dem
-   vorigen Tag (`pnpm release:notes`) und `.github/release-footer.md`.
+4. Pakete aus dem Entwurf installieren und starten, Release Notes prüfen. Der Text ist `.github/release-notes/X.Y.Z.md`, wenn
+   es die Datei gibt, sonst entsteht er aus den Conventional Commits seit dem vorigen Tag (`pnpm release:notes`); dazu kommt
+   `.github/release-footer.md`.
 5. Entwurf veröffentlichen. Das startet den Workflow **Docker** mit Push nach ghcr.io. Soll das Image früher heraus als die
    Desktop-Pakete: Actions → **Docker** → Run workflow mit Haken bei „Publish“.
 
@@ -84,8 +85,8 @@ fehl.
 
 ## Unraid-Vorlage
 
-`docker/unraid-template.xml` bleibt in diesem Repo (Design E20). Nach dem ersten Release ist die Kopie nach
-`krocon/unraid-templates` ein eigener Schritt; dann `TemplateURL` und `Icon` anpassen und Screenshots ergänzen. Die Adressen in
+`docker/unraid-template.xml` bleibt in diesem Repo (Design E20). Die Kopie nach
+`krocon/unraid-templates` ist ein eigener Schritt, sobald das Image öffentlich ist; dann `TemplateURL` und `Icon` anpassen und Screenshots ergänzen. Die Adressen in
 der Vorlage gelten nur, solange dieses Repo öffentlich ist und `src-tauri/icons/icon.png` darin liegt.
 
 ## Lizenzhinweise

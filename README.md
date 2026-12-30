@@ -10,8 +10,8 @@ It runs in two ways, with the same interface:
 - as a **desktop app** for macOS, Windows and Linux,
 - as a **server** in a container on a NAS (Docker, Unraid): you open it in the browser.
 
-> **Status:** in development, there is no release yet. Packages for the desktop and the container image on ghcr.io
-> exist only **after the first release**. Until then you can [build it yourself](#development).
+> **Status:** version 1.0.0. The desktop app has been used on macOS; the packages for Windows and Linux come from the build
+> server and have not been tried by hand yet. The container image runs on amd64 and arm64.
 
 ## What it does
 
@@ -25,16 +25,16 @@ It runs in two ways, with the same interface:
 - **Keyboard**: every function works without a mouse, see [below](#keyboard).
 - English and German, dark and light.
 
-It has no ratings, albums, export, videos, maps and no deleting. RAW + JPEG pairs and Live Photos appear as separate files,
-the film part of a Live Photo is left out.
+It has no ratings, albums, videos, maps, no export of photos and no deleting. RAW + JPEG pairs and Live Photos appear as
+separate files, the film part of a Live Photo is left out.
 
 ## Installation
 
 ### Desktop
 
-After the first release the packages are under [Releases](https://github.com/krocon/photo-commander/releases): macOS
-(`.dmg`, Apple Silicon and Intel), Windows (`-setup.exe` or `.msi`), Linux (`.deb`, `.rpm`, `.AppImage`). They are **not
-signed**: on macOS open the app the first time with right click → Open, on Windows choose “More info” → “Run anyway”.
+The packages are under [Releases](https://github.com/krocon/photo-commander/releases): macOS (`.dmg`, Apple Silicon and
+Intel), Windows (`-setup.exe` or `.msi`), Linux (`.deb`, `.rpm`, `.AppImage`). The macOS app is signed and notarised by
+Apple. The Windows packages are **not signed**: choose “More info” → “Run anyway”.
 
 The first start shows the Pictures folder of your system. Another folder: `Ctrl/⌘ + O`. Your home folder as a whole cannot
 be chosen, because the app keeps its settings and its cache below it; every folder inside it can.
@@ -49,8 +49,8 @@ docker run -d --name photo-commander -p 8080:8080 \
   ghcr.io/krocon/photo-commander:latest
 ```
 
-Then open `http://<server>:8080`. The image exists only after the first release. An example for Compose is
-[`docker/docker-compose.yml`](docker/docker-compose.yml), all settings are in [`docs/server.md`](docs/server.md).
+Then open `http://<server>:8080`. An example for Compose is [`docker/docker-compose.yml`](docker/docker-compose.yml), all
+settings are in [`docs/server.md`](docs/server.md).
 
 ### Unraid
 

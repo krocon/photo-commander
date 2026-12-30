@@ -44,13 +44,19 @@ jobs:
           if [[ "$GITHUB_REF_TYPE" == "tag" && "$GITHUB_REF_NAME" != "v$v" ]]; then
             echo "::error::tag $GITHUB_REF_NAME does not match package.json version $v"; exit 1
           fi
-      # Release notes = Conventional Commits since the previous tag (scripts/release-notes.mjs)
+      # Release notes = .github/release-notes/<version>.md if somebody wrote it, else the
+      # Conventional Commits since the previous tag (scripts/release-notes.mjs)
       # + .github/release-footer.md (downloads, what is signed). Check them in the draft before
       # publishing.
       - name: Release notes
         id: notes
         run: |
-          node scripts/release-notes.mjs > "$RUNNER_TEMP/notes.md"
+          written=".github/release-notes/$(node -p "require('./package.json').version").md"
+          if [[ -f "$written" ]]; then
+            cp "$written" "$RUNNER_TEMP/notes.md"
+          else
+            node scripts/release-notes.mjs > "$RUNNER_TEMP/notes.md"
+          fi
           printf '\n' >> "$RUNNER_TEMP/notes.md"
           if [[ "$HAS_APPLE_CERT" == "true" ]]; then
             signing='The macOS app is signed and notarized by Apple.'

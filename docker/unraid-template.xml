@@ -10,7 +10,7 @@
   <Icon>https://raw.githubusercontent.com/krocon/photo-commander/main/src-tauri/icons/icon.png</Icon>
   <!-- the port in the entry is the port of the container, Unraid puts the mapped one in -->
   <WebUI>http://[IP]:[PORT:8080]</WebUI>
-  <Overview>Photo Commander shows the photos in your folders as a grid of thumbnails and opens them large, in any browser on your network. No import, no catalogue, no editing: it reads JPEG, HEIC, PNG, TIFF, WebP, JPEG XL, PSD and the previews inside camera RAW files right where they are. Folder tree, search, sorting, zoom, slideshow, EXIF data and a histogram, all usable from the keyboard. The photos are mapped read-only; settings and thumbnails live in the appdata folder. No account needed; a password is optional.</Overview>
+  <Overview>Photo Commander shows the photos in your folders as a grid of thumbnails and opens them large, in any browser on your network. No import, no catalogue, no editing: it reads JPEG, HEIC, PNG, TIFF, WebP, JPEG XL, PSD and camera RAW files right where they are. Folder tree, search, sorting, zoom, slideshow, EXIF data and a histogram, all usable from the keyboard. The photos are mapped read-only; settings and thumbnails live in the appdata folder. No account needed; a password is optional.</Overview>
   <Support>https://github.com/krocon/photo-commander/issues</Support>
   <Project>https://github.com/krocon/photo-commander</Project>
   <TemplateURL>https://raw.githubusercontent.com/krocon/photo-commander/main/docker/unraid-template.xml</TemplateURL>

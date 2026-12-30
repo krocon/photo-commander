@@ -8,8 +8,7 @@ sponsored by Lime Technology, Inc.
 Photo Commander als Docker-Container auf Unraid: Die Fotos bleiben auf einem Share, angesehen werden sie im Browser.
 Einstellungen, Sicherheit und Reverse Proxy im Einzelnen: [`server-de.md`](server-de.md).
 
-> Das Image `ghcr.io/krocon/photo-commander` gibt es erst **nach dem ersten Release**; vorher scheitert die Installation, wenn
-> Unraid es laden will. Auf einem **echten Unraid-Server** wurde Photo Commander **noch nicht ausprobiert**.
+> Auf einem **echten Unraid-Server** wurde Photo Commander **noch nicht ausprobiert**.
 
 ## Installieren
 

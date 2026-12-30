@@ -2,8 +2,7 @@
 #
 #   docker compose -f docker/docker-compose.yml up -d      →  http://localhost:8080
 #
-# The image exists once the first release is published. Until then build it yourself in the
-# repository: docker build -t ghcr.io/krocon/photo-commander:latest .
+# To build the image yourself: docker build -t ghcr.io/krocon/photo-commander:latest .
 services:
   photo-commander:
     image: ghcr.io/krocon/photo-commander:latest

@@ -5,8 +5,8 @@
 For a NAS or a home server: Photo Commander runs in a container and you open it in the browser, on the PC or on the tablet.
 One container, one process, the same interface as the desktop app. Unraid step by step: [`unraid.md`](unraid.md).
 
-> The image `ghcr.io/krocon/photo-commander` (amd64 and arm64) exists only **after the first release**. Until then build it
-> in the repository: `docker build -t ghcr.io/krocon/photo-commander:latest .`
+The image is `ghcr.io/krocon/photo-commander` (amd64 and arm64). To build it yourself in the repository:
+`docker build -t ghcr.io/krocon/photo-commander:latest .`
 
 ## Quick start
 

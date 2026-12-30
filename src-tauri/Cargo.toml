@@ -1,6 +1,6 @@
 [package]
 name = "photo-commander"
-version = "0.1.0"
+version = "1.0.0"
 description = "Fast, read-only photo viewer (Tauri 2 + Angular)"
 authors = ["krocon"]
 license = "MIT"

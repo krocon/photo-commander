@@ -10,8 +10,8 @@ Es gibt ihn in zwei Formen mit derselben Oberfläche:
 - als **Desktop-App** für macOS, Windows und Linux,
 - als **Server** in einem Container auf dem NAS (Docker, Unraid): Du öffnest ihn im Browser.
 
-> **Stand:** in Entwicklung, es gibt noch kein Release. Pakete für den Desktop und das Container-Image auf ghcr.io
-> gibt es erst **nach dem ersten Release**. Bis dahin kannst du ihn [selbst bauen](#entwicklung).
+> **Stand:** Version 1.0.0. Die Desktop-App ist auf macOS erprobt; die Pakete für Windows und Linux entstehen auf dem
+> Build-Server und wurden noch nicht von Hand ausprobiert. Das Container-Image läuft auf amd64 und arm64.
 
 ## Was er kann
 
@@ -25,17 +25,16 @@ Es gibt ihn in zwei Formen mit derselben Oberfläche:
 - **Tastatur**: Jede Funktion geht ohne Maus, siehe [unten](#tastatur).
 - Deutsch und Englisch, dunkel und hell.
 
-Bewertungen, Alben, Export, Videos, Karten und Löschen gibt es nicht. RAW+JPEG-Paare und Live Photos erscheinen als einzelne
-Dateien, der Film-Teil eines Live Photos wird weggelassen.
+Bewertungen, Alben, Videos, Karten, einen Export von Fotos und Löschen gibt es nicht. RAW+JPEG-Paare und Live Photos
+erscheinen als einzelne Dateien, der Film-Teil eines Live Photos wird weggelassen.
 
 ## Installation
 
 ### Desktop
 
-Nach dem ersten Release liegen die Pakete unter [Releases](https://github.com/krocon/photo-commander/releases): macOS
-(`.dmg`, Apple Silicon und Intel), Windows (`-setup.exe` oder `.msi`), Linux (`.deb`, `.rpm`, `.AppImage`). Sie sind **nicht
-signiert**: Unter macOS die App beim ersten Mal mit Rechtsklick → Öffnen starten, unter Windows „Weitere Informationen“ →
-„Trotzdem ausführen“ wählen.
+Die Pakete liegen unter [Releases](https://github.com/krocon/photo-commander/releases): macOS (`.dmg`, Apple Silicon und
+Intel), Windows (`-setup.exe` oder `.msi`), Linux (`.deb`, `.rpm`, `.AppImage`). Die macOS-App ist signiert und von Apple
+notarisiert. Die Windows-Pakete sind **nicht signiert**: „Weitere Informationen“ → „Trotzdem ausführen“ wählen.
 
 Beim ersten Start erscheint der Bilder-Ordner des Systems. Ein anderer Ordner: `Strg/⌘ + O`. Der Home-Ordner als Ganzes lässt
 sich nicht wählen, weil Einstellungen und Cache der App darunter liegen; jeder Ordner darin geht.
@@ -50,7 +49,7 @@ docker run -d --name photo-commander -p 8080:8080 \
   ghcr.io/krocon/photo-commander:latest
 ```
 
-Dann `http://<server>:8080` öffnen. Das Image gibt es erst nach dem ersten Release. Ein Beispiel für Compose ist
+Dann `http://<server>:8080` öffnen. Ein Beispiel für Compose ist
 [`docker/docker-compose.yml`](docker/docker-compose.yml), alle Einstellungen stehen in
 [`docs/server-de.md`](docs/server-de.md).
 
