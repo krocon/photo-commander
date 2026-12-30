@@ -24,7 +24,8 @@ pnpm version:check          # Teil von `pnpm check` und aller Workflows
    übereinstimmen, baut auf macOS, Windows und Linux und legt einen **Entwurf** an (Versionen `0.x` als Pre-release).
 4. Pakete aus dem Entwurf installieren und starten, Release Notes prüfen. Sie entstehen aus den Conventional Commits seit dem
    vorigen Tag (`pnpm release:notes`) und `.github/release-footer.md`.
-5. Entwurf veröffentlichen. Erst das startet den Workflow **Docker** mit Push nach ghcr.io.
+5. Entwurf veröffentlichen. Das startet den Workflow **Docker** mit Push nach ghcr.io. Soll das Image früher heraus als die
+   Desktop-Pakete: Actions → **Docker** → Run workflow mit Haken bei „Publish“.
 
 „Run workflow“ bei **Release** legt ebenfalls nur einen Entwurf an.
 
@@ -32,12 +33,38 @@ pnpm version:check          # Teil von `pnpm check` und aller Workflows
 
 | System | Pakete | Gebaut auf |
 |---|---|---|
-| macOS | `.app`, `.dmg` (Apple Silicon + Intel) | `macos-latest` |
+| macOS | `.app`, `.dmg` (Apple Silicon + Intel) | `macos-26-intel` |
 | Windows | `.msi`, `-setup.exe` (NSIS) | `windows-latest` |
 | Linux | `.deb`, `.rpm`, `.AppImage` | `ubuntu-22.04` (ältere glibc) |
 
-Die Pakete sind **nicht signiert**. Wie macOS-Zertifikat, Notarisierung und Windows-Zertifikat eingebunden werden, zeigen
-`release.yml` und `docs/release.md` in `comic-commander-tauri`; hier ist bewusst noch nichts davon vorbereitet.
+## Signierung
+
+| System | Stand |
+|---|---|
+| macOS | Developer ID und Notarisierung durch Apple, sobald die sechs Secrets gesetzt sind; ohne sie baut der Workflow unsigniert |
+| Windows, Linux | nicht signiert. Wie ein Windows-Zertifikat eingebunden wird, zeigt `release.yml` in `comic-commander-tauri` |
+
+Alles wie in `files-and-folders-tauri` (Anleitung zu Zertifikat und API-Schlüssel: dort `docs/macos-signing.md`).
+`tauri.conf.json` enthält nichts Geheimes: `hardenedRuntime` ist an, `signingIdentity` bleibt `null`, die Identität kommt aus der
+Umgebung. Entitlements braucht die App keine: Sie startet keine fremden Programme außer über `open`, und das JIT der Web-Ansicht
+läuft in Apples eigenem Prozess.
+
+Secrets im Repo: `APPLE_CERTIFICATE` (`.p12`, Base64), `APPLE_CERTIFICATE_PASSWORD`, `APPLE_SIGNING_IDENTITY`,
+`APPLE_API_ISSUER`, `APPLE_API_KEY`, `APPLE_API_PRIVATE_KEY` (Inhalt der `.p8`). Marcs Skript setzt alle sechs; es fragt nach dem
+Passwort der `.p12`:
+
+```bash
+bash ../set-apple-signing-secrets.sh photo-commander
+```
+
+Der Workflow prüft danach selbst mit `codesign`, `stapler` und `spctl`, ob Gatekeeper die App annimmt, und schlägt sonst fehl. Die
+Release Notes sagen je nach Secrets, ob die macOS-App signiert ist.
+
+Lokal signieren (Zertifikat im Schlüsselbund, ohne Notarisierung):
+
+```bash
+APPLE_SIGNING_IDENTITY="Developer ID Application" pnpm tauri:build:mac:local
+```
 
 ## Container-Image
 
@@ -48,6 +75,7 @@ zusammengefügt.
 |---|---|
 | Release **veröffentlicht** | Tags `X.Y.Z`, `X.Y`, `X`, `latest` (Version mit Bindestrich, etwa `1.0.0-beta.1`: nur `X.Y.Z`) |
 | Actions → **Docker** → Run workflow | bauen und prüfen, kein Push |
+| … mit Haken bei „Publish“ | wie ein veröffentlichtes Release, mit der Version aus `package.json` |
 | Pull Request, der Image-Quellen ändert | bauen und prüfen, kein Push |
 
 GHCR legt ein neues Paket **privat** an. Nach dem ersten Push einmal: GitHub → Profil → Packages → `photo-commander` → Package

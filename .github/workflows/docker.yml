@@ -1,10 +1,10 @@
 # The container image of the Photo Commander server for a NAS (Unraid, Docker): built for amd64
 # and arm64 on native runners and checked with docker/smoke-test.sh.
 #
-# Pushed to GitHub's registry (ghcr.io/<owner>/photo-commander) in one case only: when a GitHub
-# release is **published** – the draft the Release workflow made for a tag `v*` stays a draft until
-# Marc publishes it, and so does the image. Tags: X.Y.Z, X.Y, X, latest.
-# Pull requests that touch the image and runs by hand only build and test it.
+# Pushed to GitHub's registry (ghcr.io/<owner>/photo-commander) in two cases only, both started by
+# Marc: when a GitHub release is **published**, or by hand with "publish" ticked (the image without
+# waiting for the desktop packages). Tags: X.Y.Z, X.Y, X, latest.
+# Pull requests that touch the image and runs by hand without the tick only build and test it.
 #
 # The first push creates the package as private: make it public once (docs/release.md).
 name: Docker
@@ -25,6 +25,11 @@ on:
       - angular.json
       - .github/workflows/docker.yml
   workflow_dispatch:
+    inputs:
+      publish:
+        description: 'Publish the image to ghcr.io (tags X.Y.Z, X.Y, X, latest)'
+        type: boolean
+        default: false
 
 concurrency:
   group: docker-${{ github.ref }}
@@ -32,6 +37,9 @@ concurrency:
 
 permissions:
   contents: read
+
+env:
+  PUBLISH: ${{ github.event_name == 'release' || inputs.publish == true }}
 
 jobs:
   build:
@@ -81,7 +89,7 @@ jobs:
       - name: Smoke test (start, scan, thumbnail, guard, restart, stop)
         run: docker/smoke-test.sh photo-commander:ci
       - name: Log in to ghcr.io
-        if: github.event_name == 'release'
+        if: env.PUBLISH == 'true'
         uses: docker/login-action@v4
         with:
           registry: ghcr.io
@@ -89,7 +97,7 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
       # one tag per architecture; the next job puts them together
       - name: Push the image of this architecture
-        if: github.event_name == 'release'
+        if: env.PUBLISH == 'true'
         run: |
           tag="${{ steps.v.outputs.image }}:build-${{ github.run_id }}-${{ matrix.arch }}"
           docker tag photo-commander:ci "$tag"
@@ -98,7 +106,8 @@ jobs:
   publish:
     name: Publish (amd64 + arm64)
     needs: build
-    if: github.event_name == 'release'
+    # `env` cannot be used here
+    if: github.event_name == 'release' || inputs.publish == true
     runs-on: ubuntu-latest
     permissions:
       contents: read
