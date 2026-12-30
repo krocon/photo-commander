@@ -616,6 +616,18 @@ describe('Viewer: toolbar, filmstrip, focus', () => {
     expect(el.querySelector('app-filmstrip')).not.toBeNull();
   });
 
+  it('the filmstrip shows the format while a thumbnail fails, never a broken image', async () => {
+    const { el, run } = await setup(photos(3));
+    run('viewer.filmstrip');
+    const cell = el.querySelector('app-filmstrip button')!;
+    const img = cell.querySelector('img')!;
+    expect(cell.textContent!.trim()).toBe('JPG');
+    img.dispatchEvent(new Event('error'));
+    expect(img.hidden).toBe(true);
+    img.dispatchEvent(new Event('load'));
+    expect(img.hidden).toBe(false);
+  });
+
   it('the filmstrip draws a few of many photos, marks the current one and jumps', async () => {
     const { el, run, name } = await setup(photos(3000), 'id-IMG_1500.jpg');
     run('viewer.filmstrip');

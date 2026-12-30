@@ -39,7 +39,10 @@
     outline-offset: 1px;
   }
 
+  /* over the format, which is what is left of a photo that cannot be shown */
   img {
+    position: absolute;
+    inset: 0;
     display: block;
     width: 100%;
     height: 100%;

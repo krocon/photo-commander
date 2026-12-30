@@ -40,10 +40,16 @@ const CELL = PITCH - 6;
         [attr.aria-current]="cell.current ? 'true' : null"
         (click)="jump(cell.at)"
       >
+        <span>{{ cell.photo.ext }}</span>
         @if (cell.src; as src) {
-          <img [src]="src" alt="" draggable="false" (error)="failed(cell.photo)" />
-        } @else {
-          <span>{{ cell.photo.ext }}</span>
+          <img
+            #img
+            [src]="src"
+            alt=""
+            draggable="false"
+            (load)="img.hidden = false"
+            (error)="img.hidden = true; failed(cell.photo)"
+          />
         }
       </button>
     }
@@ -113,7 +119,7 @@ export class Filmstrip {
   protected failed(photo: PhotoEntry): void {
     const url = this.images.thumbUrl(this.photos.opened()?.scanId ?? '', photo, 256);
     const again = () => this.retried.update((n) => n + 1);
-    // for good: its format takes the place of the image
+    // for good: only its format is left
     if (!this.retries.failed(url, again)) again();
   }
 
