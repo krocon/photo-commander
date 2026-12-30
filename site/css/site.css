@@ -1561,17 +1561,21 @@ a:focus-visible .full {
   }
 }
 
-@media (min-width: 1200px) {
+@media (min-width: 1000px) {
   .family {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 
-  .family > li:nth-child(-n + 4) {
+  .family > li:nth-child(-n + 3) {
     border-top: 0;
   }
 
-  .family > li:not(:nth-child(4n + 1)) {
+  .family > li:nth-child(n) {
     border-left: 1px solid var(--line);
+  }
+
+  .family > li:nth-child(3n + 1) {
+    border-left: 0;
   }
 }
 
