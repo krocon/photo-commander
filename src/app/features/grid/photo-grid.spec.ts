@@ -1,7 +1,9 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { photos } from '../../../testing/fixtures';
+import { FocusModel, TableApi } from '@guiexpert/table';
+import { photos, stats } from '../../../testing/fixtures';
 import { fakes, openWith, tick } from '../../../testing/setup';
 import { SettingsStore } from '../../core/settings/settings.store';
+import { PhotoEntry } from '../../core/photos/photos.models';
 import { PhotosStore } from '../photos/photos.store';
 import { LibraryStore } from '../library/library.store';
 import { ViewerStore } from '../viewer/viewer.store';
@@ -74,6 +76,35 @@ describe('PhotoGrid', () => {
     expect(key('ArrowDown', document.body)).toBe(true);
     expect(key('x', document.body)).toBe(false);
     expect(key('ArrowDown', fixture.nativeElement.querySelector('.tiles'))).toBe(false);
+  });
+
+  it('keeps the cursor on the first photo while a scan fills in before it', async () => {
+    api.library.tree = {};
+    await TestBed.inject(LibraryStore).open('/photos');
+    const all = photos(9);
+    const send = (part: PhotoEntry[]) => api.photos.last.emit({ kind: 'batch', photos: part });
+    send(all.slice(6));
+    await settle();
+    expect(store.cursor()).toBe(all[6].id);
+    // the table takes its focus along to where the item is now, as it does for new columns
+    const grid = fixture.componentInstance as unknown as {
+      tableApi(): TableApi;
+      focusModel: FocusModel;
+    };
+    const table = grid.tableApi();
+    const draw = table.repaintHard.bind(table);
+    vi.spyOn(table, 'repaintHard').mockImplementation((o) => {
+      draw(o);
+      const i = store.items().indexOf(all[6]);
+      const columns = table.getTableModel().getColumnCount();
+      grid.focusModel.setFocus(Math.floor(i / columns), i % columns);
+    });
+    send(all.slice(0, 6));
+    api.photos.last.emit({ kind: 'done', scannedAt: 0, stats: stats({ photos: 9 }) });
+    await settle();
+    expect(store.items().length).toBe(9);
+    expect(store.cursor()).toBe(all[0].id);
+    expect(store.cursorChosen()).toBe(false);
   });
 
   it('follows the settings for size and crop', async () => {

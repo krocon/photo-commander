@@ -92,6 +92,8 @@ export class PhotoGrid {
   protected readonly describe = describeFsError;
 
   protected readonly tableApi = signal<TableApi | undefined>(undefined);
+  /** The table is taking new items: a focus it moves meanwhile is nobody's choice. */
+  private drawing = false;
   private readonly focusModel = new FocusModel('cell');
   private readonly retries = new TileRetries();
   /** The cursor is kept in view while photos still arrive, until somebody scrolls. */
@@ -237,6 +239,7 @@ export class PhotoGrid {
   }
 
   protected onFocusChanged(model: FocusModelIf): void {
+    if (this.drawing) return;
     this.away = false;
     const [row, column] = model.getFocus();
     const item = row < 0 ? undefined : this.model.bodyModel.getValueAt(row, column);
@@ -267,7 +270,13 @@ export class PhotoGrid {
     const other = body.items.length === 0 || items.length === 0;
     body.items = items;
     body.filteredItems = items;
-    api.repaintHard(other ? { py: 0 } : undefined);
+    // the table keeps its focus on the item it was on; where the cursor belongs says the store
+    this.drawing = true;
+    try {
+      api.repaintHard(other ? { py: 0 } : undefined);
+    } finally {
+      this.drawing = false;
+    }
     this.takeCursor(this.store.cursorIndex(), this.store.cursorChosen(), true);
   }
 

@@ -201,7 +201,8 @@ step "the guard: foreign host names and foreign pages are refused"
 step "restart: the cache is still there, the ids are the same"
 files="$(docker exec "$NAME" find /config/cache -type f | wc -l)"
 [ "$files" -gt 0 ] || fail "nothing was cached below /config/cache"
-owners="$(docker exec "$NAME" find /config/cache ! -user 99 | wc -l)"
+# asked as 99: Docker Desktop shows the files of a mapped folder as those of whoever asks
+owners="$(docker exec --user 99:100 "$NAME" find /config/cache ! -user 99 | wc -l)"
 [ "$owners" -eq 0 ] || fail "the cache does not belong to 99"
 docker restart -t 10 "$NAME" >/dev/null
 wait_for_server
