@@ -13,7 +13,8 @@ Es gibt ihn in zwei Formen mit derselben Oberfläche:
 - als **Server** in einem Container auf dem NAS (Docker, Unraid): Du öffnest ihn im Browser.
 
 > **Stand:** Version 1.1.0. Die Desktop-App ist auf macOS erprobt; die Pakete für Windows und Linux entstehen auf dem
-> Build-Server und wurden noch nicht von Hand ausprobiert. Das Container-Image läuft auf amd64 und arm64.
+> Build-Server und wurden noch nicht von Hand ausprobiert. Das Container-Image läuft auf amd64 und arm64 und
+> ist auf Unraid 7.4.1 ausprobiert.
 
 ## Was er kann
 
@@ -58,7 +59,7 @@ Dann `http://<server>:8080` öffnen. Ein Beispiel für Compose ist
 
 ### Unraid
 
-Schritt für Schritt: [`docs/unraid-de.md`](docs/unraid-de.md).
+Tab Apps → nach `photo-commander` suchen. Schritt für Schritt: [`docs/unraid-de.md`](docs/unraid-de.md).
 
 Unraid® is a registered trademark of Lime Technology, Inc. This application is not affiliated with, endorsed, or
 sponsored by Lime Technology, Inc.

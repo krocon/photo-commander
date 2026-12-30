@@ -8,24 +8,30 @@ sponsored by Lime Technology, Inc.
 Photo Commander as a Docker container on Unraid: the photos stay on a share, you look at them in the browser. Settings,
 security and reverse proxy in detail: [`server.md`](server.md).
 
-> Photo Commander has **not been tried on a real Unraid server** yet.
+> Tried on Unraid 7.4.1 with version 1.1.0.
 
 ## Installing
 
-You need Unraid with the Docker service switched on and a share with photos, e.g. `/mnt/user/Photos`. Photo Commander is not in
-the Community Apps yet, so you put its template on the flash drive yourself:
+You need Unraid with the Docker service switched on and a share with photos, e.g. `/mnt/user/Photos`.
+
+1. **Apps** tab → search for `photo-commander` → **Install**.
+2. Fill in **Photos**: the share with your photos. Everything else can stay as it is.
+3. **Apply**. Unraid pulls the image and starts the container.
+4. In the Docker tab click the icon → **WebUI**.
+
+### Without the Apps tab
+
+If the Apps tab does not show Photo Commander (yet), put its template on the flash drive yourself:
 
 1. In the Unraid terminal:
 
    ```bash
    wget -O /boot/config/plugins/dockerMan/templates-user/my-photo-commander.xml \
-     https://raw.githubusercontent.com/krocon/photo-commander/main/docker/unraid-template.xml
+     https://raw.githubusercontent.com/krocon/unraid-templates/main/templates/photo-commander.xml
    ```
 
-2. Docker tab → **Add Container** → in the field **Template** choose `photo-commander` among your own templates.
-3. Fill in **Photos**: the share with your photos. Everything else can stay as it is.
-4. **Apply**. Unraid pulls the image and starts the container.
-5. In the Docker tab click the icon → **WebUI**.
+2. Docker tab → **Add Container** → in the field **Template** choose `photo-commander` under “User templates”.
+3. Go on with step 2 above.
 
 It also works without the template: “Add Container”, repository `ghcr.io/krocon/photo-commander:latest`, and the fields of the
 table added by hand.
@@ -34,7 +40,7 @@ table added by hand.
 
 | Field | In the container | Default | Meaning |
 |---|---|---|---|
-| WebUI (port) | `8080` | `8080` | port of the interface; if it is taken, change only the host port |
+| WebUI (port) | `8080` | `8100` | port of the interface; if it is taken, change only the host port |
 | Photos (path) | `/photos` | – | the share with the photos, access mode **Read Only** |
 | Appdata (path) | `/config` | `/mnt/user/appdata/photo-commander` | settings and the cache (up to about 4 GB) |
 | Password | `PC_PASSWORD` | empty | if set, the browser asks for it (any user name) |
@@ -52,7 +58,7 @@ Commander.
 
 ## Opening it
 
-- At home: `http://<IP>:8080`, `http://tower:8080` or `http://tower.local:8080`. A name with another ending, such as
+- At home: `http://<IP>:8100`, `http://tower:8100` or `http://tower.local:8100`. A name with another ending, such as
   `tower.fritz.box`, belongs into **Allowed host names**; otherwise the answer is `403`.
 - From outside only through a reverse proxy with HTTPS and with a password: [`server.md`](server.md#access-and-security).
 

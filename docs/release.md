@@ -85,9 +85,13 @@ fehl.
 
 ## Unraid-Vorlage
 
-`docker/unraid-template.xml` bleibt in diesem Repo (Design E20). Die Kopie nach
-`krocon/unraid-templates` ist ein eigener Schritt, sobald das Image öffentlich ist; dann `TemplateURL` und `Icon` anpassen und Screenshots ergänzen. Die Adressen in
-der Vorlage gelten nur, solange dieses Repo öffentlich ist und `src-tauri/icons/icon.png` darin liegt.
+Der Store (Community Apps) liest [`krocon/unraid-templates`](https://github.com/krocon/unraid-templates) alle paar Stunden von
+selbst neu ein; dort liegt die gültige Vorlage unter `templates/photo-commander.xml`, Symbol und Bilder unter
+`images/photo-commander/`. `docker/unraid-template.xml` hier ist eine Kopie davon (Design E20): Änderungen an beiden Stellen
+machen. Die Vorlage zeigt immer auf `latest`, ein Release braucht dort also nichts. Neues Logo oder neue Screenshots müssen
+von Hand hinüber.
+
+Der Host-Port ist mit `8100` vorbelegt, weil Comic Commander `8080` und Files and Folders `8090` nehmen.
 
 ## Logo und App-Symbole
 
@@ -95,7 +99,7 @@ Eine Kamerablende, in der Öffnung die Sonne. Alle Fassungen haben dieselbe Form
 
 | Quelle | Daraus |
 |---|---|
-| `public/logo.svg` (fast randlos) | Web-Oberfläche, Info-Dialog, `public/favicon.png`; `128x128*.png`, `icon.png` (auch Unraid) und `icon.ico` ab 48 px; Kopie in `site/img` |
+| `public/logo.svg` (fast randlos) | Web-Oberfläche, Info-Dialog, `public/favicon.png`; `128x128*.png`, `icon.png` (für Unraid auf 256 px verkleinert) und `icon.ico` ab 48 px; Kopie in `site/img` |
 | `src-tauri/icons/svg/small.svg` (breitere Fugen) | `32x32.png` und `icon.ico` bis 32 px |
 | `src-tauri/icons/svg/macos.svg` (824 von 1024, Apples Raster) | `icon.icns` ab 64 px |
 | `src-tauri/icons/svg/macos-small.svg` | `icon.icns` mit 16 und 32 px |

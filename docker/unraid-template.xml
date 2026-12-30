@@ -7,19 +7,22 @@
   <Network>bridge</Network>
   <Shell>sh</Shell>
   <Privileged>false</Privileged>
-  <Icon>https://raw.githubusercontent.com/krocon/photo-commander/main/src-tauri/icons/icon.png</Icon>
+  <Icon>https://raw.githubusercontent.com/krocon/unraid-templates/main/images/photo-commander/icon.png</Icon>
   <!-- the port in the entry is the port of the container, Unraid puts the mapped one in -->
   <WebUI>http://[IP]:[PORT:8080]</WebUI>
-  <Overview>Photo Commander shows the photos in your folders as a grid of thumbnails and opens them large, in any browser on your network. No import, no catalogue, no editing: it reads JPEG, HEIC, PNG, TIFF, WebP, JPEG XL, PSD and camera RAW files right where they are. Folder tree, search, sorting, zoom, slideshow, EXIF data and a histogram, all usable from the keyboard. The photos are mapped read-only; settings and thumbnails live in the appdata folder. No account needed; a password is optional.</Overview>
+  <Overview>Photo Commander shows the photos in your folders as a grid of thumbnails – or in justified rows, each in its own shape – and opens them large, in any browser on your network. No import, no catalogue, no editing: it reads JPEG, HEIC, PNG, TIFF, WebP, JPEG XL, PSD and camera RAW files right where they are. Folder tree, search, sorting, zoom, slideshow, EXIF data and a histogram, all usable from the keyboard. The photos are mapped read-only; settings and thumbnails live in the appdata folder. No account needed; a password is optional.</Overview>
   <Support>https://github.com/krocon/photo-commander/issues</Support>
   <Project>https://github.com/krocon/photo-commander</Project>
-  <TemplateURL>https://raw.githubusercontent.com/krocon/photo-commander/main/docker/unraid-template.xml</TemplateURL>
+  <TemplateURL>https://raw.githubusercontent.com/krocon/unraid-templates/main/templates/photo-commander.xml</TemplateURL>
   <ReadMe>https://raw.githubusercontent.com/krocon/photo-commander/main/docs/unraid.md</ReadMe>
   <Category>MediaApp:Photos MediaServer:Photos</Category>
   <ExtraSearchTerms>photo photos picture image viewer gallery raw heic exif</ExtraSearchTerms>
   <License>MIT</License>
+  <Screenshot>https://raw.githubusercontent.com/krocon/unraid-templates/main/images/photo-commander/grid.png</Screenshot>
+  <Screenshot>https://raw.githubusercontent.com/krocon/unraid-templates/main/images/photo-commander/justified.png</Screenshot>
+  <Screenshot>https://raw.githubusercontent.com/krocon/unraid-templates/main/images/photo-commander/viewer.png</Screenshot>
 
-  <Config Name="WebUI" Target="8080" Default="8080" Mode="tcp" Description="Port of the web interface." Type="Port" Display="always" Required="true" Mask="false"/>
+  <Config Name="WebUI" Target="8080" Default="8100" Mode="tcp" Description="Port of the web interface." Type="Port" Display="always" Required="true" Mask="false"/>
   <Config Name="Photos" Target="/photos" Default="" Mode="ro" Description="The share with your photos. Keep it read-only: nothing is ever written there. More shares: add a path below /photos, e.g. /photos/scans." Type="Path" Display="always" Required="true" Mask="false"/>
   <Config Name="Appdata" Target="/config" Default="/mnt/user/appdata/photo-commander" Mode="rw" Description="Settings and the cache of thumbnails and scaled photos (cache/, up to about 4 GB unless you change the limits)." Type="Path" Display="always" Required="true" Mask="false"/>
   <Config Name="Password" Target="PC_PASSWORD" Default="" Mode="" Description="Optional. If set, the browser asks for it (any user name). Use HTTPS (a reverse proxy) when the server is reachable from outside your network." Type="Variable" Display="always" Required="false" Mask="true"/>

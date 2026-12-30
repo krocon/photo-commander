@@ -13,7 +13,8 @@ It runs in two ways, with the same interface:
 - as a **server** in a container on a NAS (Docker, Unraid): you open it in the browser.
 
 > **Status:** version 1.1.0. The desktop app has been used on macOS; the packages for Windows and Linux come from the build
-> server and have not been tried by hand yet. The container image runs on amd64 and arm64.
+> server and have not been tried by hand yet. The container image runs on amd64 and arm64 and has been
+> tried on Unraid 7.4.1.
 
 ## What it does
 
@@ -56,7 +57,7 @@ settings are in [`docs/server.md`](docs/server.md).
 
 ### Unraid
 
-Step by step: [`docs/unraid.md`](docs/unraid.md).
+Apps tab → search for `photo-commander`. Step by step: [`docs/unraid.md`](docs/unraid.md).
 
 Unraid® is a registered trademark of Lime Technology, Inc. This application is not affiliated with, endorsed, or
 sponsored by Lime Technology, Inc.
