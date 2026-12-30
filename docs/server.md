@@ -53,7 +53,10 @@ Then open `http://<server>:8080`. With Compose: [`docker/docker-compose.yml`](..
 A wrong value ends the start with a message in the log (`docker logs photo-commander`).
 
 The limits of the cache (1 to 100 GB each for thumbnails and scaled photos) are in the settings dialog and apply to all
-devices. Language, colours, thumbnail size and sorting are kept in the browser, so every device has its own.
+devices. Language, colours, thumbnail size and sorting are kept in the browser, so every device has its own. To take them
+to another browser, use “Export settings…” and “Import settings…” in the settings dialog: the browser downloads and reads the
+file, the server stores nothing. The limits of the cache are not in the file. Your own shortcuts are, but an import in the
+browser leaves those of the server alone; change them in `/config/keymap.json`.
 
 **Memory**: image decoding is limited to about 768 MB at a time, plus at most 256 MB for the files being read. A single very
 large photo may need more. Allow about 1.5 GB for the container. How fast a NAS processor is with a big folder has not

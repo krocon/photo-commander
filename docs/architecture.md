@@ -95,6 +95,7 @@ Ablage außerhalb der Foto-Ordner:
 | A34 | Texte Englisch + Deutsch über Kataloge (`translatable`, CC A69); Farbschemata `dark` (Standard), `light`, `system` | die Infrastruktur ist da, nachträglich wird es teuer |
 | A35 | Einstellungen mit einem Schema für Rust und TS (CC A67/A68); im Browser bleiben Geräte-Einstellungen im Browser | Tablet und PC am selben NAS behalten ihre Kachelgröße |
 | A36 | Histogramm clientseitig per Canvas. Auf dem Desktop braucht `pcthumb` dafür `Access-Control-Allow-Origin` für die eigene Herkunft und `<img crossorigin>` | sonst sperrt der Browser das Auslesen des Canvas; am 30.12.2026 in der Tauri-App auf macOS geprüft (im Browser ist `/thumb` ohnehin gleiche Herkunft) |
+| A42 | **Einstellungen als Datei** `photo-commander-settings-JJJJ-MM-TT.json` (`format`, `version`, `appVersion`, `settings`, `keymap`), gebaut und gelesen im Frontend. Darin: alle Einstellungen mit Bereich `device` außer Pfaden, auch die auf Vorgabe, und die eigenen Kürzel. Nicht darin: `library.lastFolder`, die Grenzen des Caches, `library.json`. **Import:** Genannte Werte gelten genau so, fehlende und ungültige bleiben, wie sie sind; `keymap` ersetzt alle eigenen Kürzel, fehlt es, bleiben sie. Speichern: im Browser ein Download, auf dem Desktop Dialog und Rust (`export_settings`), nie in einen geöffneten Foto-Ordner (`in_photo_folder`, auch über Links). Der Server bekommt keinen schreibenden Endpunkt, ein Import im Browser ändert `keymap.json` deshalb nicht und sagt das | weil jeder Wert ausdrücklich darin steht, ist der abgedeckte Teil nach dem Import wie beim Export, auch wenn sich Vorgaben ändern; eine fremde Cache-Grenze leert den Cache oder füllt die Platte. Der Import beginnt mit einem Dialog, weil eine WebView die Dateiauswahl nur nach einem Klick in der Seite öffnet, nicht aus dem nativen Menü |
 
 ### Server und Container
 
@@ -111,7 +112,8 @@ Ablage außerhalb der Foto-Ordner:
 3. Pfade nie normalisieren; Such-Schlüssel in NFC und Kleinschreibung, Sortierung mit `Intl.Collator` (numeric).
 4. Dateinamen nie in `innerHTML`, nie ins Server-Log.
 5. Kein Schreibzugriff unter einer Foto-Wurzel. Ein Test durchsucht den Quelltext nach schreibenden `fs`-Aufrufen
-   außerhalb von `fs_atomic`, `config_file` und den Cache-Modulen.
+   außerhalb von `fs_atomic`, `config_file` und den Cache-Modulen. Einzige Ausnahme ist `settings_export` (A42): Das Ziel
+   wählt der Nutzer, ein Ort im Foto-Ordner wird abgelehnt.
 6. `vendor/craft` nie von Hand ändern, nur über einen Patch (A41); `clippy` läuft mit `--no-deps`, `fmt` und Lint lassen den Ordner aus.
 7. DTOs in Rust und TS gemeinsam ändern, mit Test. Fehler immer als `FsError { code, message, path }`.
 
