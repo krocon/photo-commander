@@ -104,7 +104,8 @@ const EN = {
     } satisfies Record<ImportProblem, string>,
     unchanged: 'Nothing was changed.',
     question: (file: string) => `Replace your settings with those in “${file}”?`,
-    taken: (settings: number, shortcuts: number) => `Taken over: ${amount(settings, shortcuts)}`,
+    taken: (settings: number, shortcuts: number) =>
+      `To be imported: ${amount(settings, shortcuts)}`,
     replacesShortcuts: 'Your own shortcuts are replaced as well.',
     shortcutsStay:
       'The shortcuts stay as they are. They belong to the server, in the file keymap.json in its config folder.',

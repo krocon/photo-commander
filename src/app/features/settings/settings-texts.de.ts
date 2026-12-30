@@ -98,7 +98,7 @@ export const SETTINGS_TEXTS_DE: Translation<SettingsTextsEn> = {
     },
     unchanged: 'Es wurde nichts geändert.',
     question: (file) => `Deine Einstellungen durch die aus „${file}“ ersetzen?`,
-    taken: (settings, shortcuts) => `Übernommen: ${amount(settings, shortcuts)}`,
+    taken: (settings, shortcuts) => `Importiert werden: ${amount(settings, shortcuts)}`,
     replacesShortcuts: 'Auch deine eigenen Kürzel werden ersetzt.',
     shortcutsStay:
       'Die Kürzel bleiben, wie sie sind. Sie gehören dem Server und stehen in der Datei keymap.json in seinem Konfigurationsordner.',
