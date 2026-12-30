@@ -16,6 +16,9 @@ npm-debug.log
 .vscode/*
 !.vscode/extensions.json
 
+# Photos for trying things out: private, never in the repo
+/.demo
+
 # Miscellaneous
 /.angular/cache
 /coverage
