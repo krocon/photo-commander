@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <title>Photo Commander</title>
+  <!-- a camera shutter with the sun in its opening -->
+  <defs>
+    <linearGradient id="body" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2a303b"/><stop offset="1" stop-color="#12151a"/></linearGradient>
+    <radialGradient id="sun" cx=".38" cy=".34" r=".8"><stop offset="0" stop-color="#fde047"/><stop offset="1" stop-color="#f59e0b"/></radialGradient>
+  </defs>
+  <rect x="100" y="100" width="824" height="824" rx="185.4" fill="url(#body)"/>
+  <rect x="103" y="103" width="818" height="818" rx="182.4" fill="none" stroke="#3a424f" stroke-width="6"/>
+  <path fill="#2563eb" d="M662.1 492.5L808.1 638.5A322 322 0 0 1 572.1 828.3Z"/>
+  <path fill="#1d4ed8" d="M603.9 632.2L550.5 831.7A322 322 0 0 1 268.1 722.2Z"/>
+  <path fill="#2563eb" d="M453.9 651.7L254.4 705.2A322 322 0 0 1 208 405.9Z"/>
+  <path fill="#3b82f6" d="M361.9 531.5L215.9 385.5A322 322 0 0 1 451.9 195.7Z"/>
+  <path fill="#7cc0ff" d="M420.1 391.8L473.5 192.3A322 322 0 0 1 755.9 301.8Z"/>
+  <path fill="#5aa2f7" d="M570.1 372.3L769.6 318.8A322 322 0 0 1 816 618.1Z"/>
+  <circle cx="512" cy="512" r="92" fill="url(#sun)"/>
+</svg>

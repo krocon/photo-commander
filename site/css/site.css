@@ -730,10 +730,7 @@ footer::before {
 .hero .app-icon {
   width: 96px;
   height: 96px;
-  border-radius: 21px;
-  box-shadow:
-    0 0 0 1px var(--line),
-    var(--shadow);
+  filter: drop-shadow(0 14px 22px #0005);
 }
 
 .who {
@@ -860,7 +857,6 @@ html:not(.js) .share > span {
   .hero .app-icon {
     width: 112px;
     height: 112px;
-    border-radius: 25px;
   }
 
   .cells > * {

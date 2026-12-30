@@ -89,6 +89,17 @@ fehl.
 `krocon/unraid-templates` ist ein eigener Schritt, sobald das Image öffentlich ist; dann `TemplateURL` und `Icon` anpassen und Screenshots ergänzen. Die Adressen in
 der Vorlage gelten nur, solange dieses Repo öffentlich ist und `src-tauri/icons/icon.png` darin liegt.
 
+## Logo und App-Symbole
+
+Eine Kamerablende, in der Öffnung die Sonne. Alle Fassungen haben dieselbe Form; geändert wird immer zuerst das SVG:
+
+| Quelle | Daraus |
+|---|---|
+| `public/logo.svg` (fast randlos) | Web-Oberfläche, Info-Dialog, `public/favicon.png`; `128x128*.png`, `icon.png` (auch Unraid) und `icon.ico` ab 48 px; Kopie in `site/img` |
+| `src-tauri/icons/svg/small.svg` (breitere Fugen) | `32x32.png` und `icon.ico` bis 32 px |
+| `src-tauri/icons/svg/macos.svg` (824 von 1024, Apples Raster) | `icon.icns` ab 64 px |
+| `src-tauri/icons/svg/macos-small.svg` | `icon.icns` mit 16 und 32 px |
+
 ## Lizenzhinweise
 
 `THIRD-PARTY-NOTICES.txt` liegt im Image unter `/app/` und in jedem Paket (`bundle.resources`). `pnpm notices` erzeugt sie aus
