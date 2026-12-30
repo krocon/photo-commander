@@ -12,9 +12,12 @@ use std::sync::Arc;
 
 /// Clones share the handle.
 #[derive(Debug, Clone)]
-pub struct PhotoFile {
+pub struct PhotoFile(Arc<Open>);
+
+#[derive(Debug)]
+struct Open {
     path: PathBuf,
-    file: Arc<File>,
+    file: File,
     meta: Metadata,
 }
 
@@ -35,38 +38,35 @@ impl PhotoFile {
         if !guard.contains(&real_path(&file).map_err(failed)?) {
             return Err(none("not in the library"));
         }
-        Ok(Self {
-            path: path.to_path_buf(),
-            file: Arc::new(file),
-            meta,
-        })
+        let path = path.to_path_buf();
+        Ok(Self(Arc::new(Open { path, file, meta })))
     }
 
     /// The path it was opened with.
     pub fn path(&self) -> &Path {
-        &self.path
+        &self.0.path
     }
 
     pub fn metadata(&self) -> &Metadata {
-        &self.meta
+        &self.0.meta
     }
 
     /// Bytes when it was opened.
     pub fn size(&self) -> u64 {
-        self.meta.len()
+        self.0.meta.len()
     }
 
     /// For one reader at a time: the position belongs to the handle.
     pub fn file(&self) -> &File {
-        &self.file
+        &self.0.file
     }
 
     /// Reads at `offset`, for any number of readers at once; 0 at the end.
     pub fn read_at(&self, buf: &mut [u8], offset: u64) -> io::Result<usize> {
         #[cfg(unix)]
-        return std::os::unix::fs::FileExt::read_at(&*self.file, buf, offset);
+        return std::os::unix::fs::FileExt::read_at(self.file(), buf, offset);
         #[cfg(windows)]
-        return std::os::windows::fs::FileExt::seek_read(&*self.file, buf, offset);
+        return std::os::windows::fs::FileExt::seek_read(self.file(), buf, offset);
     }
 
     /// Everything, as long as it was when it was opened.

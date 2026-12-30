@@ -500,16 +500,17 @@ mod tests {
 
     #[test]
     fn what_a_scan_adds_during_a_pass_is_read_too() {
-        let f = fixture(&names(100), 15);
+        // still running when the first report comes
+        let f = fixture(&names(300), 15);
         let (l, first, _) = ear();
-        assert_eq!(f.hub.read(SCAN, l).unwrap(), 100);
+        assert_eq!(f.hub.read(SCAN, l).unwrap(), 300);
         while items(&first).is_empty() {
             std::thread::sleep(Duration::from_millis(5));
         }
         // one more, and one that cannot be read: asked once, not for ever
-        let mut more = names(101);
+        let mut more = names(301);
         more.push("offline.jpg".into());
-        for n in &more[100..] {
+        for n in &more[300..] {
             std::fs::write(f.lib.join(n), b"x").unwrap();
         }
         f.list(&more, 1);
@@ -517,17 +518,17 @@ mod tests {
         f.hub.read(SCAN, l).unwrap();
         f.wait();
         for log in [&first, &second] {
-            assert_eq!(items(log).len(), 101);
+            assert_eq!(items(log).len(), 301);
             let end = [
                 MetaEvent::Progress {
-                    done: 102,
-                    total: 102,
+                    done: 302,
+                    total: 302,
                 },
                 MetaEvent::Done { cancelled: false },
             ];
             assert!(lock(log).ends_with(&end));
         }
-        assert_eq!(f.reads.load(Ordering::SeqCst), 102);
+        assert_eq!(f.reads.load(Ordering::SeqCst), 302);
     }
 
     #[test]
