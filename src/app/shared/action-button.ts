@@ -1,5 +1,5 @@
 import { computed, Directive, inject, input } from '@angular/core';
-import { ActionService } from '../../core/actions/action.service';
+import { ActionService } from '../core/actions/action.service';
 
 /** `Back (Alt+←)`: what an action is called where it is a button with an icon. */
 export function actionTitle(actions: ActionService, id: string): string {

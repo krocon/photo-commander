@@ -13,16 +13,6 @@
   user-select: none;
 }
 
-.btn[aria-disabled] {
-  opacity: 0.45;
-  cursor: default;
-
-  &:hover {
-    background: transparent;
-    color: var(--color-text-muted);
-  }
-}
-
 /* as wide as the path; the search field gives way first */
 app-breadcrumbs {
   flex: 1 1 auto;

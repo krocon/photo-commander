@@ -19,7 +19,7 @@ import { NoticeService } from '../../shared/notices';
 import { GRID_TEXTS } from '../grid/grid-texts';
 import { PhotosStore } from '../photos/photos.store';
 import { LayoutStore } from '../shell/layout.store';
-import { ActionButton } from './action-button';
+import { ActionIcon } from './action-icon';
 import { Filmstrip } from './filmstrip';
 import { ViewerImages } from './viewer-images';
 import { ViewerStage } from './viewer-stage';
@@ -38,7 +38,7 @@ const SAY_MS = 350;
  */
 @Component({
   selector: 'app-viewer',
-  imports: [ActionButton, Filmstrip, ViewerStage],
+  imports: [ActionIcon, Filmstrip, ViewerStage],
   templateUrl: './viewer.html',
   styleUrl: './viewer.css',
   providers: [ViewerImages],

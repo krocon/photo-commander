@@ -12,7 +12,7 @@ import { DEFAULTS, SCHEMA } from '../../core/settings/settings.models';
 import { Icon } from '../../shared/icon';
 import { FolderTree } from '../library/folder-tree';
 import { LibraryStore } from '../library/library.store';
-import { ActionButton } from './action-button';
+import { ActionButton } from '../../shared/action-button';
 import { LayoutStore } from './layout.store';
 import { PopupItem, PopupMenu } from './popup-menu';
 import { SHELL_TEXTS } from './shell-texts';

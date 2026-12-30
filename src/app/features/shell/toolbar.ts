@@ -13,7 +13,7 @@ import { ActionService } from '../../core/actions/action.service';
 import { Icon } from '../../shared/icon';
 import { FORMAT_FILTERS } from '../photos/photo-filter';
 import { PhotosStore } from '../photos/photos.store';
-import { ActionButton } from './action-button';
+import { ActionButton } from '../../shared/action-button';
 import { Breadcrumbs } from './breadcrumbs';
 import { LayoutStore } from './layout.store';
 import { actionItem, PopupItem, PopupMenu } from './popup-menu';

@@ -88,11 +88,6 @@ dd {
     justify-content: flex-start;
     overflow: hidden;
   }
-
-  .btn[aria-disabled] {
-    opacity: 0.45;
-    cursor: default;
-  }
 }
 
 .nothing {

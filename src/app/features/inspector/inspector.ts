@@ -12,7 +12,7 @@ import { ImagesApi } from '../../core/photos/images-api';
 import { PhotoEntry, PhotoInfo } from '../../core/photos/photos.models';
 import { Icon, IconName } from '../../shared/icon';
 import { PhotosStore } from '../photos/photos.store';
-import { ActionButton } from '../shell/action-button';
+import { ActionButton } from '../../shared/action-button';
 import { LayoutStore } from '../shell/layout.store';
 import { ViewerStore } from '../viewer/viewer.store';
 import { Histogram } from './histogram';

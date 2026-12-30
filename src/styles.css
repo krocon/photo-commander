@@ -34,6 +34,9 @@
   --color-viewer-bg: #08090b;
   --color-viewer-text: #dfe3ea;
   --color-viewer-bar: rgb(21 23 28 / 88%);
+  --color-histogram-red: rgb(196 44 40);
+  --color-histogram-green: rgb(26 158 62);
+  --color-histogram-blue: rgb(28 50 144);
 
   --font-ui: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, sans-serif;
   --font-size: 13px;
@@ -79,6 +82,9 @@
     --color-viewer-bg: #08090b;
     --color-viewer-text: #dfe3ea;
     --color-viewer-bar: rgb(21 23 28 / 88%);
+    --color-histogram-red: rgb(196 44 40);
+    --color-histogram-green: rgb(26 158 62);
+    --color-histogram-blue: rgb(28 50 144);
   }
 }
 
@@ -108,6 +114,9 @@
   --color-viewer-bg: #08090b;
   --color-viewer-text: #dfe3ea;
   --color-viewer-bar: rgb(21 23 28 / 88%);
+  --color-histogram-red: rgb(196 44 40);
+  --color-histogram-green: rgb(26 158 62);
+  --color-histogram-blue: rgb(28 50 144);
 }
 
 /* fingers need more room than a pointer (E15) */
@@ -166,7 +175,7 @@ body {
   white-space: nowrap;
   cursor: pointer;
 
-  &:hover:not(:disabled) {
+  &:hover:not(:disabled, [aria-disabled='true']) {
     background: var(--color-hover);
   }
 
@@ -176,7 +185,8 @@ body {
     color: var(--color-accent-text);
   }
 
-  &:disabled {
+  &:disabled,
+  &[aria-disabled='true'] {
     opacity: 0.45;
     cursor: default;
   }
@@ -190,7 +200,7 @@ body {
   background: transparent;
   color: var(--color-text-muted);
 
-  &:hover:not(:disabled) {
+  &:hover:not(:disabled, [aria-disabled='true']) {
     background: var(--color-hover);
     color: var(--color-text);
   }

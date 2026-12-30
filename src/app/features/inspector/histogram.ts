@@ -99,7 +99,7 @@ export class Histogram {
     // light adds up: where all three channels are, it is white
     context.globalCompositeOperation = 'lighter';
     for (const [channel, heights] of Object.entries(curves(bins))) {
-      context.fillStyle = style.getPropertyValue(`--histogram-${channel}`);
+      context.fillStyle = style.getPropertyValue(`--color-histogram-${channel}`);
       context.beginPath();
       context.moveTo(0, HEIGHT);
       heights.forEach((h, i) => context.lineTo((i / 255) * WIDTH, HEIGHT * (1 - h * 0.96)));

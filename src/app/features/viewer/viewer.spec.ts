@@ -548,7 +548,9 @@ describe('Viewer: toolbar, filmstrip, focus', () => {
 
   it('offers what the host can do: a download, or the file manager', async () => {
     const labels = (el: HTMLElement) =>
-      [...el.querySelectorAll('button')].map((b) => b.getAttribute('aria-label'));
+      [...el.querySelectorAll('button')].map((b) =>
+        b.getAttribute('aria-label')?.replace(/ \(.*\)$/, ''),
+      );
     const web = labels((await setup()).el);
     expect(web).toContain('Download original');
     expect(web).not.toContain('Open with default app');
