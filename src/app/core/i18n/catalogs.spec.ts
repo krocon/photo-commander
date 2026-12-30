@@ -6,6 +6,7 @@ import '../../features/help/help-texts';
 import '../../features/menus/menus-texts';
 import '../../features/settings/settings-texts';
 import '../../features/shell/shell-texts';
+import '../../features/viewer/viewer-texts';
 import { bytes, cameraTime, dateTime, num } from './format';
 import { CATALOGS, setLanguage } from './i18n';
 // @ts-expect-error – node module in a spec (vitest runs in node)
