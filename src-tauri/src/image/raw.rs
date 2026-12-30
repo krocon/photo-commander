@@ -1,5 +1,5 @@
-//! Camera raws: shown through the JPEG the camera put into the file (A19). The sensor data is
-//! never developed, and where the layout is known it is not even read.
+//! Camera raws: shown through the JPEG the camera put into the file (A19). Where the layout is
+//! known, the sensor data is not even read; `develop.rs` does that for the sharp large view.
 
 use craft_raw::sparse::{HeaderPlan, Ranges, preview_plan};
 use craft_raw::{PreviewColorSpace, RawFormat};
@@ -88,7 +88,7 @@ pub fn preview(bytes: &[u8], min_side: Option<u32>) -> Option<Preview> {
     })
 }
 
-fn orientation(bytes: &[u8]) -> Option<u16> {
+pub fn orientation(bytes: &[u8]) -> Option<u16> {
     match craft_raw::probe(bytes)? {
         // no TIFF at the start of the file
         RawFormat::Crw | RawFormat::Mrw => craft_raw::orientation(bytes),

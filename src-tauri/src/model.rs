@@ -183,6 +183,16 @@ pub struct PhotoInfo {
     pub orientation: Option<u8>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub color_space: Option<String>,
+    /// Of a raw whose sensor data can be developed: the picture the camera put into it. Then
+    /// `width` and `height` are those of the sensor.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub preview: Option<PixelSize>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PixelSize {
+    pub width: u32,
+    pub height: u32,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]

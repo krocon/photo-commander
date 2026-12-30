@@ -14,6 +14,7 @@ import {
   ImagesApi,
   photoWidthFor,
   PhotoWidth,
+  SharpWidth,
   thumbSizeFor,
   versionOf,
 } from '../../core/photos/images-api';
@@ -37,6 +38,8 @@ export const CREATE_IMAGE = new InjectionToken<() => HTMLImageElement>('CREATE_I
 export const HURRY_MS = 250;
 /** … and the sharp image waits until nothing has moved for this long (ms). */
 export const SETTLE_MS = 150;
+/** Only a RAW somebody looks at for this long (ms) is developed for the stage (A42). */
+export const DEVELOP_MS = 300;
 
 /** Sharp images loaded ahead, in this order; no more of them are kept. */
 const AHEAD = [1, -1, 2];
@@ -44,7 +47,7 @@ const AHEAD = [1, -1, 2];
 const THUMBS_AHEAD = [1, -1, 2, -2, 3, -3];
 
 /** A thumbnail lies below the sharp image and is no larger than the tiles of the grid. */
-type Width = PhotoWidth | 'thumb';
+type Width = PhotoWidth | SharpWidth | 'thumb';
 
 interface Picture {
   /** The photo and its version. */
@@ -78,16 +81,13 @@ export class ViewerImages {
   private readonly version = signal(0);
   /** The photo at which the paging has come to rest. */
   private readonly restingAt = signal<string | null>(null);
+  private readonly lookedAt = signal<string | null>(null);
   private readonly gone = signal<string | null>(null);
   /** Photos whose failure was reported (A14). */
   private readonly reported = new Set<string>();
 
-  /** The step for the whole stage; `null` = not measured yet. */
-  private readonly fitWidth = computed<PhotoWidth | null>(() => {
-    const { width, height } = this.viewer.stage();
-    const px = Math.max(width, height) * this.viewer.dpr();
-    return px > 0 ? photoWidthFor(px) : null;
-  });
+  /** The long side of the stage in device pixels; 0 = not measured yet. */
+  private readonly stagePx = computed(() => long(this.viewer.stage()) * this.viewer.dpr());
 
   /** Everything there is of the current photo, the largest last. */
   private readonly own = computed<readonly Picture[]>(() => {
@@ -139,9 +139,10 @@ export class ViewerImages {
   });
 
   /** The step the photo needs now: full resolution once the zoom asks for more than there is. */
-  private readonly needed = computed<PhotoWidth | null>(() => {
-    const fit = this.fitWidth();
-    if (!fit) return fit;
+  private readonly needed = computed<PhotoWidth | SharpWidth | null>(() => {
+    const photo = this.viewer.photo();
+    const fit = photo && this.fitWidth(photo);
+    if (!photo || !fit) return fit;
     const size = this.size();
     const sharp = this.sharp();
     if (sharp?.width === 0) return 0;
@@ -151,9 +152,10 @@ export class ViewerImages {
       const unknown = this.info.error() !== null || (info !== null && !info.width);
       return unknown && sharp ? 0 : fit;
     }
-    if (!this.viewer.zoomed()) return fit;
+    const step = this.sharpened(photo, fit, size);
+    if (!this.viewer.zoomed()) return step;
     const there = (sharp && natural(sharp.img)) ?? { width: fit, height: fit };
-    return long(size) * Math.min(1, this.viewer.zoom()) > long(there) + 1 ? 0 : fit;
+    return long(size) * Math.min(1, this.viewer.zoom()) > long(there) + 1 ? 0 : step;
   });
   private readonly target = computed(
     () => this.own().find((p) => p.width === this.needed()) ?? null,
@@ -187,6 +189,11 @@ export class ViewerImages {
       const timer = setTimeout(() => this.restingAt.set(now), SETTLE_MS);
       onCleanup(() => clearTimeout(timer));
     });
+    effect((onCleanup) => {
+      const resting = this.restingAt();
+      const timer = setTimeout(() => this.lookedAt.set(resting), DEVELOP_MS);
+      onCleanup(() => clearTimeout(timer));
+    });
     effect(() => this.sync());
     effect(() => this.viewer.picture.set(this.picture()));
     effect((onCleanup) => {
@@ -201,6 +208,27 @@ export class ViewerImages {
     });
   }
 
+  /** The step that fills the stage; `null` = not measured yet. */
+  private fitWidth(photo: PhotoEntry): PhotoWidth | null {
+    const px = this.stagePx();
+    if (px <= 0) return null;
+    // the picture inside a RAW comes at once with any step, all its pixels take time
+    return photoWidthFor(px) || (photo.format === 'raw' ? 3840 : 0);
+  }
+
+  /** A RAW whose embedded picture is too small for the stage, once somebody looks at it (A42). */
+  private sharpened(
+    photo: PhotoEntry,
+    fit: Exclude<PhotoWidth, 0>,
+    size: Size,
+  ): PhotoWidth | SharpWidth {
+    const embedded = this.info.info()?.preview;
+    if (!embedded || this.lookedAt() !== keyOf(photo) || !this.sharp()) return fit;
+    const px = this.stagePx();
+    if (Math.min(px, long(size)) <= long(embedded) + 1) return fit;
+    return photoWidthFor(px) === 0 ? 0 : `${fit}s`;
+  }
+
   /** Loads what is needed now and lets go of everything else. */
   private sync(): void {
     const photo = this.viewer.photo();
@@ -208,7 +236,8 @@ export class ViewerImages {
     const at = this.photos.photoIndex();
     const all = this.photos.visible();
     const needed = this.needed();
-    const fit = this.fitWidth();
+    // the neighbours go by it below
+    this.stagePx();
     const resting = !!photo && this.restingAt() === keyOf(photo);
     const settled = this.settled();
     if (!photo || !scanId) return;
@@ -223,7 +252,10 @@ export class ViewerImages {
       want(photo, 'thumb', true);
       want(photo, needed, resting);
       for (const by of THUMBS_AHEAD) want(all[at + by], 'thumb', true);
-      for (const by of AHEAD) want(all[at + by], fit, resting && settled);
+      for (const by of AHEAD) {
+        const next = all[at + by];
+        if (next) want(next, this.fitWidth(next), resting && settled);
+      }
       for (const id of [...this.pictures.keys()]) if (!keep.has(id)) this.drop(id);
     });
   }
@@ -316,7 +348,10 @@ function idOf(photo: string, width: Width): string {
 }
 
 function rank(width: Width): number {
-  return width === 'thumb' ? 0 : width || Infinity;
+  if (width === 'thumb') return 0;
+  // sharper than any step of the embedded picture
+  if (typeof width === 'string') return 10_000 + parseInt(width, 10);
+  return width || Infinity;
 }
 
 function long(size: Size): number {

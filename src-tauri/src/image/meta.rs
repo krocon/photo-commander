@@ -2,9 +2,9 @@
 
 use super::budget;
 use super::decode::{self, Header, Kind, Source, fail, guarded};
-use super::{headers, raw};
+use super::{develop, headers, raw};
 use crate::error::{FsError, FsErrorCode};
-use crate::model::{PhotoInfo, PhotoMeta, WhiteBalance};
+use crate::model::{PhotoInfo, PhotoMeta, PixelSize, WhiteBalance};
 use crate::photo_file::PhotoFile;
 use craft_cms::Profile;
 use craft_image_codecs::Format;
@@ -43,6 +43,7 @@ pub fn read_info(photo: &PhotoFile) -> Result<PhotoInfo, FsError> {
         flash: m.flash.as_ref().map(|f| f.fired),
         orientation: m.orientation.map(|o| o.to_exif() as u8),
         color_space: facts.color_space.clone(),
+        preview: facts.preview,
     })
 }
 
@@ -51,6 +52,8 @@ struct Facts {
     /// As displayed.
     size: Option<(u32, u32)>,
     color_space: Option<String>,
+    /// Of a raw that is shown through its sensor data when it has to be sharp.
+    preview: Option<PixelSize>,
 }
 
 fn read(photo: &PhotoFile) -> Result<Facts, FsError> {
@@ -121,12 +124,25 @@ fn facts(photo: &PhotoFile) -> Result<Facts, FsError> {
             profile_name(blocks.icc()).or_else(|| exif_color_space(blocks.exif()))
         }
     };
-    let size = match source.kind {
-        // what is shown of a raw is its preview, so that is the size to name
-        Kind::Raw => source.still(None).map(|s| (s.width, s.height)),
-        kind => Header::read(kind, bytes).map(|h| (h.width, h.height)),
+    if source.kind != Kind::Raw {
+        let size = Header::read(source.kind, bytes).map(|h| (h.width, h.height));
+        return sized(metadata, size, color);
+    }
+    let sensor = develop::sensor(bytes);
+    let shown = source.still(None).map(|s| (s.width, s.height));
+    let larger = |s: &develop::Sensor| {
+        let embedded = shown.as_ref().ok();
+        embedded.is_some_and(|&size| develop::is_worth_it(*s, size))
     };
-    sized(metadata, size, color)
+    if let Some(sensor) = sensor.filter(larger)
+        && let Ok((width, height)) = shown
+    {
+        let mut facts = sized(metadata, Ok((sensor.width, sensor.height)), color)?;
+        facts.preview = Some(PixelSize { width, height });
+        return Ok(facts);
+    }
+    // what is shown is the embedded picture, so that is the size to name
+    sized(metadata, shown, color)
 }
 
 /// A file without a readable size may still know its date; one that knows nothing is an error.
@@ -145,6 +161,7 @@ fn sized(
         metadata,
         size,
         color_space,
+        preview: None,
     })
 }
 
@@ -514,6 +531,16 @@ mod tests {
         assert_eq!(i.meta.taken_ms, Some(TAKEN));
         assert_eq!(i.meta.exposure.as_deref(), Some("1/250"));
         assert_eq!(i.orientation, Some(8));
+    }
+
+    #[test]
+    fn a_raw_has_the_size_of_what_can_be_shown() {
+        let i = info(&dng(8, 2 << 20)).unwrap();
+        assert_eq!((i.meta.width, i.preview), (Some(1200), None));
+        let i = info(&sensor_dng(6, Filter::Bayer([0, 1, 1, 2]), false)).unwrap();
+        assert_eq!((i.meta.width, i.meta.height), (Some(1800), Some(1200)));
+        let (width, height) = EMBEDDED;
+        assert_eq!(i.preview, Some(PixelSize { width, height }));
     }
 
     #[test]

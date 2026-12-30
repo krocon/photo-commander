@@ -51,7 +51,7 @@ impl Picture {
 /// What a file is, by its content.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
-    /// A camera raw: shown through its embedded preview.
+    /// A camera raw: shown through its embedded preview, or developed (`develop.rs`).
     Raw,
     Psd,
     Image(Format),
@@ -106,18 +106,27 @@ pub fn head(photo: &PhotoFile) -> Result<(Vec<u8>, usize), FsError> {
 impl Source {
     /// Reads the file, once there is room for it in the pot for files (A17).
     pub fn read(photo: &PhotoFile) -> Result<Self, FsError> {
+        Self::leased(photo, true)
+    }
+
+    /// The same with the sensor data of a raw.
+    pub fn read_whole(photo: &PhotoFile) -> Result<Self, FsError> {
+        Self::leased(photo, false)
+    }
+
+    fn leased(photo: &PhotoFile, sparse: bool) -> Result<Self, FsError> {
         let lease = budget::files().take(photo.size().min(MAX_FILE));
-        let mut source = Self::load(photo)?;
+        let mut source = Self::load(photo, sparse)?;
         source.lease = Some(lease);
         Ok(source)
     }
 
-    fn load(photo: &PhotoFile) -> Result<Self, FsError> {
+    fn load(photo: &PhotoFile, sparse: bool) -> Result<Self, FsError> {
         let io = |e: std::io::Error| FsError::from_io(&e, photo.path());
         let (mut bytes, len) = head(photo)?;
         let file = photo.file();
         let mut read = bytes.len() as u64;
-        if raw::may_be_sparse(&bytes) && bytes.len() < len {
+        if sparse && raw::may_be_sparse(&bytes) && bytes.len() < len {
             let sparse = || Ok(raw::read_sparse(file, len, &bytes));
             (bytes, read) = guarded(sparse)?.map_err(io)?;
         } else {

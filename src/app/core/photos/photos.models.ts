@@ -71,6 +71,11 @@ export interface PhotoInfo extends PhotoMeta {
   readonly flash?: boolean;
   readonly orientation?: number;
   readonly colorSpace?: string;
+  /**
+   * Of a RAW whose sensor data can be developed (A42): the picture the camera put into it. Then
+   * `width` and `height` are those of the sensor.
+   */
+  readonly preview?: { readonly width: number; readonly height: number };
 }
 
 export interface ScanStats {

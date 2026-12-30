@@ -1,4 +1,5 @@
-//! The last part of an image address: `<scan>.<photo>.<size>` (A15).
+//! The last part of an image address: `<scan>.<photo>.<size>` (A15), `<size>s` for the sharp version
+//! of a raw (A42).
 
 /// Both ids are the first 16 hex digits of a SHA-256 (A13).
 const ID_LEN: usize = 16;
@@ -8,6 +9,8 @@ pub struct ImageUrl {
     pub scan: String,
     pub photo: String,
     pub size: u32,
+    /// From the sensor data, if the picture inside the raw is smaller than `size`.
+    pub sharp: bool,
 }
 
 /// Strict on purpose: ids in lower case hex, the size as plain digits without leading zeros.
@@ -18,6 +21,10 @@ pub fn parse(path: &str) -> Option<ImageUrl> {
     if parts.next().is_some() || !is_id(scan) || !is_id(photo) {
         return None;
     }
+    let (size, sharp) = match size.strip_suffix('s') {
+        Some(size) => (size, true),
+        None => (size, false),
+    };
     let digits = !size.is_empty() && size.len() <= 5 && size.bytes().all(|b| b.is_ascii_digit());
     if !digits || (size.len() > 1 && size.starts_with('0')) {
         return None;
@@ -26,6 +33,7 @@ pub fn parse(path: &str) -> Option<ImageUrl> {
         scan: scan.to_owned(),
         photo: photo.to_owned(),
         size: size.parse().ok()?,
+        sharp,
     })
 }
 
@@ -42,7 +50,9 @@ mod tests {
         let ok = parse("0123456789abcdef.fedcba9876543210.512").unwrap();
         assert_eq!(ok.scan, "0123456789abcdef");
         assert_eq!(ok.photo, "fedcba9876543210");
-        assert_eq!(ok.size, 512);
+        assert_eq!((ok.size, ok.sharp), (512, false));
+        let sharp = parse("0123456789abcdef.fedcba9876543210.2560s").unwrap();
+        assert_eq!((sharp.size, sharp.sharp), (2560, true));
         assert_eq!(
             parse("0123456789abcdef.fedcba9876543210.0").unwrap().size,
             0
@@ -52,6 +62,9 @@ mod tests {
             "0123456789abcdef.fedcba9876543210",
             "0123456789abcdef.fedcba9876543210.",
             "0123456789abcdef.fedcba9876543210.512.1",
+            "0123456789abcdef.fedcba9876543210.s",
+            "0123456789abcdef.fedcba9876543210.512ss",
+            "0123456789abcdef.fedcba9876543210.512S",
             "/0123456789abcdef.fedcba9876543210.512",
             "0123456789abcdef.fedcba9876543210.512?v=1",
             "0123456789ABCDEF.fedcba9876543210.512",

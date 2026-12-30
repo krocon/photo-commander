@@ -99,7 +99,7 @@ export class FakeImagesApi extends ImagesApi {
     return `thumb/${scanId}.${photo.id}.${size}?v=${versionOf(photo)}`;
   }
 
-  photoUrl(scanId: string, photo: PhotoEntry, width: number): string {
+  photoUrl(scanId: string, photo: PhotoEntry, width: number | string): string {
     return `photo/${scanId}.${photo.id}.${width}?v=${versionOf(photo)}`;
   }
 

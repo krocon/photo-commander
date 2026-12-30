@@ -10,6 +10,7 @@
 mod budget;
 mod cache;
 mod decode;
+mod develop;
 mod headers;
 mod meta;
 mod pool;

@@ -379,6 +379,204 @@ pub fn psd(w: u32, h: u32, icc: Option<&[u8]>, exif: Option<&[u8]>) -> Vec<u8> {
     craft_psd::flat::write(w, h, 3, samples, metadata).unwrap()
 }
 
+/// What lies in front of the sensor.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Filter {
+    /// Colours of a 2 × 2 cell.
+    Bayer([u8; 4]),
+    XTrans,
+    None,
+    /// Three samples per pixel.
+    Linear,
+}
+
+/// The light of a made-up scene at a place from 0 to 1: every colour from dark to bright, and
+/// fine vertical lines in the middle that only the sensor can tell apart.
+pub fn scene(u: f32, v: f32) -> [f32; 3] {
+    let line = ((u * SENSOR.0 as f32 / 2.0) as u32).is_multiple_of(2);
+    if (0.4..0.6).contains(&u) && (0.4..0.6).contains(&v) {
+        return [if line { 0.25 } else { 0.04 }; 3];
+    }
+    let bright = 0.02 + 0.78 * (u * 3.0).fract();
+    let hue = (v * 6.0) as usize;
+    let tint = [
+        [1.0, 1.0, 1.0],
+        [1.0, 0.35, 0.3],
+        [0.3, 1.0, 0.4],
+        [0.3, 0.45, 1.0],
+        [1.0, 0.9, 0.35],
+        [0.8, 0.5, 0.4],
+    ][hue.min(5)];
+    tint.map(|t| t * bright)
+}
+
+/// How the camera of [`sensor_dng`] shows light.
+pub fn developed(light: [f32; 3]) -> [u8; 3] {
+    let m = [
+        [1.7, -0.5, -0.2],
+        [-0.25, 1.55, -0.3],
+        [0.05, -0.6, 1.55f32],
+    ];
+    m.map(|row| toned(row, light))
+}
+
+/// The same, set to black and white.
+fn developed_gray(light: [f32; 3]) -> [u8; 3] {
+    [toned([0.25, 0.65, 0.1], light); 3]
+}
+
+fn toned(row: [f32; 3], light: [f32; 3]) -> u8 {
+    let z = row.iter().zip(light).map(|(r, l)| r * l).sum::<f32>();
+    let y = z.clamp(0.0, 1.0).powf(1.0 / 2.2);
+    // a little contrast on top
+    ((y + 0.35 * (y * y * (3.0 - 2.0 * y) - y)) * 255.0).round() as u8
+}
+
+/// Width and height of the picture on the sensor of [`sensor_dng`].
+pub const SENSOR: (u32, u32) = (1800, 1200);
+/// What the sensor sees of white light.
+const NEUTRAL: [f32; 3] = [0.5, 1.0, 0.625];
+const BLACK: f32 = 512.0;
+const WHITE_LEVEL: f32 = 15_000.0;
+/// Dark rows and columns around the picture.
+const BORDER: (u32, u32) = (6, 4);
+
+/// The picture inside [`sensor_dng`], upright.
+pub const EMBEDDED: (u32, u32) = (450, 300);
+
+/// The scene as an upright picture, as the camera shows it.
+pub fn shown_scene(w: u32, h: u32, gray: bool) -> RgbImage {
+    let show = if gray { developed_gray } else { developed };
+    // several looks per pixel, like a camera that scales its picture down
+    RgbImage::from_fn(w, h, |x, y| {
+        let mut sum = [0f32; 3];
+        for i in 0..4 {
+            let u = (x as f32 + (i as f32 + 0.5) / 4.0) / w as f32;
+            let c = show(scene(u, (y as f32 + 0.5) / h as f32));
+            for (s, c) in sum.iter_mut().zip(c) {
+                *s += f32::from(c) / 4.0;
+            }
+        }
+        Rgb(sum.map(|s| s.round() as u8))
+    })
+}
+
+/// A camera raw with a small embedded picture and a sensor full of light.
+pub fn sensor_dng(orientation: u16, filter: Filter, gray: bool) -> Vec<u8> {
+    let turned = orientation >= 5;
+    let (w, h) = if turned { (SENSOR.1, SENSOR.0) } else { SENSOR };
+    let (full_w, full_h) = (w + 2 * BORDER.0, h + 2 * BORDER.1);
+    let mut samples = Vec::new();
+    for y in 0..full_h {
+        for x in 0..full_w {
+            let inside = x.checked_sub(BORDER.0).zip(y.checked_sub(BORDER.1));
+            let light = match inside.filter(|&(x, y)| x < w && y < h) {
+                Some((x, y)) => {
+                    let (u, v) = ((x as f32 + 0.5) / w as f32, (y as f32 + 0.5) / h as f32);
+                    let (u, v) = match orientation {
+                        3 => (1.0 - u, 1.0 - v),
+                        6 => (1.0 - v, u),
+                        8 => (v, 1.0 - u),
+                        _ => (u, v),
+                    };
+                    scene(u, v)
+                }
+                None => [0.0; 3],
+            };
+            let sample = |c: usize| {
+                let v = light[c] * NEUTRAL[c] * (WHITE_LEVEL - BLACK) + BLACK;
+                (v.round() as u16).to_le_bytes()
+            };
+            match filter {
+                Filter::Bayer(cell) => {
+                    samples.extend(sample(cell[(x % 2 + y % 2 * 2) as usize].into()))
+                }
+                Filter::XTrans => samples.extend(sample(
+                    craft_raw::Cfa::xtrans()
+                        .color_at(
+                            (x + 6 - BORDER.0 % 6) as usize,
+                            (y + 6 - BORDER.1 % 6) as usize,
+                        )
+                        .into(),
+                )),
+                Filter::None => samples.extend(sample(1)),
+                Filter::Linear => samples.extend((0..3).flat_map(sample)),
+            }
+        }
+    }
+    let per_pixel = if filter == Filter::Linear { 3 } else { 1 };
+    let mut sensor = vec![
+        long(0x00FE, &[0]),
+        long(0x0100, &[full_w]),
+        long(0x0101, &[full_h]),
+        short(0x0102, &[16u16, 16, 16][..per_pixel]),
+        short(0x0103, &[1]),
+        short(
+            0x0106,
+            &[if per_pixel == 3 || filter == Filter::None {
+                34892
+            } else {
+                32803
+            }],
+        ),
+        short(0x0115, &[per_pixel as u16]),
+        long(0x0116, &[full_h]),
+        long(0x0117, &[samples.len() as u32]),
+    ];
+    match filter {
+        Filter::Bayer(cell) => sensor.extend([short(0x828D, &[2, 2]), bytes(0x828E, &cell)]),
+        Filter::XTrans => sensor.extend([
+            short(0x828D, &[6, 6]),
+            bytes(0x828E, &craft_raw::Cfa::xtrans().pattern),
+        ]),
+        Filter::None | Filter::Linear => {}
+    }
+    sensor.extend([
+        short(0xC61A, &[BLACK as u16; 3][..per_pixel]),
+        short(0xC61D, &[WHITE_LEVEL as u16; 3][..per_pixel]),
+        long(0xC68D, &[BORDER.1, BORDER.0, BORDER.1 + h, BORDER.0 + w]),
+        long(0xC61F, &[0, 0]),
+        long(0xC620, &[w, h]),
+    ]);
+    let mut t = Tiff::new();
+    let picture = jpeg(
+        &stored(&shown_scene(EMBEDDED.0, EMBEDDED.1, gray), orientation),
+        None,
+        None,
+    );
+    let at = t.blob(&picture);
+    let (pw, ph) = if turned {
+        (EMBEDDED.1, EMBEDDED.0)
+    } else {
+        EMBEDDED
+    };
+    let light = t.blob(&samples);
+    sensor.push(long(0x0111, &[light]));
+    let sensor = t.ifd(sensor, 0);
+    let neutral = NEUTRAL.map(|n| [((n * 1000.0) as u32).to_le_bytes(), 1000u32.to_le_bytes()]);
+    let first = t.ifd(
+        vec![
+            long(0x00FE, &[1]),
+            long(0x0100, &[pw]),
+            long(0x0101, &[ph]),
+            short(0x0102, &[8, 8, 8]),
+            short(0x0103, &[7]),
+            short(0x0106, &[6]),
+            long(0x0111, &[at]),
+            short(0x0115, &[3]),
+            long(0x0116, &[ph]),
+            long(0x0117, &[picture.len() as u32]),
+            short(0x0112, &[orientation]),
+            long(0x014A, &[sensor]),
+            bytes(0xC612, &[1, 4, 0, 0]),
+            bytes(0xC613, &[1, 1, 0, 0]),
+            Entry(0xC628, 5, 3, neutral.concat().concat()),
+        ],
+        0,
+    );
+    t.finish(first)
+}
+
 /// A camera raw: a 320 px and a 1200 px preview, stored as `orientation` says, and `sensor`
 /// bytes of sensor data nobody should read.
 pub fn dng(orientation: u16, sensor: usize) -> Vec<u8> {

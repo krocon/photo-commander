@@ -68,15 +68,17 @@ sponsored by Lime Technology, Inc.
 | JPEG, PNG, WebP, GIF, BMP, ICO | ja (GIF, WebP: erstes Bild) | das Original, bei großen Fotos eine kleinere Kopie |
 | HEIC/HEIF, TIFF, JPEG XL, HDR, TGA, QOI, PBM, PGM, PPM, PAM, PFM | ja | in JPEG umgewandelt, bei 100 % in voller Auflösung |
 | Photoshop: PSD, PSB | das Gesamtbild | das Gesamtbild |
-| Kamera-RAW: DNG, CR2, CR3, CRW, NEF, NRW, ARW, SRF, SR2, RAF, ORF, RW2, RWL, PEF, SRW, MRW, ERF, MEF, 3FR, FFF, X3F | die Vorschau in der Datei | die Vorschau in der Datei |
+| Kamera-RAW: DNG, CR2, CR3, CRW, NEF, NRW, ARW, SRF, SR2, RAF, ORF, RW2, RWL, PEF, SRW, MRW, ERF, MEF, 3FR, FFF, X3F | die Vorschau in der Datei | die Vorschau in der Datei, schärfer aus den Sensordaten |
 | AVIF | kein Thumbnail, ein Platzhalter | das Original, wenn Browser oder System AVIF anzeigen können |
 
 Die Grenzen:
 
-- **RAW**-Dateien werden nicht entwickelt. Du siehst die JPEG-Vorschau, die die Kamera in der Datei abgelegt hat. Ihre Größe
-  hängt von der Kamera ab, und 100 % heißt 100 % der Vorschau. In einem ARW der Sony
-  ILCE-7RM4 mit 60 Megapixeln steckt zum Beispiel nur eine Vorschau mit 1616 × 1080. Mit echten Fotos geprüft sind bisher
-  DNG vom iPhone und ARW dieser Sony.
+- **RAW**-Dateien zeigen zuerst die JPEG-Vorschau, die die Kamera darin abgelegt hat. Ist sie zu klein für das Fenster oder
+  für 100 %, entwickelt die App die Sensordaten und übernimmt Farben und Helligkeit von dieser Vorschau. Das ist zum
+  Anschauen gedacht, nicht zum Bearbeiten: ohne Entrauschen, Schärfen und Objektivkorrektur. Lassen sich die Sensordaten
+  nicht lesen oder hat die Vorschau ein anderes Seitenverhältnis als der Sensor, bleibt es bei der Vorschau. Mit echten
+  Fotos geprüft sind bisher DNG vom iPhone und ARW der Sony ILCE-7RM4 (61 Megapixel, auf einem aktuellen Mac rund eine
+  Sekunde).
 - **PSD und PSB** zeigen das Gesamtbild, das Photoshop mitspeichert. War das beim Speichern abgeschaltet, erscheint nur ein
   Platzhalter; Ebenen werden nicht berechnet.
 - Bilder mit mehr als 8 Bit je Kanal oder mit Gleitkommawerten erscheinen in 8 Bit sRGB, Werte über Weiß werden

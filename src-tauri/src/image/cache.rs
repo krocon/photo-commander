@@ -16,7 +16,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 /// Goes into every key. Count up whenever the same photo has to look different from now on.
-const PIPELINE: u32 = 1;
+const PIPELINE: u32 = 2;
 /// Hex digits of a key.
 const KEY_LEN: usize = 32;
 /// Served files are touched when older than this.

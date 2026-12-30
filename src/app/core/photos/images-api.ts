@@ -7,7 +7,10 @@ export const THUMB_SIZES = [256, 512, 1024] as const;
 export type ThumbSize = (typeof THUMB_SIZES)[number];
 /** `0` = full resolution. */
 export const PHOTO_WIDTHS = [1600, 2560, 3840] as const;
-export type PhotoWidth = 0 | (typeof PHOTO_WIDTHS)[number];
+type Step = (typeof PHOTO_WIDTHS)[number];
+export type PhotoWidth = 0 | Step;
+/** The same step from the sensor data of a RAW: slower, sharper than its embedded picture (A42). */
+export type SharpWidth = `${Step}s`;
 
 /** The smallest step that covers `px` device pixels. */
 export function thumbSizeFor(px: number): ThumbSize {
@@ -30,7 +33,7 @@ export function versionOf(photo: PhotoEntry): string {
  */
 export abstract class ImagesApi {
   abstract thumbUrl(scanId: string, photo: PhotoEntry, size: ThumbSize): string;
-  abstract photoUrl(scanId: string, photo: PhotoEntry, width: PhotoWidth): string;
+  abstract photoUrl(scanId: string, photo: PhotoEntry, width: PhotoWidth | SharpWidth): string;
   /** Browser only: the original as a download. */
   abstract downloadUrl(scanId: string, photo: PhotoEntry): string;
 }
@@ -41,7 +44,7 @@ export class BackendImagesApi extends ImagesApi {
     return `${imageUrl('thumb', `${scanId}.${photo.id}.${size}`)}?v=${versionOf(photo)}`;
   }
 
-  photoUrl(scanId: string, photo: PhotoEntry, width: PhotoWidth): string {
+  photoUrl(scanId: string, photo: PhotoEntry, width: PhotoWidth | SharpWidth): string {
     return `${imageUrl('photo', `${scanId}.${photo.id}.${width}`)}?v=${versionOf(photo)}`;
   }
 

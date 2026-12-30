@@ -44,6 +44,15 @@ describe('infoRows', () => {
     // of the picture in the raw, not of the sensor
     expect(v['preview']).toBe('3840 × 2533 (9.7 MP)');
     expect(values(photo('a.jpg'), FULL)['dimensions']).toBe('3840 × 2533 (9.7 MP)');
+    // developed from the sensor data: both are worth knowing
+    const developed = photoInfo({
+      width: 9504,
+      height: 6336,
+      preview: { width: 1616, height: 1080 },
+    });
+    const raw = values(photo('a.arw'), developed);
+    expect(raw['dimensions']).toBe('9504 × 6336 (60.2 MP)');
+    expect(raw['preview']).toBe('1616 × 1080 (1.7 MP)');
     // the clock of the camera, whatever the time zone of this computer
     expect(v['taken']).toMatch(/May 23, 2025.*11:33/);
     expect(v['camera']).toBe('NIKON Z 6_2');

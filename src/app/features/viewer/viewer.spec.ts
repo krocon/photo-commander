@@ -12,7 +12,7 @@ import { LayoutStore } from '../shell/layout.store';
 import { ViewActions } from '../shell/view-actions';
 import { DOUBLE_MS } from './gestures';
 import { IDLE_MS, Viewer } from './viewer';
-import { CREATE_IMAGE, HURRY_MS, SETTLE_MS } from './viewer-images';
+import { CREATE_IMAGE, DEVELOP_MS, HURRY_MS, SETTLE_MS } from './viewer-images';
 import { ViewerStore } from './viewer.store';
 
 /** Images that load when the test says so. */
@@ -32,7 +32,7 @@ class Images {
   /** Addresses of sharp images only, short: `IMG_0001 2560`. */
   get sharp(): string[] {
     return this.addresses
-      .map((a) => /^photo\/scan-\d+\.id-(.+)\.jpg\.(\d+)/.exec(a))
+      .map((a) => /^photo\/scan-\d+\.id-(.+)\.(?:jpg|arw)\.(\d+s?)/.exec(a))
       .flatMap((m) => (m ? [`${m[1]} ${m[2]}`] : []));
   }
 
@@ -69,7 +69,12 @@ async function pass(ms: number): Promise<void> {
   TestBed.tick();
 }
 
-async function setup(list: PhotoEntry[] = photos(6), start = list[0].id, host: Host = 'web') {
+async function setup(
+  list: PhotoEntry[] = photos(6),
+  start = list[0].id,
+  host: Host = 'web',
+  stagePx = { width: 1000, height: 800 },
+) {
   const images = new Images();
   const api = fakes({ host, providers: [{ provide: CREATE_IMAGE, useValue: images.create }] });
   await openWith(api.photos, list);
@@ -81,7 +86,7 @@ async function setup(list: PhotoEntry[] = photos(6), start = list[0].id, host: H
   document.body.append(el);
   TestBed.tick();
   // jsdom lays nothing out
-  viewer.stage.set({ width: 1000, height: 800 });
+  viewer.stage.set(stagePx);
   await pass(0);
   const stage = el.querySelector('app-viewer-stage') as HTMLElement;
   const actions = TestBed.inject(ActionService);
@@ -223,6 +228,66 @@ describe('Viewer: images', () => {
       'IMG_0001 1600',
       'IMG_0001 0',
     ]);
+  });
+
+  describe('a RAW with a small picture inside', () => {
+    const list = ['a.arw', 'b.arw', 'c.jpg'].map((name) => photo(name));
+    const sensor = { width: 9504, height: 6336 };
+    const developed = photoInfo({ ...sensor, preview: { width: 1616, height: 1080 } });
+
+    async function open(px: number, info = developed) {
+      const s = await setup(list, list[0].id, 'web', { width: px, height: px * 0.7 });
+      s.api.photos.infos.set(list[0].id, info);
+      return s;
+    }
+
+    it('is developed for the stage once somebody looks at it', async () => {
+      const { images, viewer, run } = await open(2500);
+      images.load('photo/scan-1.id-a.arw.2560?', 1616, 1080);
+      await pass(DEVELOP_MS - 50);
+      expect(images.sharp.filter((s) => s.startsWith('a'))).toEqual(['a 2560']);
+      await pass(100);
+      expect(images.sharp.filter((s) => s.startsWith('a'))).toEqual(['a 2560', 'a 2560s']);
+      // the neighbours only as fast as they come
+      expect(images.sharp).toContain('b 2560');
+      expect(images.sharp).not.toContain('b 2560s');
+      const before = viewer.placement();
+      images.load('id-a.arw.2560s', 2560, 1707);
+      expect(viewer.placement()).toEqual(before);
+      run('viewer.toggleActual');
+      expect(images.sharp).toContain('a 0');
+    });
+
+    it('is left alone while somebody pages', async () => {
+      const { images, run } = await open(2500);
+      images.load('photo/scan-1.id-a.arw.2560?', 1616, 1080);
+      await pass(DEVELOP_MS - 50);
+      run('viewer.next');
+      await pass(DEVELOP_MS + HURRY_MS);
+      expect(images.sharp).not.toContain('a 2560s');
+    });
+
+    it('is not developed where the picture inside is enough', async () => {
+      const { images } = await open(1500);
+      images.load('photo/scan-1.id-a.arw.1600?', 1616, 1080);
+      await pass(2 * DEVELOP_MS);
+      expect(images.sharp.filter((s) => s.startsWith('a'))).toEqual(['a 1600']);
+    });
+
+    it('or where the backend cannot do it', async () => {
+      const { images } = await open(2500, photoInfo({ width: 1616, height: 1080 }));
+      images.load('photo/scan-1.id-a.arw.2560?', 1616, 1080);
+      await pass(2 * DEVELOP_MS);
+      expect(images.sharp.filter((s) => s.startsWith('a'))).toEqual(['a 2560']);
+    });
+
+    it('on a very large screen the picture inside comes first, then every pixel', async () => {
+      const { images } = await open(5000);
+      images.load('photo/scan-1.id-a.arw.3840?', 1616, 1080);
+      await pass(2 * DEVELOP_MS);
+      expect(images.sharp.filter((s) => s.startsWith('a'))).toEqual(['a 3840', 'a 0']);
+      expect(images.sharp).toContain('b 3840');
+    });
   });
 
   it('without metadata the size comes from the photo itself', async () => {

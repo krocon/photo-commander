@@ -4,6 +4,7 @@
 use super::budget::{self, Budget};
 use super::cache::{self, Cache};
 use super::decode::{Header, Kind, Picture, Source, Still, guarded};
+use super::develop::{self, Sensor};
 use super::pool::{self, Outcome, Pool, Waiter};
 use super::render::{self, FULL_QUALITY, PREVIEW_QUALITY, THUMB_QUALITY};
 use crate::error::{FsError, FsErrorCode};
@@ -141,6 +142,9 @@ struct Inner {
     shared: Arc<Shared>,
     thumb_pool: Pool<Shown>,
     photo_pool: Pool<Shown>,
+    /// Developing a raw takes long and uses every core anyway: one at a time, and never in the
+    /// way of the pictures that come at once (A42).
+    raw_pool: Pool<Shown>,
 }
 
 #[derive(Clone)]
@@ -165,6 +169,7 @@ impl ImageService {
                 }),
                 thumb_pool: Pool::new("thumbs", threads, MAX_WAITING),
                 photo_pool: Pool::new("photos", PHOTO_THREADS, MAX_WAITING),
+                raw_pool: Pool::new("raws", 1, MAX_WAITING),
             }),
         }
     }
@@ -190,11 +195,14 @@ impl ImageService {
     }
 
     /// The large image for a stage with a long side of `width` pixels, 0 for every pixel: the
-    /// file itself if a browser shows it and it is not much too large, else a JPEG.
+    /// file itself if a browser shows it and it is not much too large, else a JPEG. Of a raw that
+    /// is the picture the camera put into it; its sensor data is developed for every pixel, and
+    /// for a stage if it has to be `sharp` (A42).
     pub fn photo(
         &self,
         src: PhotoSource,
         width: u32,
+        sharp: bool,
         wanted: impl Fn() -> bool + Send + 'static,
         reply: impl FnOnce(ImageReply) + Send + 'static,
     ) {
@@ -203,8 +211,14 @@ impl ImageService {
         }
         let shared = self.inner.shared.clone();
         let waiter = waiter(wanted, reply);
-        submit(&self.inner.photo_pool, src, width, waiter, move |src| {
-            shared.photo(src, width)
+        let step = step(width, sharp);
+        let pool = if src.format == PhotoFormat::Raw && (sharp || width == 0) {
+            &self.inner.raw_pool
+        } else {
+            &self.inner.photo_pool
+        };
+        submit(pool, src, step, waiter, move |src| {
+            shared.photo(src, width, sharp)
         });
     }
 
@@ -234,6 +248,16 @@ impl ImageService {
             self.inner.shared.previews.clear()?;
         }
         Ok(self.usage())
+    }
+}
+
+/// The number a large image has in the queue and the cache.
+fn step(width: u32, sharp: bool) -> u32 {
+    // 0 is as sharp as it gets anyway; the steps lie far apart
+    if sharp && width != 0 {
+        width + 1
+    } else {
+        width
     }
 }
 
@@ -321,10 +345,11 @@ impl Shared {
         })
     }
 
-    fn photo(&self, src: &PhotoSource, width: u32) -> Result<Shown, FsError> {
+    fn photo(&self, src: &PhotoSource, width: u32, sharp: bool) -> Result<Shown, FsError> {
         let path = &src.path;
+        let step = step(width, sharp);
         let meta = fs::metadata(path).map_err(|e| FsError::from_io(&e, path))?;
-        if let Some(jpeg) = self.previews.get(&cache::key(path, &meta, width)) {
+        if let Some(jpeg) = self.previews.get(&cache::key(path, &meta, step)) {
             return Ok(Shown::jpeg(jpeg));
         }
         let photo = src.open()?;
@@ -334,7 +359,11 @@ impl Shared {
         {
             return Ok(Shown::Original(content_type, photo));
         }
-        let pic = self.decode(source.still(None)?, width)?;
+        let pic = if source.kind == Kind::Raw && (sharp || width == 0) {
+            self.raw(&photo, source, width)?
+        } else {
+            self.decode(source.still(None)?, width)?
+        };
         let quality = if width == 0 {
             FULL_QUALITY
         } else {
@@ -343,8 +372,38 @@ impl Shared {
         let jpeg = render::jpeg(&pic, quality)?;
         drop(pic);
         self.previews
-            .put(&cache::key(path, photo.metadata(), width), &jpeg);
+            .put(&cache::key(path, photo.metadata(), step), &jpeg);
         Ok(Shown::jpeg(jpeg))
+    }
+
+    /// The sensor data of a raw, if there is more in it than in its embedded picture and we can
+    /// read it; else that picture.
+    fn raw(&self, photo: &PhotoFile, source: Source, width: u32) -> Result<Picture, FsError> {
+        let sensor = guarded(|| Ok(develop::sensor(&source.bytes)))
+            .ok()
+            .flatten();
+        let still = source.still(None)?;
+        let Some(sensor) = sensor.filter(|s| develop::is_worth_it(*s, (still.width, still.height)))
+        else {
+            return self.decode(still, width);
+        };
+        let look = self.decode(still, develop::LOOK_SIDE)?;
+        if let Ok(pic) = self.develop(photo, sensor, &look, width) {
+            return Ok(pic);
+        }
+        self.decode(Source::read(photo)?.still(None)?, width)
+    }
+
+    fn develop(
+        &self,
+        photo: &PhotoFile,
+        sensor: Sensor,
+        look: &Picture,
+        width: u32,
+    ) -> Result<Picture, FsError> {
+        let source = Source::read_whole(photo)?;
+        let _lease = self.budget.take(sensor.need);
+        guarded(|| develop::develop(source.bytes, look, width))
     }
 }
 
@@ -403,7 +462,10 @@ mod tests {
         fn source(&self, path: &Path) -> PhotoSource {
             PhotoSource {
                 path: path.to_path_buf(),
-                format: PhotoFormat::Jpeg,
+                format: match path.extension() {
+                    Some(ext) if ext == "dng" => PhotoFormat::Raw,
+                    _ => PhotoFormat::Jpeg,
+                },
                 size: 0,
                 modified_ms: None,
                 guard: LinkGuard::new(vec![self.photos.path().to_path_buf()]),
@@ -418,9 +480,14 @@ mod tests {
         }
 
         fn photo(&self, path: &Path, width: u32) -> Reply {
+            self.photo_as(path, width, false)
+        }
+
+        fn photo_as(&self, path: &Path, width: u32, sharp: bool) -> Reply {
             let (tx, rx) = mpsc::channel();
             let reply = move |r| tx.send(Reply::from(r)).unwrap();
-            self.service.photo(self.source(path), width, || true, reply);
+            self.service
+                .photo(self.source(path), width, sharp, || true, reply);
             rx.recv_timeout(Duration::from_secs(60)).unwrap()
         }
     }
@@ -583,7 +650,7 @@ mod tests {
             let (tx, rx) = mpsc::channel();
             let reply = move |r: ImageReply| tx.send(Reply::from(r)).unwrap();
             match width {
-                Some(width) => b.service.photo(src, width, || true, reply),
+                Some(width) => b.service.photo(src, width, false, || true, reply),
                 None => b.service.thumb(src, 256, || true, reply),
             }
             assert_status(rx.recv_timeout(Duration::from_secs(60)).unwrap(), 404);
@@ -597,9 +664,70 @@ mod tests {
         let p = b.add("a.jpg", &jpeg(&motif(60, 40), None, None));
         let (tx, rx) = mpsc::channel();
         let reply = move |r: ImageReply| tx.send(r.body).unwrap();
-        b.service.photo(b.source(&p), 0, || true, reply);
+        b.service.photo(b.source(&p), 0, false, || true, reply);
         let body = rx.recv_timeout(Duration::from_secs(60)).unwrap();
         assert!(matches!(body, ImageBody::File(photo) if photo.path() == p));
+    }
+
+    #[test]
+    fn a_raw_is_developed_only_where_it_has_to_be_sharp() {
+        let b = bench();
+        let filter = Filter::Bayer([0, 1, 1, 2]);
+        let p = b.add("a.dng", &sensor_dng(6, filter, false));
+        let width = |r: Reply| shown(&r).width;
+        assert_eq!(width(b.photo(&p, 1600)), EMBEDDED.0, "fast");
+        assert_eq!(width(b.thumb(&p, 1024)), EMBEDDED.0);
+        assert_eq!(width(b.photo_as(&p, 1600, true)), 1600);
+        assert_eq!(width(b.photo_as(&p, 2560, true)), SENSOR.0);
+        assert_eq!(width(b.photo(&p, 0)), SENSOR.0);
+        assert_eq!(b.service.usage().preview_files, 4);
+        // from the cache, each its own
+        assert_eq!(width(b.photo(&p, 1600)), EMBEDDED.0);
+        assert_eq!(width(b.photo_as(&p, 1600, true)), 1600);
+        assert_eq!(b.service.usage().preview_files, 4);
+    }
+
+    #[test]
+    fn paging_goes_on_while_raws_are_developed() {
+        let b = bench();
+        let raw = sensor_dng(1, Filter::Linear, false);
+        let (go, wait) = mpsc::channel::<()>();
+        let wait = Arc::new(std::sync::Mutex::new(wait));
+        // more than there are threads for large images, and none of them gets done
+        for i in 0..4 {
+            let src = b.source(&b.add(&format!("{i}.dng"), &raw));
+            let wait = wait.clone();
+            let slow = move |_| {
+                let _ = wait.lock().unwrap().recv();
+            };
+            b.service.photo(src, 0, false, || true, slow);
+        }
+        let (tx, rx) = mpsc::channel();
+        let next = b.source(&b.add("next.dng", &raw));
+        let reply = move |r| tx.send(Reply::from(r)).unwrap();
+        b.service.photo(next, 1600, false, || true, reply);
+        let next = rx.recv_timeout(Duration::from_secs(10));
+        drop(go);
+        assert_eq!(shown(&next.unwrap()).width, EMBEDDED.0);
+    }
+
+    #[test]
+    fn a_raw_that_cannot_be_developed_shows_its_embedded_picture() {
+        let b = bench();
+        // as sharp as it gets already
+        let full = b.add("a.dng", &dng(6, 1 << 20));
+        assert_eq!(shown(&b.photo(&full, 0)).width, 1200);
+        assert_eq!(shown(&b.photo_as(&full, 1600, true)).width, 1200);
+        // the sensor data claims to be compressed in a way nobody knows
+        let mut raw = sensor_dng(1, Filter::Bayer([0, 1, 1, 2]), false);
+        let plain = [0x03, 0x01, 3, 0, 1, 0, 0, 0, 1, 0, 0, 0];
+        let at = raw.windows(12).rposition(|w| w == plain).unwrap();
+        raw[at + 8] = 0xEE;
+        let odd = b.add("b.dng", &raw);
+        assert_eq!(shown(&b.photo(&odd, 0)).width, EMBEDDED.0);
+        // nothing but a raw has a sharper version
+        let p = b.add("c.jpg", &jpeg(&motif(700, 400), None, None));
+        assert_eq!(b.photo_as(&p, 1600, true).body, fs::read(&p).unwrap());
     }
 
     #[test]
@@ -671,6 +799,7 @@ mod tests {
         for (name, bytes) in [
             ("a.jpg", jpeg(&motif(900, 60), None, None)),
             ("b.dng", dng(6, 1 << 20)),
+            ("g.dng", sensor_dng(6, Filter::Linear, false)),
             ("c.heic", heic(96, 64, vec![], None)),
             ("d.psd", psd(64, 64, None, None)),
             ("e.tif", tiff16(64, 64)),
@@ -686,13 +815,14 @@ mod tests {
             all
         };
         let before = tree();
-        assert_eq!(before.len(), 7);
+        assert_eq!(before.len(), 8);
         for path in before.keys().filter(|p| p.is_file()) {
             for size in THUMBS {
                 b.thumb(path, size);
             }
             for width in PREVIEWS {
                 b.photo(path, width);
+                b.photo_as(path, width, true);
             }
             let _ = crate::image::read_info(&opened(path));
         }
@@ -718,7 +848,7 @@ mod tests {
                 0 => b.service.thumb(src, 256, || true, reply),
                 1 => b.service.thumb(src, 512, || true, reply),
                 2 => b.service.thumb(src, 1024, || true, reply),
-                _ => b.service.photo(src, 1600, || true, reply),
+                _ => b.service.photo(src, 1600, false, || true, reply),
             }
         }
         drop(tx);

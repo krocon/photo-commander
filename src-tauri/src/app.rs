@@ -205,7 +205,7 @@ impl AppCore {
         photo.open()
     }
 
-    /// Answers `<scan>.<photo>.<size>` – now or when the image is ready. An image nobody waits
+    /// Answers `<scan>.<photo>.<size>[s]` – now or when the image is ready. An image nobody waits
     /// for any more (`wanted`) is not made; `wanted` must return at once.
     pub fn serve_image(
         &self,
@@ -215,14 +215,14 @@ impl AppCore {
         reply: impl FnOnce(ImageReply) + Send + 'static,
     ) {
         let url = image::url::parse(url_path.trim_start_matches('/'))
-            .filter(|u| kind.sizes().contains(&u.size));
+            .filter(|u| kind.sizes().contains(&u.size) && (kind == ImageKind::Photo || !u.sharp));
         let Some(url) = url else {
             return reply(ImageReply::empty(404));
         };
         match self.registry.source(&url.scan, &url.photo) {
             Ok(photo) => match kind {
                 ImageKind::Thumb => self.images.thumb(photo, url.size, wanted, reply),
-                ImageKind::Photo => self.images.photo(photo, url.size, wanted, reply),
+                ImageKind::Photo => self.images.photo(photo, url.size, url.sharp, wanted, reply),
             },
             Err(e) => reply(ImageReply::empty(match e.code {
                 FsErrorCode::Io | FsErrorCode::PermissionDenied => 500,
@@ -473,7 +473,7 @@ mod tests {
             let url = format!("/{scan_id}.{a}.{size}");
             assert_ne!(status(&core, ImageKind::Thumb, &url), 404, "{url}");
         }
-        for size in [0, 1600, 2560, 3840] {
+        for size in ["0", "1600", "2560", "3840", "2560s"] {
             let url = format!("{scan_id}.{a}.{size}");
             assert_ne!(status(&core, ImageKind::Photo, &url), 404, "{url}");
         }
@@ -487,7 +487,9 @@ mod tests {
         for (kind, url) in [
             (ImageKind::Thumb, format!("{scan_id}.{a}.0")),
             (ImageKind::Thumb, format!("{scan_id}.{a}.257")),
+            (ImageKind::Thumb, format!("{scan_id}.{a}.256s")),
             (ImageKind::Photo, format!("{scan_id}.{a}.256")),
+            (ImageKind::Photo, format!("{scan_id}.{a}.256s")),
             (ImageKind::Photo, format!("{scan_id}.{a}.99999")),
             (ImageKind::Thumb, format!("{scan_id}.{notes}.256")),
             (ImageKind::Thumb, format!("{a}.{scan_id}.256")),

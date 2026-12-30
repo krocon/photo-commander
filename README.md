@@ -66,15 +66,16 @@ sponsored by Lime Technology, Inc.
 | JPEG, PNG, WebP, GIF, BMP, ICO | yes (GIF, WebP: the first frame) | the original, or a smaller copy for big photos |
 | HEIC/HEIF, TIFF, JPEG XL, HDR, TGA, QOI, PBM, PGM, PPM, PAM, PFM | yes | converted to JPEG, at 100 % in full resolution |
 | Photoshop: PSD, PSB | the merged image | the merged image |
-| Camera RAW: DNG, CR2, CR3, CRW, NEF, NRW, ARW, SRF, SR2, RAF, ORF, RW2, RWL, PEF, SRW, MRW, ERF, MEF, 3FR, FFF, X3F | the preview in the file | the preview in the file |
+| Camera RAW: DNG, CR2, CR3, CRW, NEF, NRW, ARW, SRF, SR2, RAF, ORF, RW2, RWL, PEF, SRW, MRW, ERF, MEF, 3FR, FFF, X3F | the preview in the file | the preview in the file, sharper from the sensor data |
 | AVIF | no thumbnail, a placeholder | the original, if the browser or the system can show AVIF |
 
 The limits:
 
-- **RAW** files are not developed. You see the JPEG preview the camera stored in the file. Its size depends on the camera,
-  and 100 % means 100 % of the preview. A 60-megapixel Sony ARW
-  (ILCE-7RM4), for example, holds a preview of only 1616 × 1080. Checked with real photos so far: DNG of an iPhone and ARW of
-  that Sony.
+- **RAW** files first show the JPEG preview the camera stored in them. If it is too small for the window or for 100 %, the
+  app develops the sensor data and takes colours and brightness from that preview. This is for looking, not for editing:
+  there is no noise reduction, sharpening or lens correction. If the sensor data cannot be read, or if the preview has
+  another aspect ratio than the sensor, it stays at the preview. Checked with real photos so far: DNG of an iPhone, and ARW
+  of a Sony ILCE-7RM4 (61 megapixels, about one second on a current Mac).
 - **PSD and PSB** show the merged image Photoshop saves with the file. If it was switched off when saving, only a
   placeholder appears; layers are not calculated.
 - Images with more than 8 bits per channel or with floating point values are shown in 8-bit sRGB, values above white are

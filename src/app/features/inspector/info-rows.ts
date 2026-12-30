@@ -49,10 +49,11 @@ export function infoRows(photo: PhotoEntry, info: PhotoInfo | null): InfoRow[] {
   add('location', info?.location);
   add('size', bytes(photo.size), false);
   if (info?.width && info.height) {
-    // a raw is shown through the picture the camera put into it (A19)
-    const key = photo.format === 'raw' ? 'preview' : 'dimensions';
-    add(key, T.pixels(info.width, info.height, (info.width * info.height) / 1e6));
+    // a RAW that cannot be developed is shown through the picture inside it (A19, A42)
+    const embedded = photo.format === 'raw' && !info.preview;
+    add(embedded ? 'preview' : 'dimensions', pixels(info.width, info.height));
   }
+  if (info?.preview) add('preview', pixels(info.preview.width, info.preview.height));
   if (typeof info?.takenMs === 'number') add('taken', cameraTime(info.takenMs));
   if (photo.modifiedMs !== null) add('modified', dateTime(photo.modifiedMs), false);
   if (!info) return rows;
@@ -64,6 +65,10 @@ export function infoRows(photo: PhotoEntry, info: PhotoInfo | null): InfoRow[] {
   if (info.flash !== undefined) add('flash', info.flash ? T.flashOn : T.flashOff);
   add('colorSpace', info.colorSpace);
   return rows;
+}
+
+function pixels(width: number, height: number): string {
+  return T.pixels(width, height, (width * height) / 1e6);
 }
 
 /** Many models start with the name of the maker already. */
