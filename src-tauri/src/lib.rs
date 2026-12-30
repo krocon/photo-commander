@@ -32,6 +32,7 @@ pub mod meta_hub;
 pub mod model;
 pub mod opener;
 pub mod paths;
+pub mod photo_file;
 pub mod photo_registry;
 pub mod platform;
 #[cfg(test)]
@@ -59,18 +60,23 @@ fn page_origin() -> &'static str {
 #[cfg(feature = "desktop")]
 fn http_reply(reply: image::ImageReply) -> tauri::http::Response<Vec<u8>> {
     use tauri::http::{Response, StatusCode, header};
-    let cache = if reply.status == 200 {
+    // the WebView takes bytes only, so an original is read here
+    let (status, body) = match reply.body.into_bytes() {
+        Ok(body) => (reply.status, body),
+        Err(_) => (500, Vec::new()),
+    };
+    let cache = if status == 200 {
         "public, max-age=31536000, immutable"
     } else {
         "no-store"
     };
     Response::builder()
-        .status(reply.status)
+        .status(status)
         .header(header::CONTENT_TYPE, reply.content_type)
         .header(header::CACHE_CONTROL, cache)
         .header(header::X_CONTENT_TYPE_OPTIONS, "nosniff")
         .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, page_origin())
-        .body(reply.body)
+        .body(body)
         .unwrap_or_else(|_| {
             let mut r = Response::new(Vec::new());
             *r.status_mut() = StatusCode::INTERNAL_SERVER_ERROR;

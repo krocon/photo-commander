@@ -56,8 +56,8 @@ Ein falscher Wert beendet den Start mit einer Meldung im Log (`docker logs photo
 Die Grenzen des Caches (je 1 bis 100 GB für Thumbnails und verkleinerte Fotos) stehen im Einstellungsdialog und gelten für alle
 Geräte. Sprache, Farben, Kachelgröße und Sortierung bleiben im Browser, jedes Gerät hat also eigene.
 
-**Speicher**: Das Dekodieren von Bildern ist auf rund 768 MB gleichzeitig begrenzt, ein einzelnes sehr großes Foto kann mehr
-brauchen. Wie schnell ein NAS-Prozessor mit einem großen Ordner ist, wurde noch nicht gemessen.
+**Speicher**: Das Dekodieren von Bildern ist auf rund 768 MB gleichzeitig begrenzt, dazu kommen höchstens 256 MB für die
+eingelesenen Dateien. Ein einzelnes sehr großes Foto kann mehr brauchen. Plane für den Container rund 1,5 GB ein. Wie schnell ein NAS-Prozessor mit einem großen Ordner ist, wurde noch nicht gemessen.
 
 ## Zugang und Sicherheit
 

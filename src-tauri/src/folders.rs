@@ -114,9 +114,11 @@ impl LinkGuard {
     /// `path` – with every link on the way resolved – lies inside a root. A path that cannot be
     /// resolved (gone, a broken link) is refused: there is nothing to read.
     pub fn allows(&self, path: &Path) -> bool {
-        let Ok(real) = fs::canonicalize(path) else {
-            return false;
-        };
+        fs::canonicalize(path).is_ok_and(|real| self.contains(&real))
+    }
+
+    /// The same for a path without links.
+    pub fn contains(&self, real: &Path) -> bool {
         self.roots()
             .iter()
             .any(|root| fs::canonicalize(root).is_ok_and(|r| real.starts_with(r)))

@@ -1,24 +1,33 @@
 //! Images and downloads. The desktop app serves images through its own URI schemes (`pcthumb`,
 //! `pcphoto`); here the same paths are plain routes:
 //!
-//! - `GET /thumb/<scan>.<photo>.<256|512|1024>?v=<mtime>`
-//! - `GET /photo/<scan>.<photo>.<0|1600|2560|3840>?v=<mtime>`
+//! - `GET /thumb/<scan>.<photo>.<256|512|1024>?v=<mtime>-<size>`
+//! - `GET /photo/<scan>.<photo>.<0|1600|2560|3840>?v=<mtime>-<size>`
 //! - `GET /download/<scan>.<photo>` – the file itself, as an attachment
 //!
 //! No path of the file system ever comes from the browser: ids of photos a scan listed, only.
 //! From comic-commander-tauri `server/src/images.rs` (MIT, same author).
 
+use crate::events::Permit;
 use crate::server::Server;
-use axum::body::Body;
+use axum::body::{Body, Bytes};
 use axum::extract::{Path, State};
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use pc_lib::app::ImageKind;
-use pc_lib::error::{FsError, FsErrorCode};
-use pc_lib::image::ImageReply;
+use pc_lib::error::FsErrorCode;
+use pc_lib::image::{ImageBody, ImageReply};
+use pc_lib::photo_file::PhotoFile;
 use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
+use std::io;
+use std::pin::Pin;
 use std::sync::Arc;
-use tokio_util::io::ReaderStream;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::task::{Context, Poll, ready};
+use tokio::task::JoinHandle;
+
+/// Read from a photo at once.
+const CHUNK: usize = 256 << 10;
 
 /// Characters RFC 5987 allows unescaped in `filename*` (attr-char).
 const ATTR_CHAR: &AsciiSet = &NON_ALPHANUMERIC
@@ -35,8 +44,8 @@ const ATTR_CHAR: &AsciiSet = &NON_ALPHANUMERIC
     .remove(b'|')
     .remove(b'~');
 
-/// An image as an HTTP answer. It never changes under its URL (which holds the time of the
-/// photo), so the browser may keep it – and only the browser (`private`: with a password a shared
+/// An image as an HTTP answer. It never changes under its URL (which holds the time and the size
+/// of the photo), so the browser may keep it – and only the browser (`private`: with a password a shared
 /// cache must not hand it out). `nosniff` comes with every answer (`guard::security_headers`).
 fn answer(reply: ImageReply) -> Response {
     let cache = if reply.status == 200 {
@@ -44,20 +53,40 @@ fn answer(reply: ImageReply) -> Response {
     } else {
         "no-store"
     };
+    let (len, body) = match reply.body {
+        ImageBody::Bytes(bytes) => (bytes.len() as u64, Body::from(bytes)),
+        ImageBody::File(photo) => (
+            photo.size(),
+            Body::from_stream(FileStream::new(photo, None)),
+        ),
+    };
     Response::builder()
         .status(reply.status)
         .header(header::CONTENT_TYPE, reply.content_type)
+        .header(header::CONTENT_LENGTH, len)
         .header(header::CACHE_CONTROL, cache)
-        .body(Body::from(reply.body))
+        .body(body)
         .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
+}
+
+/// Says when it is dropped: the browser closed the connection, or has its answer.
+struct Here(Arc<AtomicBool>);
+
+impl Drop for Here {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::Relaxed);
+    }
 }
 
 async fn image(server: Arc<Server>, kind: ImageKind, file: String) -> Response {
     let (tx, rx) = tokio::sync::oneshot::channel();
     let core = server.core.clone();
+    let here = Here(Arc::new(AtomicBool::new(true)));
+    let still_here = here.0.clone();
     // the lookup reads files; the answer comes at once or when the image is ready
     tokio::task::spawn_blocking(move || {
-        core.serve_image(kind, &file, move |reply| {
+        let wanted = move || still_here.load(Ordering::Relaxed);
+        core.serve_image(kind, &file, wanted, move |reply| {
             let _ = tx.send(reply);
         });
     });
@@ -110,16 +139,8 @@ pub async fn download(State(server): State<Arc<Server>>, Path(file): Path<String
         return StatusCode::SERVICE_UNAVAILABLE.into_response();
     };
     let core = server.core.clone();
-    let opened = tokio::task::spawn_blocking(move || {
-        let path = core.photo_file(&scan, &photo)?;
-        let failed = |e: std::io::Error| FsError::from_io(&e, &path);
-        let file = std::fs::File::open(&path).map_err(failed)?;
-        let len = file.metadata().map_err(failed)?.len();
-        let name = path.file_name().map(|n| n.to_string_lossy().into_owned());
-        Ok::<_, FsError>((file, len, name.unwrap_or_else(|| "photo".to_owned())))
-    })
-    .await;
-    let (file, len, name) = match opened {
+    let opened = tokio::task::spawn_blocking(move || core.open_photo(&scan, &photo)).await;
+    let photo = match opened {
         Ok(Ok(found)) => found,
         // no detail for the browser; an id of another form is only an unknown one
         Ok(Err(e)) => {
@@ -131,14 +152,13 @@ pub async fn download(State(server): State<Arc<Server>>, Path(file): Path<String
         }
         Err(_) => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
     };
-    let stream = ReaderStream::with_capacity(tokio::fs::File::from_std(file), 256 << 10);
+    let len = photo.size();
+    let name = photo.path().file_name().map(|n| n.to_string_lossy());
+    let name = content_disposition(name.as_deref().unwrap_or("photo"));
     // the place is free again when the body was sent (or the client left)
-    let body = Body::from_stream(Held {
-        stream,
-        _permit: permit,
-    });
-    let disposition = HeaderValue::from_str(&content_disposition(&name))
-        .unwrap_or_else(|_| HeaderValue::from_static("attachment"));
+    let body = Body::from_stream(FileStream::new(photo, Some(permit)));
+    let disposition =
+        HeaderValue::from_str(&name).unwrap_or_else(|_| HeaderValue::from_static("attachment"));
     Response::builder()
         .header(header::CONTENT_TYPE, "application/octet-stream")
         .header(header::CONTENT_LENGTH, len)
@@ -148,20 +168,62 @@ pub async fn download(State(server): State<Arc<Server>>, Path(file): Path<String
         .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
 }
 
-/// A stream that keeps its download place until it is dropped.
-struct Held<S> {
-    stream: S,
-    _permit: crate::events::Permit,
+/// A photo in pieces, as fast as the client takes them: only one is in memory. As long as the
+/// file was when it was opened; one that got shorter breaks off.
+struct FileStream {
+    photo: PhotoFile,
+    at: u64,
+    reading: Option<JoinHandle<io::Result<Vec<u8>>>>,
+    _permit: Option<Permit>,
 }
 
-impl<S: futures_core::Stream + Unpin> futures_core::Stream for Held<S> {
-    type Item = S::Item;
+impl FileStream {
+    fn new(photo: PhotoFile, permit: Option<Permit>) -> Self {
+        Self {
+            photo,
+            at: 0,
+            reading: None,
+            _permit: permit,
+        }
+    }
+}
 
-    fn poll_next(
-        self: std::pin::Pin<&mut Self>,
-        cx: &mut std::task::Context<'_>,
-    ) -> std::task::Poll<Option<Self::Item>> {
-        std::pin::Pin::new(&mut self.get_mut().stream).poll_next(cx)
+fn read_piece(photo: &PhotoFile, at: u64) -> io::Result<Vec<u8>> {
+    let left = photo.size() - at;
+    let mut piece = vec![0; left.min(CHUNK as u64) as usize];
+    let n = loop {
+        match photo.read_at(&mut piece, at) {
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+            n => break n?,
+        }
+    };
+    if n == 0 {
+        return Err(io::ErrorKind::UnexpectedEof.into());
+    }
+    piece.truncate(n);
+    Ok(piece)
+}
+
+impl futures_core::Stream for FileStream {
+    type Item = io::Result<Bytes>;
+
+    fn poll_next(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
+        let this = self.get_mut();
+        if this.at >= this.photo.size() {
+            return Poll::Ready(None);
+        }
+        let reading = this.reading.get_or_insert_with(|| {
+            let (photo, at) = (this.photo.clone(), this.at);
+            tokio::task::spawn_blocking(move || read_piece(&photo, at))
+        });
+        let piece = ready!(Pin::new(reading).poll(cx)).unwrap_or_else(|e| Err(io::Error::other(e)));
+        this.reading = None;
+        // after an error there is nothing more to come
+        this.at = match &piece {
+            Ok(piece) => this.at + piece.len() as u64,
+            Err(_) => u64::MAX,
+        };
+        Poll::Ready(Some(piece.map(Bytes::from)))
     }
 }
 
@@ -268,6 +330,45 @@ mod tests {
         std::fs::remove_file(&path).unwrap();
         let (status, _) = t.fetch(get(&format!("/download/{scan}.{photo}"))).await;
         assert_eq!(status, StatusCode::NOT_FOUND, "gone since the scan");
+    }
+
+    #[tokio::test]
+    async fn an_original_comes_in_pieces_and_whole() {
+        let t = server();
+        let path = t.lib.join("a.png");
+        // larger than two pieces; what follows the picture does not matter to anyone
+        let mut bytes = Vec::new();
+        image::DynamicImage::new_rgb8(30, 20)
+            .write_to(&mut io::Cursor::new(&mut bytes), image::ImageFormat::Png)
+            .unwrap();
+        bytes.extend((0..CHUNK * 2 + 77).map(|i| i as u8));
+        std::fs::write(&path, &bytes).unwrap();
+        let folder = json!({ "path": t.lib, "recursive": true });
+        t.fetch(post("open_folder", folder)).await;
+        let id = format!(
+            "{}.{}",
+            pc_lib::scan::scan_id(&t.lib, true),
+            pc_lib::scan::photo_id(&path)
+        );
+        for url in [format!("/photo/{id}.0"), format!("/download/{id}")] {
+            let response = t.send(get(&url)).await;
+            assert_eq!(
+                response.headers()["content-length"],
+                bytes.len().to_string().as_str()
+            );
+            let (status, body) = t.fetch(get(&url)).await;
+            assert_eq!((status, body == bytes), (StatusCode::OK, true), "{url}");
+        }
+        // shorter than promised: broken off, not filled up
+        let response = t.send(get(&format!("/download/{id}"))).await;
+        std::fs::OpenOptions::new()
+            .write(true)
+            .open(&path)
+            .unwrap()
+            .set_len(10)
+            .unwrap();
+        let whole = axum::body::to_bytes(response.into_body(), usize::MAX).await;
+        assert!(whole.is_err());
     }
 
     #[tokio::test]

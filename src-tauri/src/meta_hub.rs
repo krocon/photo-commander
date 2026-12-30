@@ -1,7 +1,8 @@
 //! Reads the short metadata of a whole folder (E3: sorting by the date taken): one pass per scan
 //! in the background with a few threads, at most [`MAX_PASSES`] at once. What is known – read
 //! before, and the file is still the same – comes at once, the rest every [`ITEMS_INTERVAL`].
-//! A pass ends when its last listener leaves; what was read until then is kept.
+//! A pass ends when its last listener leaves; what was read until then is kept. Photos the scan
+//! lists while it runs are read as well: who joins it later is told of them too.
 //!
 //! The metadata pass of comic-commander-tauri `scan_hub.rs` (MIT, same author), as a run of its own.
 
@@ -32,6 +33,9 @@ pub type MetaListener = Arc<Listener<MetaEvent>>;
 /// Reads the metadata of one photo (tests bring their own).
 type Reader = dyn Fn(&Listed) -> Result<PhotoMeta, FsError> + Send + Sync;
 
+/// Size and time of a photo.
+type Version = (u64, Option<i64>);
+
 struct Running {
     listeners: Vec<MetaListener>,
     cancelled: bool,
@@ -59,7 +63,10 @@ pub struct MetaHub {
 
 impl MetaHub {
     pub fn new(cache_dir: PathBuf, registry: Arc<PhotoRegistry>) -> Self {
-        Self::with_reader(cache_dir, registry, |p| image::read_meta(&p.path, p.format))
+        let files = registry.clone();
+        Self::with_reader(cache_dir, registry, move |p| {
+            image::read_meta(&files.open_file(p)?)
+        })
     }
 
     fn with_reader(
@@ -133,7 +140,7 @@ impl MetaHub {
         inner.threads.fetch_add(1, Ordering::SeqCst);
         let (inner, key) = (inner.clone(), scan_id.to_owned());
         std::thread::spawn(move || {
-            inner.run(&key, &todo, kept);
+            inner.run(&key, todo, kept);
             inner.threads.fetch_sub(1, Ordering::SeqCst);
         });
         Ok(total)
@@ -154,21 +161,42 @@ fn deliver_items(listener: &Listener<MetaEvent>, items: &[MetaItem]) {
 }
 
 impl Inner {
-    fn run(&self, key: &str, todo: &[Listed], mut known: MetaCache) {
-        let finished = catch_unwind(AssertUnwindSafe(|| self.pass(key, todo, &mut known)));
-        let cancelled = !matches!(finished, Ok(true));
-        if !todo.is_empty() {
-            let _ = scan_cache::write_meta(&self.cache_dir, key, &known);
-        }
-        let run = lock(&self.running).remove(key);
+    fn run(&self, key: &str, mut todo: Vec<Listed>, mut known: MetaCache) {
+        // looked at, whatever came of it
+        let mut seen: HashMap<String, Version> = known
+            .iter()
+            .map(|(id, k)| (id.clone(), (k.size, k.modified_ms)))
+            .collect();
+        let mut before = 0;
+        let (run, cancelled) = loop {
+            let pass = || self.pass(key, &todo, before, &mut known);
+            let complete = matches!(catch_unwind(AssertUnwindSafe(pass)), Ok(true));
+            if !todo.is_empty() {
+                let _ = scan_cache::write_meta(&self.cache_dir, key, &known);
+            }
+            before += todo.len() as u64;
+            seen.extend(todo.drain(..).map(|p| (p.id, (p.size, p.modified_ms))));
+            // under the lock: nobody can join between the last look and the end
+            let mut map = lock(&self.running);
+            if complete {
+                todo = self.registry.all(key).unwrap_or_default();
+                todo.retain(|p| seen.get(&p.id) != Some(&(p.size, p.modified_ms)));
+            }
+            match map.get_mut(key) {
+                Some(run) if !todo.is_empty() && !run.cancelled => {
+                    run.total += todo.len() as u64;
+                }
+                _ => break (map.remove(key), !complete),
+            }
+        };
         self.gone.notify_all();
         for l in run.map(|r| r.listeners).unwrap_or_default() {
             l.send(MetaEvent::Done { cancelled });
         }
     }
 
-    /// `true`: everything was read.
-    fn pass(&self, key: &str, todo: &[Listed], known: &mut MetaCache) -> bool {
+    /// Reads `todo` after `before` others. `true`: everything was read.
+    fn pass(&self, key: &str, todo: &[Listed], before: u64, known: &mut MetaCache) -> bool {
         if todo.is_empty() {
             return true;
         }
@@ -222,7 +250,7 @@ impl Inner {
                     Err(mpsc::RecvTimeoutError::Disconnected) => false,
                 };
                 if !more || last_sent.elapsed() >= ITEMS_INTERVAL || fresh.len() >= MESSAGE_ITEMS {
-                    self.report(key, std::mem::take(&mut fresh), done);
+                    self.report(key, std::mem::take(&mut fresh), before + done);
                     last_sent = Instant::now();
                     if more && self.abandoned(key) {
                         stop.store(true, Ordering::Relaxed);
@@ -243,9 +271,6 @@ impl Inner {
     /// `None`: not readable now – asked again next time. A file that is broken or has no
     /// metadata has empty ones.
     fn read_one(&self, photo: &Listed) -> Option<PhotoMeta> {
-        if !self.registry.allows(photo) {
-            return None;
-        }
         match catch_unwind(AssertUnwindSafe(|| (self.reader)(photo))) {
             Ok(Ok(meta)) => Some(meta),
             Ok(Err(e)) => matches!(
@@ -471,6 +496,38 @@ mod tests {
         f.wait();
         assert_eq!(items(&second).len(), 200);
         assert_eq!(f.reads.load(Ordering::SeqCst), 200);
+    }
+
+    #[test]
+    fn what_a_scan_adds_during_a_pass_is_read_too() {
+        let f = fixture(&names(100), 15);
+        let (l, first, _) = ear();
+        assert_eq!(f.hub.read(SCAN, l).unwrap(), 100);
+        while items(&first).is_empty() {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        // one more, and one that cannot be read: asked once, not for ever
+        let mut more = names(101);
+        more.push("offline.jpg".into());
+        for n in &more[100..] {
+            std::fs::write(f.lib.join(n), b"x").unwrap();
+        }
+        f.list(&more, 1);
+        let (l, second, _) = ear();
+        f.hub.read(SCAN, l).unwrap();
+        f.wait();
+        for log in [&first, &second] {
+            assert_eq!(items(log).len(), 101);
+            let end = [
+                MetaEvent::Progress {
+                    done: 102,
+                    total: 102,
+                },
+                MetaEvent::Done { cancelled: false },
+            ];
+            assert!(lock(log).ends_with(&end));
+        }
+        assert_eq!(f.reads.load(Ordering::SeqCst), 102);
     }
 
     #[test]

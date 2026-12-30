@@ -238,12 +238,9 @@ pub fn serve_image(
     reply: impl FnOnce(ImageReply) + Send + 'static,
 ) {
     match core(app) {
-        Ok(c) => c.serve_image(kind, url_path, reply),
-        Err(_) => reply(ImageReply {
-            status: 500,
-            content_type: "text/plain",
-            body: Vec::new(),
-        }),
+        // the WebView does not tell when it no longer wants an image
+        Ok(c) => c.serve_image(kind, url_path, || true, reply),
+        Err(_) => reply(ImageReply::empty(500)),
     }
 }
 

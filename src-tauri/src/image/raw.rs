@@ -37,7 +37,7 @@ pub fn may_be_sparse(head: &[u8]) -> bool {
 /// Reads the parts of `file` that hold metadata and previews, and everything when the layout is
 /// not one of the known ones. The buffer has the length of the file, zeros where nothing was
 /// read. Returns it with the number of bytes read.
-pub fn read_sparse(file: &mut File, len: usize, head: &[u8]) -> io::Result<(Vec<u8>, u64)> {
+pub fn read_sparse(file: &File, len: usize, head: &[u8]) -> io::Result<(Vec<u8>, u64)> {
     let mut bytes = vec![0u8; len];
     bytes[..head.len()].copy_from_slice(head);
     let mut loaded = Ranges::new();
@@ -54,7 +54,7 @@ pub fn read_sparse(file: &mut File, len: usize, head: &[u8]) -> io::Result<(Vec<
     Ok((bytes, len as u64))
 }
 
-fn load(file: &mut File, bytes: &mut [u8], loaded: &mut Ranges, wanted: &Ranges) -> io::Result<()> {
+fn load(mut file: &File, bytes: &mut [u8], loaded: &mut Ranges, wanted: &Ranges) -> io::Result<()> {
     for &(start, end) in wanted.spans() {
         file.seek(SeekFrom::Start(start))?;
         file.read_exact(&mut bytes[start as usize..end as usize])?;
@@ -110,8 +110,8 @@ mod tests {
         let p = d.path().join("a.dng");
         let whole = testimg::dng(6, 2 << 20);
         fs::write(&p, &whole).unwrap();
-        let mut f = File::open(&p).unwrap();
-        let (bytes, read) = read_sparse(&mut f, whole.len(), &whole[..4096]).unwrap();
+        let f = File::open(&p).unwrap();
+        let (bytes, read) = read_sparse(&f, whole.len(), &whole[..4096]).unwrap();
         assert_eq!(bytes.len(), whole.len());
         assert!(read < 1 << 20, "{read} of {}", whole.len());
         for side in [None, Some(100), Some(500)] {
@@ -135,8 +135,8 @@ mod tests {
         let p = d.path().join("a.tif");
         let whole = testimg::tiff16(900, 700);
         fs::write(&p, &whole).unwrap();
-        let mut f = File::open(&p).unwrap();
-        let (bytes, read) = read_sparse(&mut f, whole.len(), &whole[..4096]).unwrap();
+        let f = File::open(&p).unwrap();
+        let (bytes, read) = read_sparse(&f, whole.len(), &whole[..4096]).unwrap();
         assert_eq!(read, whole.len() as u64);
         assert!(bytes == whole);
     }
@@ -147,7 +147,7 @@ mod tests {
         let p = d.path().join("a.dng");
         let whole = testimg::dng(1, 2 << 20);
         fs::write(&p, &whole[..5000]).unwrap();
-        let mut f = File::open(&p).unwrap();
-        assert!(read_sparse(&mut f, whole.len(), &whole[..4096]).is_err());
+        let f = File::open(&p).unwrap();
+        assert!(read_sparse(&f, whole.len(), &whole[..4096]).is_err());
     }
 }

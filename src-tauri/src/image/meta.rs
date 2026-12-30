@@ -1,29 +1,31 @@
 //! What a photo says about itself (A22, A23): size, date, camera, exposure, colour space.
 
+use super::budget;
 use super::decode::{self, Header, Kind, Source, fail, guarded};
 use super::{headers, raw};
 use crate::error::{FsError, FsErrorCode};
-use crate::model::{PhotoFormat, PhotoInfo, PhotoMeta, WhiteBalance};
+use crate::model::{PhotoInfo, PhotoMeta, WhiteBalance};
+use crate::photo_file::PhotoFile;
 use craft_cms::Profile;
 use craft_image_codecs::Format;
 use craft_metadata::{Embedded, Metadata, edit};
 use craft_psd::{Head, resources};
 use craft_raw::{PreviewColorSpace, RawFormat};
-use std::fs::File;
 use std::io::Read;
-use std::path::Path;
 
+/// Read without asking the pot for files.
+const SMALL: u64 = 1 << 20;
 /// Enough of a JPEG for most cameras: everything in front of the pixels.
 const JPEG_START: usize = 256 << 10;
 
 /// Size, date, camera and exposure of one photo.
-pub fn read_meta(path: &Path, format: PhotoFormat) -> Result<PhotoMeta, FsError> {
-    Ok(summary(&read(path, format)?))
+pub fn read_meta(photo: &PhotoFile) -> Result<PhotoMeta, FsError> {
+    Ok(summary(&read(photo)?))
 }
 
 /// All the inspector shows. `location` stays empty: only the caller knows how to show it.
-pub fn read_info(path: &Path, format: PhotoFormat) -> Result<PhotoInfo, FsError> {
-    let facts = read(path, format)?;
+pub fn read_info(photo: &PhotoFile) -> Result<PhotoInfo, FsError> {
+    let facts = read(photo)?;
     let m = &facts.metadata;
     Ok(PhotoInfo {
         meta: summary(&facts),
@@ -51,24 +53,27 @@ struct Facts {
     color_space: Option<String>,
 }
 
-fn read(path: &Path, _format: PhotoFormat) -> Result<Facts, FsError> {
+fn read(photo: &PhotoFile) -> Result<Facts, FsError> {
     // the extension only decided that the file is listed; the content says how to read it
-    guarded(|| facts(path)).map_err(|mut e| {
-        e.path = Some(path.to_string_lossy().into_owned());
+    guarded(|| facts(photo)).map_err(|mut e| {
+        e.path = Some(photo.path().to_string_lossy().into_owned());
         e
     })
 }
 
-fn facts(path: &Path) -> Result<Facts, FsError> {
-    let (file, head, len) = decode::open(path)?;
+fn facts(photo: &PhotoFile) -> Result<Facts, FsError> {
+    let io = |e: std::io::Error| FsError::from_io(&e, photo.path());
+    let (head, len) = decode::head(photo)?;
     if craft_psd::head::sniff(&head) {
-        return psd_facts(file);
+        // read once and copied once
+        let _lease = leased(psd_head_len(&head, len as u64).saturating_mul(2));
+        return psd_facts(photo.file().try_clone().map_err(io)?);
     }
     if head.starts_with(&[0xFF, 0xD8, 0xFF]) {
-        return jpeg_facts(file, head, len).map_err(|e| FsError::from_io(&e, path))?;
+        return jpeg_facts(photo.file(), head, len).map_err(io)?;
     }
-    drop(file);
-    let source = Source::open(path)?;
+    drop(head);
+    let source = Source::read(photo)?;
     let bytes = &source.bytes;
     let mut metadata = craft_metadata::extract(bytes);
     let color = match source.kind {
@@ -143,16 +148,25 @@ fn sized(
     })
 }
 
+/// Room in the pot for files; the usual small reads do not queue behind the large ones.
+fn leased(bytes: u64) -> Option<budget::Lease> {
+    (bytes > SMALL).then(|| budget::files().take(bytes))
+}
+
 /// Everything of interest lies in front of the pixels: reads on until the frame header is there.
 fn jpeg_facts(
-    mut file: File,
+    file: &std::fs::File,
     mut bytes: Vec<u8>,
     len: usize,
 ) -> std::io::Result<Result<Facts, FsError>> {
     let mut wanted = JPEG_START;
+    let mut lease = None;
     loop {
+        // the smaller one of the last round goes back before we ask for the larger one
+        drop(lease.take());
+        lease = leased(wanted.min(len) as u64);
         let missing = wanted.min(len).saturating_sub(bytes.len());
-        let got = file.by_ref().take(missing as u64).read_to_end(&mut bytes)?;
+        let got = file.take(missing as u64).read_to_end(&mut bytes)?;
         let header = Header::read(Kind::Image(Format::Jpeg), &bytes);
         if header.is_ok() || bytes.len() >= len || got < missing {
             let blocks = craft_metadata::embedded(&bytes);
@@ -164,8 +178,21 @@ fn jpeg_facts(
     }
 }
 
+/// Length of what [`psd_facts`] reads: the colours and the resources. Their lengths are at the
+/// start of the file; if not, it may be anything.
+fn psd_head_len(head: &[u8], len: u64) -> u64 {
+    let at = |offset: usize| {
+        let bytes = head.get(offset..offset.checked_add(4)?)?;
+        Some(u32::from_be_bytes(bytes.try_into().ok()?))
+    };
+    let both = at(26).and_then(|colors| Some((colors, at(30 + colors as usize)?)));
+    both.map_or(len, |(colors, resources)| {
+        len.min(u64::from(colors) + u64::from(resources))
+    })
+}
+
 /// Reads the head only; the layers of a large file stay on the disk.
-fn psd_facts(file: File) -> Result<Facts, FsError> {
+fn psd_facts(file: std::fs::File) -> Result<Facts, FsError> {
     let broken = |e: String| fail(FsErrorCode::UnsupportedImage, e);
     let source = craft_psd::FileSource::new(file).map_err(|e| broken(e.to_string()))?;
     let head =
@@ -371,9 +398,10 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         let p = d.path().join("x");
         fs::write(&p, bytes).unwrap();
-        let info = read_info(&p, PhotoFormat::Jpeg);
+        let photo = opened(&p);
+        let info = read_info(&photo);
         if let Ok(info) = &info {
-            assert_eq!(read_meta(&p, PhotoFormat::Jpeg).unwrap(), info.meta);
+            assert_eq!(read_meta(&photo).unwrap(), info.meta);
         }
         info
     }
@@ -501,14 +529,11 @@ mod tests {
     }
 
     #[test]
-    fn broken_and_missing_files() {
+    fn broken_files() {
         let e = info(b"no picture at all").unwrap_err();
         assert_eq!(e.code, FsErrorCode::UnsupportedImage);
         assert!(e.path.is_some());
         assert!(info(b"").is_err());
-        let d = tempfile::tempdir().unwrap();
-        let gone = read_meta(&d.path().join("gone"), PhotoFormat::Heic).unwrap_err();
-        assert_eq!(gone.code, FsErrorCode::NotFound);
         // cut anywhere: an answer or an error, and what is there counts
         let whole = jpeg(&motif(64, 64), Some(&camera_exif(1)), None);
         for cut in 0..whole.len().min(900) {

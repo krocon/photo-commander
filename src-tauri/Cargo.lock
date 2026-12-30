@@ -2772,6 +2772,7 @@ dependencies = [
  "craft-raw",
  "image",
  "jpeg-encoder",
+ "libc",
  "open",
  "serde",
  "serde_json",
@@ -2781,6 +2782,7 @@ dependencies = [
  "tauri-plugin-dialog",
  "tempfile",
  "unicode-normalization",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -2801,7 +2803,6 @@ dependencies = [
  "sha2 0.10.9",
  "tempfile",
  "tokio",
- "tokio-util",
  "tower",
 ]
 

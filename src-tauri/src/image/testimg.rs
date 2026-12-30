@@ -4,9 +4,17 @@
 //! is told from an upright one by looking at four pixels.
 
 use super::decode::Picture;
+use crate::folders::LinkGuard;
+use crate::photo_file::PhotoFile;
 use craft_heif::testdata::{Prop, Spec, build};
 use craft_image_codecs::{ChannelLayout, EncodeOptions, Format, Image, encode};
 use image::{DynamicImage, Rgb, RgbImage, imageops};
+
+/// A test file, open.
+pub fn opened(path: &std::path::Path) -> PhotoFile {
+    let guard = LinkGuard::new(vec![path.parent().unwrap().to_path_buf()]);
+    PhotoFile::open(path, &guard).unwrap()
+}
 
 pub const RED: [u8; 3] = [220, 30, 30];
 pub const GREEN: [u8; 3] = [30, 200, 40];

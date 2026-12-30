@@ -5,6 +5,7 @@
 //! first. Equal keys are merged: a second request for an image in work waits for the same result.
 //! Bounded: above `max_queue` waiting jobs the oldest are answered `Busy`. A panicking job is an
 //! error for its waiters only. Every waiter is called exactly once, also when the pool goes away.
+//! A job nobody waits for any more is not done (A11).
 
 use crate::error::FsErrorCode;
 use std::collections::HashMap;
@@ -13,7 +14,12 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 
 pub type Outcome<T> = Result<T, FsErrorCode>;
 pub type Job<T> = Box<dyn FnOnce() -> Outcome<T> + Send>;
-pub type Waiter<T> = Box<dyn FnOnce(Outcome<T>) + Send>;
+
+pub struct Waiter<T> {
+    /// Still there? Asked with the queue locked, so it must return at once.
+    pub wanted: Box<dyn Fn() -> bool + Send>,
+    pub reply: Box<dyn FnOnce(Outcome<T>) + Send>,
+}
 
 struct State<T> {
     stack: Vec<(String, Job<T>)>,
@@ -88,7 +94,7 @@ impl<T: Clone + Send + 'static> Pool<T> {
             }
         };
         self.inner.ready.notify_one();
-        answer(dropped, &Err(FsErrorCode::Busy));
+        answer(dropped, Err(FsErrorCode::Busy));
     }
 
     /// Jobs waiting (not running).
@@ -111,15 +117,22 @@ impl<T: Clone + Send + 'static> Drop for Pool<T> {
                 .collect()
         };
         self.inner.ready.notify_all();
-        answer(left, &Err(FsErrorCode::Busy));
+        answer(left, Err(FsErrorCode::Busy));
     }
 }
 
 /// A waiter that panics takes neither the worker nor the other waiters with it.
-fn answer<T: Clone>(waiters: Vec<Waiter<T>>, outcome: &Outcome<T>) {
+/// The last one gets the outcome itself, not a copy.
+fn answer<T: Clone>(mut waiters: Vec<Waiter<T>>, outcome: Outcome<T>) {
+    let call = |w: Waiter<T>, o| {
+        let _ = catch_unwind(AssertUnwindSafe(move || (w.reply)(o)));
+    };
+    let last = waiters.pop();
     for w in waiters {
-        let o = outcome.clone();
-        let _ = catch_unwind(AssertUnwindSafe(move || w(o)));
+        call(w, outcome.clone());
+    }
+    if let Some(w) = last {
+        call(w, outcome);
     }
 }
 
@@ -128,8 +141,16 @@ fn work<T: Clone>(inner: &Inner<T>) {
         let (key, job) = {
             let mut s = inner.lock();
             loop {
-                if let Some(next) = s.stack.pop() {
-                    break next;
+                if let Some((key, job)) = s.stack.pop() {
+                    let wanted = |ws: &Vec<Waiter<T>>| ws.iter().any(|w| (w.wanted)());
+                    if s.waiters.get(&key).is_some_and(wanted) {
+                        break (key, job);
+                    }
+                    let gone = s.waiters.remove(&key).unwrap_or_default();
+                    drop(s);
+                    answer(gone, Err(FsErrorCode::Busy));
+                    s = inner.lock();
+                    continue;
                 }
                 if s.closed {
                     return;
@@ -139,7 +160,7 @@ fn work<T: Clone>(inner: &Inner<T>) {
         };
         let outcome = catch_unwind(AssertUnwindSafe(job)).unwrap_or(Err(FsErrorCode::Io));
         let waiters = inner.lock().waiters.remove(&key).unwrap_or_default();
-        answer(waiters, &outcome);
+        answer(waiters, outcome);
     }
 }
 
@@ -155,9 +176,16 @@ mod tests {
     fn waiter(tx: &Answers, name: &str) -> Waiter<Vec<u8>> {
         let tx = tx.clone();
         let name = name.to_owned();
-        Box::new(move |o| {
+        listening(move |o| {
             let _ = tx.send((name, o));
         })
+    }
+
+    fn listening(reply: impl FnOnce(Outcome<Vec<u8>>) + Send + 'static) -> Waiter<Vec<u8>> {
+        Waiter {
+            wanted: Box::new(|| true),
+            reply: Box::new(reply),
+        }
     }
 
     /// Occupies a worker until the returned sender is used; returns when the job runs.
@@ -222,7 +250,7 @@ mod tests {
         pool.submit(
             "a".into(),
             Box::new(|| Ok(vec![1])),
-            Box::new(|_| std::panic::resume_unwind(Box::new("boom"))),
+            listening(|_| std::panic::resume_unwind(Box::new("boom"))),
         );
         pool.submit("a".into(), Box::new(|| Ok(vec![2])), waiter(&tx, "a"));
         gate.send(()).unwrap();
@@ -246,6 +274,46 @@ mod tests {
         let rest: Vec<String> = (0..4).map(|_| rx.recv_timeout(LATE).unwrap().0).collect();
         assert_eq!(rest, ["block", "3", "1", "1"]);
         assert!(rx.try_recv().is_err(), "each waiter exactly once");
+    }
+
+    #[test]
+    fn what_nobody_waits_for_is_not_done() {
+        let pool = Pool::new("t", 1, 100);
+        let (tx, rx) = mpsc::channel();
+        let gate = block(&pool, &tx);
+        let left = |name: &str| Waiter {
+            wanted: Box::new(|| false),
+            ..waiter(&tx, name)
+        };
+        pool.submit("a".into(), Box::new(|| panic!("never runs")), left("a"));
+        // one of two is still there
+        pool.submit("b".into(), Box::new(|| Ok(vec![2])), left("b1"));
+        pool.submit("b".into(), Box::new(|| Ok(vec![3])), waiter(&tx, "b2"));
+        gate.send(()).unwrap();
+        let got: Vec<_> = (0..4).map(|_| rx.recv_timeout(LATE).unwrap()).collect();
+        assert_eq!(got[1], ("b1".into(), Ok(vec![2])));
+        assert_eq!(got[2], ("b2".into(), Ok(vec![2])));
+        assert_eq!(got[3], ("a".into(), Err(FsErrorCode::Busy)));
+        // asked for again later it is made
+        pool.submit("a".into(), Box::new(|| Ok(vec![1])), waiter(&tx, "a"));
+        assert_eq!(rx.recv_timeout(LATE).unwrap(), ("a".into(), Ok(vec![1])));
+    }
+
+    #[test]
+    fn a_single_waiter_gets_the_result_itself() {
+        let pool: Pool<std::sync::Arc<()>> = Pool::new("t", 1, 100);
+        let (tx, rx) = mpsc::channel();
+        let reply =
+            move |o: Outcome<_>| tx.send(std::sync::Arc::strong_count(&o.unwrap())).unwrap();
+        pool.submit(
+            "a".into(),
+            Box::new(|| Ok(std::sync::Arc::new(()))),
+            Waiter {
+                wanted: Box::new(|| true),
+                reply: Box::new(reply),
+            },
+        );
+        assert_eq!(rx.recv_timeout(LATE).unwrap(), 1);
     }
 
     #[test]

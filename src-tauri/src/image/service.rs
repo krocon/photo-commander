@@ -4,12 +4,15 @@
 use super::budget::{self, Budget};
 use super::cache::{self, Cache};
 use super::decode::{Header, Kind, Picture, Source, Still, guarded};
-use super::pool::{self, Outcome, Pool};
+use super::pool::{self, Outcome, Pool, Waiter};
 use super::render::{self, FULL_QUALITY, PREVIEW_QUALITY, THUMB_QUALITY};
 use crate::error::{FsError, FsErrorCode};
+use crate::folders::LinkGuard;
 use crate::model::{CacheKind, CacheUsage, PhotoFormat};
+use crate::photo_file::PhotoFile;
 use craft_image_codecs::Format;
 use std::fs;
+use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -42,33 +45,63 @@ pub struct PhotoSource {
     pub format: PhotoFormat,
     pub size: u64,
     pub modified_ms: Option<i64>,
+    /// The roots it has to lie in.
+    pub guard: LinkGuard,
+}
+
+impl PhotoSource {
+    pub fn open(&self) -> Result<PhotoFile, FsError> {
+        PhotoFile::open(&self.path, &self.guard)
+    }
 }
 
 /// An HTTP answer. An error has no body.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug)]
 pub struct ImageReply {
     pub status: u16,
     pub content_type: &'static str,
-    pub body: Vec<u8>,
+    pub body: ImageBody,
 }
 
-/// A finished image, shared by everyone who asked for it.
-#[derive(Clone)]
-struct Shown {
-    content_type: &'static str,
-    body: Arc<Vec<u8>>,
+#[derive(Debug)]
+pub enum ImageBody {
+    Bytes(Vec<u8>),
+    /// The photo as it is. It may be large and the receiver slow, so it is not kept in memory.
+    File(PhotoFile),
 }
 
-impl Shown {
-    fn jpeg(body: Vec<u8>) -> Self {
-        Self {
-            content_type: JPEG,
-            body: Arc::new(body),
+impl ImageBody {
+    pub fn into_bytes(self) -> io::Result<Vec<u8>> {
+        match self {
+            Self::Bytes(bytes) => Ok(bytes),
+            Self::File(photo) => photo.read_all(),
         }
     }
 }
 
+/// A finished image, shared by everyone who asked for it.
+#[derive(Clone)]
+enum Shown {
+    Jpeg(Arc<Vec<u8>>),
+    Original(&'static str, PhotoFile),
+}
+
+impl Shown {
+    fn jpeg(body: Vec<u8>) -> Self {
+        Self::Jpeg(Arc::new(body))
+    }
+}
+
 impl ImageReply {
+    /// No image; the status says why.
+    pub fn empty(status: u16) -> Self {
+        Self {
+            status,
+            content_type: "text/plain",
+            body: ImageBody::Bytes(Vec::new()),
+        }
+    }
+
     fn error(code: FsErrorCode) -> Self {
         let status = match code {
             FsErrorCode::NotFound | FsErrorCode::NotADirectory => 404,
@@ -77,21 +110,22 @@ impl ImageReply {
             FsErrorCode::Busy => 503,
             _ => 500,
         };
-        Self {
-            status,
-            content_type: "text/plain",
-            body: Vec::new(),
-        }
+        Self::empty(status)
     }
 
     fn from(outcome: Outcome<Shown>) -> Self {
-        match outcome {
-            Ok(shown) => Self {
-                status: 200,
-                content_type: shown.content_type,
-                body: Arc::try_unwrap(shown.body).unwrap_or_else(|shared| (*shared).clone()),
-            },
-            Err(code) => Self::error(code),
+        let (content_type, body) = match outcome {
+            Ok(Shown::Jpeg(bytes)) => {
+                let bytes = Arc::try_unwrap(bytes).unwrap_or_else(|shared| (*shared).clone());
+                (JPEG, ImageBody::Bytes(bytes))
+            }
+            Ok(Shown::Original(content_type, photo)) => (content_type, ImageBody::File(photo)),
+            Err(code) => return Self::error(code),
+        };
+        Self {
+            status: 200,
+            content_type,
+            body,
         }
     }
 }
@@ -136,18 +170,21 @@ impl ImageService {
     }
 
     /// A thumbnail with a long side of 256, 512 or 1024 pixels. `reply` is called exactly once,
-    /// on a worker thread or, when there is nothing to do, on this one.
+    /// on a worker thread or, when there is nothing to do, on this one. What nobody has `wanted`
+    /// any more when its turn comes is not made.
     pub fn thumb(
         &self,
         src: PhotoSource,
         size: u32,
+        wanted: impl Fn() -> bool + Send + 'static,
         reply: impl FnOnce(ImageReply) + Send + 'static,
     ) {
         if !THUMBS.contains(&size) {
             return reply(ImageReply::error(FsErrorCode::NotFound));
         }
         let shared = self.inner.shared.clone();
-        submit(&self.inner.thumb_pool, src, size, reply, move |src| {
+        let waiter = waiter(wanted, reply);
+        submit(&self.inner.thumb_pool, src, size, waiter, move |src| {
             shared.thumb(src, size)
         });
     }
@@ -158,13 +195,15 @@ impl ImageService {
         &self,
         src: PhotoSource,
         width: u32,
+        wanted: impl Fn() -> bool + Send + 'static,
         reply: impl FnOnce(ImageReply) + Send + 'static,
     ) {
         if !PREVIEWS.contains(&width) {
             return reply(ImageReply::error(FsErrorCode::NotFound));
         }
         let shared = self.inner.shared.clone();
-        submit(&self.inner.photo_pool, src, width, reply, move |src| {
+        let waiter = waiter(wanted, reply);
+        submit(&self.inner.photo_pool, src, width, waiter, move |src| {
             shared.photo(src, width)
         });
     }
@@ -198,20 +237,26 @@ impl ImageService {
     }
 }
 
+fn waiter(
+    wanted: impl Fn() -> bool + Send + 'static,
+    reply: impl FnOnce(ImageReply) + Send + 'static,
+) -> Waiter<Shown> {
+    Waiter {
+        wanted: Box::new(wanted),
+        reply: Box::new(move |outcome| reply(ImageReply::from(outcome))),
+    }
+}
+
 fn submit(
     pool: &Pool<Shown>,
     src: PhotoSource,
     size: u32,
-    reply: impl FnOnce(ImageReply) + Send + 'static,
+    waiter: Waiter<Shown>,
     job: impl FnOnce(&PhotoSource) -> Result<Shown, FsError> + Send + 'static,
 ) {
     // equal photo, equal version, equal size: one job for all who ask
     let key = format!("{size}/{}/{:?}/{:?}", src.size, src.modified_ms, src.path);
-    pool.submit(
-        key,
-        Box::new(move || job(&src).map_err(|e| e.code)),
-        Box::new(move |outcome| reply(ImageReply::from(outcome))),
-    );
+    pool.submit(key, Box::new(move || job(&src).map_err(|e| e.code)), waiter);
 }
 
 impl Shared {
@@ -223,31 +268,31 @@ impl Shared {
             return Ok(Shown::jpeg(jpeg));
         }
         let small = SMALL_THUMBS.contains(&size);
-        let source = Source::open(path)?;
+        let photo = src.open()?;
+        let source = Source::read(&photo)?;
         if small && let Some(pic) = self.embedded(&source, size) {
             let long = pic.width.max(pic.height);
             let steps: Vec<u32> = SMALL_THUMBS.into_iter().filter(|&s| s <= long).collect();
-            return self.keep_thumbs(path, &meta, pic, &steps, size);
+            return self.keep_thumbs(&photo, pic, &steps, size);
         }
         let steps = if small { &SMALL_THUMBS[..] } else { &[size] };
         let still = source.still(Some(steps[0]))?;
         let pic = self.decode(still, steps[0])?;
-        self.keep_thumbs(path, &meta, pic, steps, size)
+        self.keep_thumbs(&photo, pic, steps, size)
     }
 
     fn embedded(&self, source: &Source, size: u32) -> Option<Picture> {
         if source.kind != Kind::Image(Format::Heif) {
             return None;
         }
-        let _lease = self.budget.take(EMBEDDED_NEED + source.bytes.len() as u64);
+        let _lease = self.budget.take(EMBEDDED_NEED);
         source.heic_thumbnail(size)
     }
 
     /// Writes `steps` (largest first, each made from the one before) and returns `wanted`.
     fn keep_thumbs(
         &self,
-        path: &Path,
-        meta: &fs::Metadata,
+        photo: &PhotoFile,
         mut pic: Picture,
         steps: &[u32],
         wanted: u32,
@@ -256,7 +301,8 @@ impl Shared {
         for &step in steps {
             pic = render::scale(&pic, step).into_owned();
             let jpeg = render::jpeg(&pic, THUMB_QUALITY)?;
-            self.thumbs.put(&cache::key(path, meta, step), &jpeg);
+            let key = cache::key(photo.path(), photo.metadata(), step);
+            self.thumbs.put(&key, &jpeg);
             if step == wanted {
                 shown = Ok(Shown::jpeg(jpeg));
             }
@@ -278,18 +324,15 @@ impl Shared {
     fn photo(&self, src: &PhotoSource, width: u32) -> Result<Shown, FsError> {
         let path = &src.path;
         let meta = fs::metadata(path).map_err(|e| FsError::from_io(&e, path))?;
-        let key = cache::key(path, &meta, width);
-        if let Some(jpeg) = self.previews.get(&key) {
+        if let Some(jpeg) = self.previews.get(&cache::key(path, &meta, width)) {
             return Ok(Shown::jpeg(jpeg));
         }
-        let source = Source::open(path)?;
+        let photo = src.open()?;
+        let source = Source::read(&photo)?;
         if let Some(content_type) = source.browser_type()
             && serve_original(&source, width)?
         {
-            return Ok(Shown {
-                content_type,
-                body: Arc::new(source.bytes),
-            });
+            return Ok(Shown::Original(content_type, photo));
         }
         let pic = self.decode(source.still(None)?, width)?;
         let quality = if width == 0 {
@@ -299,7 +342,8 @@ impl Shared {
         };
         let jpeg = render::jpeg(&pic, quality)?;
         drop(pic);
-        self.previews.put(&key, &jpeg);
+        self.previews
+            .put(&cache::key(path, photo.metadata(), width), &jpeg);
         Ok(Shown::jpeg(jpeg))
     }
 }
@@ -356,38 +400,56 @@ mod tests {
             path
         }
 
-        fn source(path: &Path) -> PhotoSource {
+        fn source(&self, path: &Path) -> PhotoSource {
             PhotoSource {
                 path: path.to_path_buf(),
                 format: PhotoFormat::Jpeg,
                 size: 0,
                 modified_ms: None,
+                guard: LinkGuard::new(vec![self.photos.path().to_path_buf()]),
             }
         }
 
-        fn thumb(&self, path: &Path, size: u32) -> ImageReply {
+        fn thumb(&self, path: &Path, size: u32) -> Reply {
             let (tx, rx) = mpsc::channel();
-            self.service
-                .thumb(Self::source(path), size, move |r| tx.send(r).unwrap());
+            let reply = move |r| tx.send(Reply::from(r)).unwrap();
+            self.service.thumb(self.source(path), size, || true, reply);
             rx.recv_timeout(Duration::from_secs(60)).unwrap()
         }
 
-        fn photo(&self, path: &Path, width: u32) -> ImageReply {
+        fn photo(&self, path: &Path, width: u32) -> Reply {
             let (tx, rx) = mpsc::channel();
-            self.service
-                .photo(Self::source(path), width, move |r| tx.send(r).unwrap());
+            let reply = move |r| tx.send(Reply::from(r)).unwrap();
+            self.service.photo(self.source(path), width, || true, reply);
             rx.recv_timeout(Duration::from_secs(60)).unwrap()
         }
     }
 
+    /// An answer with everything in it.
+    struct Reply {
+        status: u16,
+        content_type: &'static str,
+        body: Vec<u8>,
+    }
+
+    impl From<ImageReply> for Reply {
+        fn from(r: ImageReply) -> Self {
+            Self {
+                status: r.status,
+                content_type: r.content_type,
+                body: r.body.into_bytes().unwrap(),
+            }
+        }
+    }
+
     #[track_caller]
-    fn shown(reply: &ImageReply) -> Picture {
+    fn shown(reply: &Reply) -> Picture {
         assert_eq!((reply.status, reply.content_type), (200, "image/jpeg"));
         look(&reply.body)
     }
 
     #[track_caller]
-    fn assert_status(reply: ImageReply, status: u16) {
+    fn assert_status(reply: Reply, status: u16) {
         assert_eq!(reply.status, status);
         assert!(reply.body.is_empty());
     }
@@ -505,6 +567,41 @@ mod tests {
         assert_eq!(b.thumb(&ok, 256).status, 200, "the workers live on");
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn a_photo_swapped_for_a_link_while_it_waits_is_not_shown() {
+        let b = bench();
+        let outside = tempfile::tempdir().unwrap();
+        let secret = outside.path().join("secret.png");
+        fs::write(&secret, encoded(Format::Png, 90, 60)).unwrap();
+        let p = b.add("a.png", &encoded(Format::Png, 40, 30));
+        // checked and queued before, opened after
+        let src = [b.source(&p), b.source(&p), b.source(&p)];
+        fs::remove_file(&p).unwrap();
+        std::os::unix::fs::symlink(&secret, &p).unwrap();
+        for (src, width) in src.into_iter().zip([Some(0), Some(1600), None]) {
+            let (tx, rx) = mpsc::channel();
+            let reply = move |r: ImageReply| tx.send(Reply::from(r)).unwrap();
+            match width {
+                Some(width) => b.service.photo(src, width, || true, reply),
+                None => b.service.thumb(src, 256, || true, reply),
+            }
+            assert_status(rx.recv_timeout(Duration::from_secs(60)).unwrap(), 404);
+        }
+        assert_eq!(b.service.usage(), CacheUsage::default());
+    }
+
+    #[test]
+    fn originals_stay_on_the_disk() {
+        let b = bench();
+        let p = b.add("a.jpg", &jpeg(&motif(60, 40), None, None));
+        let (tx, rx) = mpsc::channel();
+        let reply = move |r: ImageReply| tx.send(r.body).unwrap();
+        b.service.photo(b.source(&p), 0, || true, reply);
+        let body = rx.recv_timeout(Duration::from_secs(60)).unwrap();
+        assert!(matches!(body, ImageBody::File(photo) if photo.path() == p));
+    }
+
     #[test]
     fn a_changed_file_gets_a_new_thumbnail() {
         let b = bench();
@@ -597,7 +694,7 @@ mod tests {
             for width in PREVIEWS {
                 b.photo(path, width);
             }
-            let _ = crate::image::read_info(path, PhotoFormat::Jpeg);
+            let _ = crate::image::read_info(&opened(path));
         }
         assert!(b.service.usage().thumb_files > 0);
         assert_eq!(tree(), before);
@@ -612,13 +709,16 @@ mod tests {
         let (tx, rx) = mpsc::channel();
         for n in 0..120 {
             let tx = tx.clone();
-            let src = Bench::source(&paths[n % 6]);
-            let reply = move |r: ImageReply| tx.send((n, r.status, look(&r.body).width)).unwrap();
+            let src = b.source(&paths[n % 6]);
+            let reply = move |r: ImageReply| {
+                let r = Reply::from(r);
+                tx.send((n, r.status, look(&r.body).width)).unwrap();
+            };
             match n % 4 {
-                0 => b.service.thumb(src, 256, reply),
-                1 => b.service.thumb(src, 512, reply),
-                2 => b.service.thumb(src, 1024, reply),
-                _ => b.service.photo(src, 1600, reply),
+                0 => b.service.thumb(src, 256, || true, reply),
+                1 => b.service.thumb(src, 512, || true, reply),
+                2 => b.service.thumb(src, 1024, || true, reply),
+                _ => b.service.photo(src, 1600, || true, reply),
             }
         }
         drop(tx);

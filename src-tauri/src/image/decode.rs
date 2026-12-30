@@ -6,17 +6,17 @@
 //! The result is always the same: 8 bits, upright, no transparency, gray or RGB, and a colour
 //! profile if the picture is not plain sRGB.
 
+use super::budget::{self, Lease};
 use super::{headers, raw};
 use crate::error::{FsError, FsErrorCode};
+use crate::photo_file::PhotoFile;
 use craft_cms::{Builtin, ColorSpace, Profile, TransformOptions, builtin};
 use craft_image_codecs::{
     ChannelLayout, CodecError, DecodeOptions, Format, Image, Limits, SampleType, cicp::Cicp,
 };
 use craft_psd::{ColorMode, PsdError, PsdFile};
-use std::fs::{self, File};
-use std::io::Read;
+use std::io::{Read, Seek, SeekFrom};
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::path::Path;
 
 /// Largest side and number of pixels that are decoded.
 pub const MAX_SIDE: u32 = 16_384;
@@ -84,40 +84,46 @@ pub struct Source {
     pub bytes: Vec<u8>,
     /// Bytes really read; less than `bytes.len()` when the rest is zeros.
     read: u64,
+    /// `bytes` in the pot for files.
+    lease: Option<Lease>,
 }
 
-/// Opens a file that is a file and not too large. Returns its first bytes and its length.
-pub fn open(path: &Path) -> Result<(File, Vec<u8>, usize), FsError> {
-    let io = |e: std::io::Error| FsError::from_io(&e, path);
-    // asked before opening: opening a pipe would wait for a writer
-    if !fs::metadata(path).map_err(io)?.is_file() {
-        return Err(fail(FsErrorCode::NotFound, "not a file"));
-    }
-    let mut file = File::open(path).map_err(io)?;
-    let len = file.metadata().map_err(io)?.len();
+/// The first bytes of a file that is not too large, and its length. The handle stands behind
+/// them.
+pub fn head(photo: &PhotoFile) -> Result<(Vec<u8>, usize), FsError> {
+    let len = photo.size();
     if len > MAX_FILE {
         return Err(fail(FsErrorCode::ImageTooLarge, "the file is too large"));
     }
     let mut head = Vec::with_capacity(HEAD.min(len as usize));
-    file.by_ref()
-        .take(HEAD as u64)
-        .read_to_end(&mut head)
-        .map_err(io)?;
-    Ok((file, head, len as usize))
+    let mut file = photo.file();
+    file.seek(SeekFrom::Start(0))
+        .and_then(|_| file.take(HEAD as u64).read_to_end(&mut head))
+        .map_err(|e| FsError::from_io(&e, photo.path()))?;
+    Ok((head, len as usize))
 }
 
 impl Source {
-    pub fn open(path: &Path) -> Result<Self, FsError> {
-        let io = |e: std::io::Error| FsError::from_io(&e, path);
-        let (mut file, mut bytes, len) = open(path)?;
+    /// Reads the file, once there is room for it in the pot for files (A17).
+    pub fn read(photo: &PhotoFile) -> Result<Self, FsError> {
+        let lease = budget::files().take(photo.size().min(MAX_FILE));
+        let mut source = Self::load(photo)?;
+        source.lease = Some(lease);
+        Ok(source)
+    }
+
+    fn load(photo: &PhotoFile) -> Result<Self, FsError> {
+        let io = |e: std::io::Error| FsError::from_io(&e, photo.path());
+        let (mut bytes, len) = head(photo)?;
+        let file = photo.file();
         let mut read = bytes.len() as u64;
         if raw::may_be_sparse(&bytes) && bytes.len() < len {
-            let sparse = || Ok(raw::read_sparse(&mut file, len, &bytes));
+            let sparse = || Ok(raw::read_sparse(file, len, &bytes));
             (bytes, read) = guarded(sparse)?.map_err(io)?;
         } else {
             bytes.reserve_exact(len.saturating_sub(bytes.len()));
-            // a file that grows meanwhile stays within the limit
-            let rest = file.take(MAX_FILE - read).read_to_end(&mut bytes);
+            // a file that grows meanwhile stays as long as it was
+            let rest = file.take(len as u64 - read).read_to_end(&mut bytes);
             read += rest.map_err(io)? as u64;
         }
         Self::new(bytes, read)
@@ -127,7 +133,12 @@ impl Source {
         let kind = guarded(|| {
             kind_of(&bytes).ok_or_else(|| fail(FsErrorCode::UnsupportedImage, "not an image"))
         })?;
-        Ok(Self { kind, bytes, read })
+        Ok(Self {
+            kind,
+            bytes,
+            read,
+            lease: None,
+        })
     }
 
     #[cfg(test)]
@@ -223,8 +234,10 @@ pub struct Still {
     /// As displayed.
     pub width: u32,
     pub height: u32,
-    /// Estimate of the memory decoding takes, including the file (A17).
+    /// Estimate of the memory decoding takes, without the file (A17).
     pub need: u64,
+    /// The file in its pot.
+    lease: Option<Lease>,
 }
 
 impl Still {
@@ -237,19 +250,21 @@ impl Still {
             width: 0,
             height: 0,
             need: 0,
+            lease: source.lease,
         };
-        let mut read = source.read;
         if still.kind == Kind::Raw {
             if let Some(preview) = raw::preview(&still.bytes, min_side) {
                 still.kind = match craft_image_codecs::detect(&preview.bytes) {
                     Some(f @ (Format::Jpeg | Format::Jxl | Format::Tiff)) => Kind::Image(f),
                     _ => return Err(fail(FsErrorCode::UnsupportedFormat, "unknown preview")),
                 };
-                read = preview.bytes.len() as u64;
                 still.bytes = preview.bytes;
+                if let Some(lease) = &mut still.lease {
+                    lease.shrink(still.bytes.len() as u64);
+                }
                 still.turn = Some(preview.turn);
                 still.adobe_rgb = preview.adobe_rgb;
-            } else if read == still.bytes.len() as u64
+            } else if source.read == still.bytes.len() as u64
                 && craft_image_codecs::detect(&still.bytes) == Some(Format::Tiff)
             {
                 // looks like a raw, but may be a picture all the same
@@ -273,7 +288,7 @@ impl Still {
                 (still.width, still.height) = (header.height, header.width);
             }
         }
-        still.need = read.saturating_add(header.decoding);
+        still.need = header.decoding;
         Ok(still)
     }
 
@@ -621,6 +636,7 @@ mod tests {
     use crate::image::testimg::*;
     use craft_heif::testdata::Prop;
     use image::{DynamicImage, GrayImage, Luma};
+    use std::fs;
 
     fn try_decode(bytes: &[u8]) -> Result<Picture, FsError> {
         Source::from_bytes(bytes.to_vec())?.still(None)?.decode()
@@ -1039,18 +1055,19 @@ mod tests {
     }
 
     #[test]
-    fn a_file_that_is_none_and_one_that_is_too_large() {
+    fn a_file_that_is_too_large() {
         let d = tempfile::tempdir().unwrap();
-        let code = |p: &Path| Source::open(p).err().unwrap().code;
-        assert_eq!(code(d.path()), FsErrorCode::NotFound);
-        assert_eq!(code(&d.path().join("gone.jpg")), FsErrorCode::NotFound);
         let huge = d.path().join("huge.jpg");
         // sparse: takes no room on the disk
-        File::create(&huge).unwrap().set_len(MAX_FILE + 1).unwrap();
-        assert_eq!(code(&huge), FsErrorCode::ImageTooLarge);
+        fs::File::create(&huge)
+            .unwrap()
+            .set_len(MAX_FILE + 1)
+            .unwrap();
+        let e = Source::read(&opened(&huge)).err().unwrap();
+        assert_eq!(e.code, FsErrorCode::ImageTooLarge);
         let ok = d.path().join("larger than the head.tif");
         fs::write(&ok, tiff16(200, 100)).unwrap();
-        let p = Source::open(&ok).unwrap().still(None).unwrap();
+        let p = Source::read(&opened(&ok)).unwrap().still(None).unwrap();
         assert_upright(&p.decode().unwrap(), 2);
     }
 

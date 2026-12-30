@@ -12,11 +12,19 @@ const MAY_WRITE: [&str; 4] = [
     "src/image/cache.rs",
 ];
 
-const WRITING: [&str; 21] = [
+/// Opens photos with options of its own, for reading.
+const OPENS: &str = "src/photo_file.rs";
+
+const WRITING: [&str; 26] = [
     "fs::write",
     "File::create",
     "File::options",
     "OpenOptions",
+    ".write(true",
+    ".append(true",
+    ".truncate(true",
+    ".create(true",
+    ".create_new(true",
     "create_dir",
     "DirBuilder",
     "remove_file",
@@ -90,7 +98,12 @@ fn only_the_modules_for_our_own_files_write() {
         if tests || name.contains("/tests/") || MAY_WRITE.contains(&name.as_str()) {
             continue;
         }
-        let calls = writing_calls(&std::fs::read_to_string(&file).unwrap());
+        // Git may check out with other line ends on Windows
+        let source = std::fs::read_to_string(&file)
+            .unwrap()
+            .replace("\r\n", "\n");
+        let mut calls = writing_calls(&source);
+        calls.retain(|&call| name != OPENS || call != "OpenOptions");
         assert!(calls.is_empty(), "{name} writes: {calls:?}");
     }
 }

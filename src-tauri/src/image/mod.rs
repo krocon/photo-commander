@@ -21,4 +21,4 @@ mod testimg;
 pub mod url;
 
 pub use meta::{read_info, read_meta};
-pub use service::{ImageOptions, ImageReply, ImageService, PhotoSource};
+pub use service::{ImageBody, ImageOptions, ImageReply, ImageService, PhotoSource};

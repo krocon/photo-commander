@@ -10,6 +10,7 @@ use crate::image::PhotoSource;
 use crate::listener::lock;
 use crate::model::{PhotoEntry, PhotoFormat};
 use crate::paths;
+use crate::photo_file::PhotoFile;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -40,8 +41,8 @@ pub struct Listed {
 pub struct PhotoRegistry {
     scans: Mutex<(u64, HashMap<String, Scan>)>,
     max_scans: usize,
-    /// Asked every time a path is handed out (A8): a photo whose path was turned into a link out
-    /// of the library since the scan is not there any more.
+    /// Asked every time a path is handed out, and again when it is opened (A8): a photo whose path
+    /// was turned into a link out of the library since the scan is not there any more.
     guard: LinkGuard,
 }
 
@@ -152,6 +153,7 @@ impl PhotoRegistry {
                 format: known.format,
                 size: known.size,
                 modified_ms: known.modified_ms,
+                guard: self.guard.clone(),
             }
         };
         std::fs::metadata(&source.path).map_err(|e| FsError::from_io(&e, &source.path))?;
@@ -183,9 +185,9 @@ impl PhotoRegistry {
         Ok(list)
     }
 
-    /// The guard of [`Self::source`] for a path of [`Self::all`].
-    pub fn allows(&self, photo: &Listed) -> bool {
-        self.guard.allows(&photo.path)
+    /// Opens a photo of [`Self::all`].
+    pub fn open_file(&self, photo: &Listed) -> Result<PhotoFile, FsError> {
+        PhotoFile::open(&photo.path, &self.guard)
     }
 }
 
@@ -292,6 +294,6 @@ mod tests {
         std::fs::remove_file(lib.join("a.jpg")).unwrap();
         std::os::unix::fs::symlink(&secret, lib.join("a.jpg")).unwrap();
         assert_eq!(code(r.source("s", &p[0].id)), FsErrorCode::UnknownPhoto);
-        assert!(!r.allows(&r.all("s").unwrap()[0]));
+        assert!(r.open_file(&r.all("s").unwrap()[0]).is_err());
     }
 }

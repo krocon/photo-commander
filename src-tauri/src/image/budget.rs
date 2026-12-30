@@ -1,11 +1,23 @@
-//! One pot of memory for all decoders (A17): whoever decodes takes what it will need out of it
-//! first and waits while there is not enough. An image larger than the whole pot runs alone.
-//! Strictly in the order of asking, so a large image is not overtaken for ever by small ones.
+//! Two pots of memory (A17): one for all decoders, one for the files they read. Whoever needs
+//! memory takes it out of the pot first and waits while there is not enough. What is larger than
+//! the whole pot runs alone. Strictly in the order of asking, so a large image is not overtaken
+//! for ever by small ones.
+//!
+//! Always the file first, then the decoder: nobody who holds a lease on decoding ever asks for
+//! another one, so everyone who waits is waiting for someone who gets on.
 
-use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+use std::sync::{Arc, Condvar, LazyLock, Mutex, MutexGuard};
 
-/// Size of the pot.
+/// Size of the pot for decoding.
 pub const TOTAL: u64 = 768 << 20;
+/// Size of the pot for files: one of the largest we read.
+const FILES: u64 = super::decode::MAX_FILE;
+
+/// The pot for the bytes of files, one for thumbnails, large images and metadata together.
+pub fn files() -> &'static Budget {
+    static POT: LazyLock<Budget> = LazyLock::new(|| Budget::new(FILES));
+    &POT
+}
 
 #[derive(Default)]
 struct State {
@@ -49,8 +61,8 @@ impl Budget {
         }
     }
 
-    /// Waits until `bytes` fit. Never call this while holding a [`Lease`]: that could wait for
-    /// itself.
+    /// Waits until `bytes` fit. Never call this while holding a [`Lease`] of the same pot: that
+    /// could wait for itself.
     pub fn take(&self, bytes: u64) -> Lease {
         let mut s = self.inner.lock();
         let mine = s.next;
@@ -71,6 +83,18 @@ impl Budget {
             inner: self.inner.clone(),
             bytes,
         }
+    }
+}
+
+impl Lease {
+    /// Gives back all but `bytes`.
+    pub fn shrink(&mut self, bytes: u64) {
+        let back = self.bytes.saturating_sub(bytes);
+        self.bytes -= back;
+        let mut s = self.inner.lock();
+        s.used = s.used.saturating_sub(back);
+        drop(s);
+        self.inner.changed.notify_all();
     }
 }
 

@@ -15,6 +15,7 @@ use crate::meta_hub::{MetaHub, MetaListener};
 use crate::model::{
     CacheKind, CacheUsage, FolderListing, FolderNode, LibraryState, OpenedFolder, PhotoInfo,
 };
+use crate::photo_file::PhotoFile;
 use crate::photo_registry::PhotoRegistry;
 use crate::scan_hub::{ScanHub, ScanListener, Target};
 use crate::settings::{self, LoadedSettings, SettingsWarning};
@@ -70,15 +71,6 @@ pub struct AppCore {
     images: ImageService,
     /// One reader or writer of `settings.json` at a time.
     settings_lock: Mutex<()>,
-}
-
-/// An image that is not there: no body, the status says why.
-fn no_image(status: u16) -> ImageReply {
-    ImageReply {
-        status,
-        content_type: "text/plain",
-        body: Vec::new(),
-    }
 }
 
 impl AppCore {
@@ -194,36 +186,45 @@ impl AppCore {
 
     pub fn photo_info(&self, scan_id: &str, photo_id: &str) -> Result<PhotoInfo, FsError> {
         let photo = self.registry.source(scan_id, photo_id)?;
-        let mut info = image::read_info(&photo.path, photo.format)?;
+        let mut info = image::read_info(&photo.open()?)?;
         info.location = self.library.location(&photo.path);
         Ok(info)
     }
 
-    /// The file of a listed photo, to be handed to another program or downloaded.
+    /// The file of a listed photo, to be handed to another program.
     pub fn photo_file(&self, scan_id: &str, photo_id: &str) -> Result<PathBuf, FsError> {
         let photo = self.registry.source(scan_id, photo_id)?;
         opener::check(&photo.path)?;
         Ok(photo.path)
     }
 
-    /// Answers `<scan>.<photo>.<size>` – now or when the image is ready.
+    /// A listed photo to be downloaded.
+    pub fn open_photo(&self, scan_id: &str, photo_id: &str) -> Result<PhotoFile, FsError> {
+        let photo = self.registry.source(scan_id, photo_id)?;
+        opener::check(&photo.path)?;
+        photo.open()
+    }
+
+    /// Answers `<scan>.<photo>.<size>` – now or when the image is ready. An image nobody waits
+    /// for any more (`wanted`) is not made; `wanted` must return at once.
     pub fn serve_image(
         &self,
         kind: ImageKind,
         url_path: &str,
+        wanted: impl Fn() -> bool + Send + 'static,
         reply: impl FnOnce(ImageReply) + Send + 'static,
     ) {
         let url = image::url::parse(url_path.trim_start_matches('/'))
             .filter(|u| kind.sizes().contains(&u.size));
         let Some(url) = url else {
-            return reply(no_image(404));
+            return reply(ImageReply::empty(404));
         };
         match self.registry.source(&url.scan, &url.photo) {
             Ok(photo) => match kind {
-                ImageKind::Thumb => self.images.thumb(photo, url.size, reply),
-                ImageKind::Photo => self.images.photo(photo, url.size, reply),
+                ImageKind::Thumb => self.images.thumb(photo, url.size, wanted, reply),
+                ImageKind::Photo => self.images.photo(photo, url.size, wanted, reply),
             },
-            Err(e) => reply(no_image(match e.code {
+            Err(e) => reply(ImageReply::empty(match e.code {
                 FsErrorCode::Io | FsErrorCode::PermissionDenied => 500,
                 _ => 404,
             })),
@@ -372,7 +373,7 @@ mod tests {
 
     fn status(core: &AppCore, kind: ImageKind, url: &str) -> u16 {
         let (tx, rx) = mpsc::channel();
-        core.serve_image(kind, url, move |r| tx.send(r.status).unwrap());
+        core.serve_image(kind, url, || true, move |r| tx.send(r.status).unwrap());
         rx.recv_timeout(Duration::from_secs(20)).unwrap()
     }
 
