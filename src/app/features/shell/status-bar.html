@@ -1,0 +1,35 @@
+<footer [attr.aria-label]="t.status">
+  <p class="item" [title]="item()">{{ item() }}</p>
+  @if (hits()) {
+    <p class="hits">{{ hits() }}</p>
+  }
+  @if (work()) {
+    <p class="work">{{ work() }}</p>
+  }
+  @if (unreadable()) {
+    <p class="warning" [title]="unreadable()">
+      <app-icon name="warning" [size]="15" />
+      <span>{{ unreadable() }}</span>
+    </p>
+  }
+  <div class="segmented" role="group" [attr.aria-label]="t.tiles">
+    <button type="button" class="btn" [attr.aria-pressed]="!fill()" (click)="setFill(false)">
+      {{ t.fit }}
+    </button>
+    <button type="button" class="btn" [attr.aria-pressed]="fill()" (click)="setFill(true)">
+      {{ t.fill }}
+    </button>
+  </div>
+  <input
+    type="range"
+    step="10"
+    [min]="tile.min"
+    [max]="tile.max"
+    [value]="tileWidth()"
+    [attr.aria-label]="t.tileSize"
+    [attr.aria-valuetext]="t.px(tileWidth())"
+    [title]="t.tileSize"
+    (input)="onSlide($event)"
+  />
+  <span class="px" aria-hidden="true">{{ t.px(tileWidth()) }}</span>
+</footer>

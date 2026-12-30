@@ -1,0 +1,103 @@
+:host {
+  display: block;
+}
+
+.bar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  height: var(--toolbar-height);
+  padding: 0 var(--space-2);
+  border-bottom: 1px solid var(--color-border);
+  background: var(--color-surface);
+  user-select: none;
+}
+
+.btn[aria-disabled] {
+  opacity: 0.45;
+  cursor: default;
+
+  &:hover {
+    background: transparent;
+    color: var(--color-text-muted);
+  }
+}
+
+/* as wide as the path; the search field gives way first */
+app-breadcrumbs {
+  flex: 1 1 auto;
+  min-width: 4rem;
+}
+
+.segmented {
+  margin: 0 var(--space-1);
+
+  .btn {
+    padding: 0 var(--space-2);
+  }
+}
+
+.search {
+  position: relative;
+  flex: 0 1000 15rem;
+  min-width: 9rem;
+
+  .input {
+    width: 100%;
+    padding: 0 26px;
+    appearance: none;
+  }
+
+  /* the app has its own, in every browser */
+  .input::-webkit-search-cancel-button {
+    display: none;
+  }
+
+  .lens,
+  kbd,
+  .clear {
+    position: absolute;
+    inset-block: 0;
+    display: grid;
+    place-items: center;
+    color: var(--color-text-muted);
+  }
+
+  .lens {
+    left: 6px;
+    pointer-events: none;
+  }
+
+  kbd {
+    right: var(--space-2);
+    font: inherit;
+    font-size: var(--font-size-small);
+    pointer-events: none;
+  }
+
+  .clear {
+    right: 0;
+    width: 26px;
+    padding: 0;
+    border: 0;
+    background: none;
+    cursor: pointer;
+
+    &:hover {
+      color: var(--color-text);
+    }
+  }
+}
+
+@media (max-width: 899px) {
+  .search {
+    min-width: 7rem;
+  }
+}
+
+/* nobody types a shortcut on a touch screen */
+@media (pointer: coarse) {
+  .search kbd {
+    display: none;
+  }
+}

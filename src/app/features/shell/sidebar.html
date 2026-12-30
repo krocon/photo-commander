@@ -1,0 +1,29 @@
+<div class="head">
+  <button type="button" class="btn quiet open" appAction="folder.pick">
+    <app-icon name="folder" />
+    <span>{{ pick() }}</span>
+  </button>
+  @if (recent().length) {
+    <app-popup-menu icon="expanded" place="container" [label]="t.recent" [items]="recent()" />
+  }
+</div>
+<app-folder-tree />
+@if (!layout.narrow()) {
+  <div
+    class="splitter"
+    role="separator"
+    tabindex="0"
+    aria-orientation="vertical"
+    [attr.aria-label]="t.sidebarWidth"
+    [attr.aria-valuenow]="width()"
+    [attr.aria-valuemin]="min"
+    [attr.aria-valuemax]="max"
+    [attr.aria-valuetext]="t.px(width())"
+    (keydown)="onKey($event)"
+    (pointerdown)="onDown($event)"
+    (pointermove)="onMove($event)"
+    (pointerup)="onUp()"
+    (pointercancel)="endDrag()"
+    (dblclick)="reset()"
+  ></div>
+}

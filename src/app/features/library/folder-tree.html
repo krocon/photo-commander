@@ -1,0 +1,47 @@
+@if (tree.rows().length) {
+  <ul role="tree" [attr.aria-label]="t.tree" (focusin)="onFocus($event)">
+    @for (row of tree.rows(); track row.kind + row.path) {
+      @if (row.kind === 'folder') {
+        <!-- the keys are actions of the catalog (`tree.*`) -->
+        <!-- eslint-disable-next-line @angular-eslint/template/click-events-have-key-events -->
+        <li
+          class="row"
+          role="treeitem"
+          [style.--level]="row.level"
+          [attr.data-path]="row.path"
+          [tabindex]="row.path === tree.active()?.path ? 0 : -1"
+          [attr.aria-label]="name(row)"
+          [attr.aria-description]="row.error ? describe(row.error) : null"
+          [attr.aria-level]="row.level"
+          [attr.aria-posinset]="row.at"
+          [attr.aria-setsize]="row.of"
+          [attr.aria-expanded]="row.leaf ? null : row.open"
+          [attr.aria-selected]="row.path === library.path()"
+          [attr.aria-busy]="row.pending || null"
+          (click)="show(row)"
+        >
+          <!-- → and ← do the same -->
+          <!-- eslint-disable-next-line @angular-eslint/template/click-events-have-key-events, @angular-eslint/template/interactive-supports-focus -->
+          <span class="arrow" [class.none]="row.leaf" (click)="toggle(row, $event)"></span>
+          <span class="name" [title]="row.name">{{ row.name }}</span>
+          @if (row.count !== null) {
+            <span class="count">{{ num(row.count) }}</span>
+          }
+        </li>
+        @if (row.error) {
+          <li class="note error" role="none" [style.--level]="row.level + 1">
+            {{ describe(row.error) }}
+            <!-- for the mouse; the keyboard uses → on the folder -->
+            <button type="button" tabindex="-1" aria-hidden="true" (click)="retry(row, $event)">
+              {{ t.retry }}
+            </button>
+          </li>
+        }
+      } @else {
+        <li class="note" role="none" [style.--level]="row.level">{{ t.truncated(row.shown) }}</li>
+      }
+    }
+  </ul>
+} @else if (library.loaded()) {
+  <p>{{ t.noRoots }}</p>
+}

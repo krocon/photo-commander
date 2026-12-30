@@ -1,0 +1,37 @@
+<header>
+  <h2>{{ t.region }}</h2>
+  <button
+    type="button"
+    class="btn quiet"
+    [attr.aria-label]="t.close"
+    [title]="t.close"
+    (click)="close()"
+  >
+    <app-icon name="close" [size]="16" />
+  </button>
+</header>
+@if (photo()) {
+  <app-histogram [src]="src()" />
+  <div class="info" [class.reading]="reading()" [attr.aria-busy]="reading()">
+    <p class="exposure read">{{ exposure() }}</p>
+    @if (error()) {
+      <p class="error">{{ error() }}</p>
+    }
+    <dl>
+      @for (row of rows(); track row.key) {
+        <dt>{{ t[row.key] }}</dt>
+        <dd [class.read]="row.read">{{ row.value }}</dd>
+      }
+    </dl>
+  </div>
+  <div class="actions">
+    @for (button of buttons(); track button.id) {
+      <button type="button" class="btn" [appAction]="button.id">
+        <app-icon [name]="button.icon" [size]="16" />
+        {{ button.label }}
+      </button>
+    }
+  </div>
+} @else {
+  <p class="nothing">{{ t.nothing }}</p>
+}

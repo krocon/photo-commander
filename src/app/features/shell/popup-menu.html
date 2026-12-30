@@ -1,0 +1,52 @@
+<button
+  #button
+  type="button"
+  class="btn quiet"
+  aria-haspopup="menu"
+  [class.marked]="marked()"
+  [attr.aria-expanded]="open()"
+  [attr.aria-label]="label()"
+  [title]="label()"
+  (click)="toggle()"
+  (keydown)="onButtonKey($event)"
+>
+  <app-icon [name]="icon()" />
+  @if (text()) {
+    <span class="text">{{ text() }}</span>
+  }
+</button>
+@if (open()) {
+  <!-- the entries carry the focus, their keys are handled here for all of them -->
+  <!-- eslint-disable-next-line @angular-eslint/template/interactive-supports-focus -->
+  <ul role="menu" [attr.aria-label]="label()" (keydown)="onMenuKey($event)">
+    @for (item of items(); track item?.key ?? $index) {
+      @if (item) {
+        <!-- eslint-disable-next-line @angular-eslint/template/click-events-have-key-events -->
+        <li
+          [attr.role]="role(item)"
+          tabindex="-1"
+          [attr.aria-checked]="item.checked ?? null"
+          [attr.aria-disabled]="item.disabled ? true : null"
+          (click)="choose(item)"
+        >
+          <span class="check" aria-hidden="true">
+            @if (item.checked) {
+              <app-icon name="check" [size]="14" />
+            }
+          </span>
+          <span class="label" [title]="item.detail ?? ''">
+            {{ item.label }}
+            @if (item.detail) {
+              <small>{{ item.detail }}</small>
+            }
+          </span>
+          @if (item.shortcut) {
+            <kbd aria-hidden="true">{{ item.shortcut }}</kbd>
+          }
+        </li>
+      } @else {
+        <li role="separator"></li>
+      }
+    }
+  </ul>
+}

@@ -1,0 +1,57 @@
+<app-modal [heading]="t.pickerTitle" (closed)="close()">
+  <div class="where">
+    <button
+      type="button"
+      class="btn quiet"
+      [disabled]="!place()"
+      [attr.aria-label]="t.pickerUp"
+      [title]="t.pickerUp"
+      (click)="up()"
+    >
+      <app-icon name="up" />
+    </button>
+    <p role="status" [title]="wayHere()">{{ wayHere() || t.pickerTop }}</p>
+  </div>
+  <ul
+    #list
+    role="listbox"
+    tabindex="0"
+    data-autofocus
+    [attr.aria-label]="t.pickerList(placeName())"
+    [attr.aria-activedescendant]="active() < 0 ? null : optionId(active())"
+    [attr.aria-busy]="reading()"
+    (keydown)="onKey($event)"
+  >
+    @for (folder of folders(); track folder.path; let i = $index) {
+      <!-- the list keeps the focus and has the keys -->
+      <!-- eslint-disable-next-line @angular-eslint/template/click-events-have-key-events, @angular-eslint/template/interactive-supports-focus -->
+      <li
+        role="option"
+        [id]="optionId(i)"
+        [attr.aria-selected]="i === active()"
+        (click)="mark(i)"
+        (dblclick)="enter(i)"
+      >
+        <span>{{ folder.name }}</span>
+      </li>
+    }
+  </ul>
+  @if (error()) {
+    <p class="error" role="alert">
+      {{ error() }}
+      <button type="button" class="btn" (click)="retry()">{{ t.retry }}</button>
+    </p>
+  } @else if (reading()) {
+    <p class="hint">{{ t.pickerReading }}</p>
+  } @else if (!folders().length) {
+    <p class="hint">{{ t.pickerEmpty }}</p>
+  } @else if (truncated()) {
+    <p class="hint">{{ t.truncated(folders().length) }}</p>
+  }
+  <div class="buttons">
+    <button type="button" class="btn" (click)="close()">{{ t.cancel }}</button>
+    <button type="button" class="btn primary" [disabled]="!target()" (click)="open()">
+      <span>{{ target() ? t.openNamed(target()!.name) : t.open }}</span>
+    </button>
+  </div>
+</app-modal>

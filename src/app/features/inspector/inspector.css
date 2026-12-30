@@ -1,0 +1,100 @@
+:host {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  width: var(--inspector-width);
+  max-width: 100vw;
+  padding: 0 var(--space-3) var(--space-3);
+  overflow: hidden auto;
+  border-left: 1px solid var(--color-border);
+  background: var(--color-surface);
+}
+
+header {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  height: var(--toolbar-height);
+  margin-bottom: calc(-1 * var(--space-2));
+  background: var(--color-surface);
+}
+
+h2 {
+  margin: 0;
+  font-size: var(--font-size);
+  font-weight: 600;
+}
+
+app-histogram {
+  flex: none;
+}
+
+p {
+  margin: 0;
+}
+
+.exposure {
+  min-height: 1.4em;
+  margin-bottom: var(--space-3);
+  font-size: var(--font-size-heading);
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.error {
+  margin-bottom: var(--space-3);
+  color: var(--color-error);
+}
+
+dl {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+}
+
+dt {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-small);
+}
+
+dd {
+  margin: 0 0 var(--space-2);
+  overflow-wrap: anywhere;
+}
+
+.exposure,
+dd {
+  user-select: text;
+}
+
+/*
+ * Values that still belong to the photo before: a quick answer replaces them unseen, a slow one
+ * finds an empty place.
+ */
+.reading .read {
+  opacity: 0;
+  transition: opacity 100ms 250ms;
+}
+
+.actions {
+  display: grid;
+  gap: var(--space-1);
+
+  .btn {
+    justify-content: flex-start;
+    overflow: hidden;
+  }
+
+  .btn[aria-disabled] {
+    opacity: 0.45;
+    cursor: default;
+  }
+}
+
+.nothing {
+  color: var(--color-text-muted);
+}

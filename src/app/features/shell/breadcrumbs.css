@@ -1,0 +1,72 @@
+:host {
+  display: block;
+  min-width: 0;
+}
+
+ol {
+  display: flex;
+  align-items: center;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+li {
+  display: flex;
+  flex: 0 1000 auto;
+  align-items: center;
+  min-width: 2.5rem;
+
+  &:not(:first-child)::before {
+    flex: none;
+    width: 5px;
+    height: 5px;
+    margin: 0 var(--space-1);
+    border: solid var(--color-text-muted);
+    border-width: 1px 1px 0 0;
+    content: '';
+    rotate: 45deg;
+  }
+}
+
+.menu {
+  flex: none;
+}
+
+/* the folder that is shown gives way last */
+.current {
+  flex-shrink: 1;
+}
+
+li > button,
+span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+li > button {
+  height: var(--control-height);
+  padding: 0 var(--space-1);
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+  color: var(--color-text-muted);
+  font: inherit;
+  cursor: pointer;
+
+  &:hover {
+    background: var(--color-hover);
+    color: var(--color-text);
+  }
+
+  &:focus-visible {
+    outline-offset: -2px;
+  }
+}
+
+span {
+  padding: 0 var(--space-1);
+  font-weight: 600;
+}
