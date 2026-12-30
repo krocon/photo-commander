@@ -18,7 +18,33 @@ export type MenuItemSpec =
 
 export interface MenuSpec {
   menus: { label: string; items: MenuItemSpec[] }[];
+  /** The App, Edit and Window menus, which Rust builds. */
+  system: SystemLabels;
 }
+
+export type SystemLabels = Readonly<
+  Record<
+    | 'about'
+    | 'settings'
+    | 'services'
+    | 'hide'
+    | 'hideOthers'
+    | 'showAll'
+    | 'quit'
+    | 'edit'
+    | 'undo'
+    | 'redo'
+    | 'cut'
+    | 'copy'
+    | 'paste'
+    | 'selectAll'
+    | 'window'
+    | 'minimize'
+    | 'maximize'
+    | 'closeWindow',
+    string
+  >
+>;
 
 /**
  * Facade of the menu commands of the desktop app; listens to the backend event `menu-action`.

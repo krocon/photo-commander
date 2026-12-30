@@ -164,6 +164,8 @@ export function toSpec(menus: readonly ResolvedMenu[]): MenuSpec {
         return item;
       }),
     })),
+    // a plain object in the language of now: it is compared and sent as JSON
+    system: { ...MENUS_TEXTS.system },
   };
 }
 

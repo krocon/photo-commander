@@ -49,6 +49,84 @@ pub struct TopMenu {
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct MenuSpec {
     pub menus: Vec<TopMenu>,
+    #[serde(default)]
+    pub system: SystemLabels,
+}
+
+/// The texts of the App, Edit and Window menus in the language of the app; one that is missing
+/// is English.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct SystemLabels {
+    pub about: String,
+    pub settings: String,
+    pub services: String,
+    pub hide: String,
+    pub hide_others: String,
+    pub show_all: String,
+    pub quit: String,
+    pub edit: String,
+    pub undo: String,
+    pub redo: String,
+    pub cut: String,
+    pub copy: String,
+    pub paste: String,
+    pub select_all: String,
+    pub window: String,
+    pub minimize: String,
+    pub maximize: String,
+    pub close_window: String,
+}
+
+impl Default for SystemLabels {
+    fn default() -> Self {
+        let text = str::to_owned;
+        Self {
+            about: text("About Photo Commander"),
+            settings: text("Settings…"),
+            services: text("Services"),
+            hide: text("Hide Photo Commander"),
+            hide_others: text("Hide Others"),
+            show_all: text("Show All"),
+            quit: text("Quit Photo Commander"),
+            edit: text("Edit"),
+            undo: text("Undo"),
+            redo: text("Redo"),
+            cut: text("Cut"),
+            copy: text("Copy"),
+            paste: text("Paste"),
+            select_all: text("Select All"),
+            window: text("Window"),
+            minimize: text("Minimize"),
+            maximize: text("Zoom"),
+            close_window: text("Close Window"),
+        }
+    }
+}
+
+impl SystemLabels {
+    fn all(&self) -> [&str; 18] {
+        [
+            &self.about,
+            &self.settings,
+            &self.services,
+            &self.hide,
+            &self.hide_others,
+            &self.show_all,
+            &self.quit,
+            &self.edit,
+            &self.undo,
+            &self.redo,
+            &self.cut,
+            &self.copy,
+            &self.paste,
+            &self.select_all,
+            &self.window,
+            &self.minimize,
+            &self.maximize,
+            &self.close_window,
+        ]
+    }
 }
 
 /// Payload of [`EVENT`].
@@ -109,6 +187,9 @@ pub fn validate(spec: &MenuSpec) -> Result<(), FsError> {
             }
         }
         Ok(())
+    }
+    if !spec.system.all().into_iter().all(valid_label) {
+        return Err(invalid("bad menu text"));
     }
     for m in &spec.menus {
         if !valid_label(&m.label) {
@@ -269,41 +350,45 @@ pub fn apply(app: &tauri::AppHandle, spec: &MenuSpec) -> tauri::Result<()> {
         }
         Ok(b)
     }
+    let t = &spec.system;
     let app_menu = SubmenuBuilder::new(app, app.package_info().name.clone())
-        .item(&MenuItemBuilder::with_id("app.about", "About Photo Commander").build(app)?)
+        .item(&MenuItemBuilder::with_id("app.about", &t.about).build(app)?)
         .separator()
         .item(
-            &MenuItemBuilder::with_id("app.settings", "Settings…")
+            &MenuItemBuilder::with_id("app.settings", &t.settings)
                 .accelerator("CmdOrCtrl+,")
                 .build(app)?,
         )
         .separator()
-        .services()
+        .services_with_text(&t.services)
         .separator()
-        .hide()
-        .hide_others()
-        .show_all()
+        .hide_with_text(&t.hide)
+        .hide_others_with_text(&t.hide_others)
+        .show_all_with_text(&t.show_all)
         .separator()
         .item(
-            &MenuItemBuilder::with_id("app.quit", "Quit Photo Commander")
+            &MenuItemBuilder::with_id("app.quit", &t.quit)
                 .accelerator("CmdOrCtrl+Q")
                 .build(app)?,
         )
         .build()?;
-    let edit = SubmenuBuilder::new(app, "Edit")
-        .undo()
-        .redo()
+    let edit = SubmenuBuilder::new(app, &t.edit)
+        .undo_with_text(&t.undo)
+        .redo_with_text(&t.redo)
         .separator()
-        .cut()
-        .copy()
-        .paste()
-        .select_all()
+        .cut_with_text(&t.cut)
+        .copy_with_text(&t.copy)
+        .paste_with_text(&t.paste)
+        .select_all_with_text(&t.select_all)
         .build()?;
-    let window = SubmenuBuilder::new(app, "Window")
-        .minimize()
-        .maximize()
+    let window = SubmenuBuilder::new(app, &t.window)
+        .minimize_with_text(&t.minimize)
+        .maximize_with_text(&t.maximize)
         .separator()
-        .item(&PredefinedMenuItem::close_window(app, None)?)
+        .item(&PredefinedMenuItem::close_window(
+            app,
+            Some(&t.close_window),
+        )?)
         .build()?;
     let mut tops: Vec<Submenu<tauri::Wry>> = Vec::new();
     for m in &spec.menus {
@@ -395,15 +480,26 @@ mod tests {
                     },
                 ],
             }],
+            system: SystemLabels::default(),
         };
         assert!(validate(&ok).is_ok());
         let json = r#"{"menus":[{"label":"File","items":[{"kind":"action","id":"app.quit","label":"Quit","accelerator":"Mod+q"},{"kind":"separator"}]}]}"#;
-        assert!(validate(&serde_json::from_str::<MenuSpec>(json).unwrap()).is_ok());
+        let parsed = serde_json::from_str::<MenuSpec>(json).unwrap();
+        assert!(validate(&parsed).is_ok());
+        assert_eq!(parsed.system, SystemLabels::default());
+        let json = r#"{"menus":[],"system":{"edit":"Bearbeiten","selectAll":""}}"#;
+        let german = serde_json::from_str::<MenuSpec>(json).unwrap();
+        assert_eq!(
+            (german.system.edit.as_str(), german.system.cut.as_str()),
+            ("Bearbeiten", "Cut")
+        );
+        assert!(validate(&german).is_err());
         let bad_id = MenuSpec {
             menus: vec![TopMenu {
                 label: "x".into(),
                 items: vec![action("../evil", None)],
             }],
+            system: SystemLabels::default(),
         };
         assert_eq!(
             validate(&bad_id).unwrap_err().code,
@@ -421,6 +517,7 @@ mod tests {
                 label: "x".into(),
                 items: vec![deep],
             }],
+            system: SystemLabels::default(),
         };
         assert!(validate(&deep).is_err());
         let many = MenuSpec {
@@ -428,6 +525,7 @@ mod tests {
                 label: "x".into(),
                 items: (0..=MAX_ITEMS).map(|_| MenuItemSpec::Separator).collect(),
             }],
+            system: SystemLabels::default(),
         };
         assert!(validate(&many).is_err());
         let ctrl = MenuSpec {
@@ -435,6 +533,7 @@ mod tests {
                 label: "a\u{0}b".into(),
                 items: vec![],
             }],
+            system: SystemLabels::default(),
         };
         assert!(validate(&ctrl).is_err());
         assert!(!valid_id("Grid.open"));

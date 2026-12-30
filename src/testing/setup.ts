@@ -1,6 +1,7 @@
 import { Provider } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { OS, Os } from '../app/core/actions/platform';
+import { AboutApi } from '../app/core/about/about-api';
 import { Host, HOST } from '../app/core/backend/host';
 import { LibraryApi } from '../app/core/library/library-api';
 import { KeymapApi, MenuApi, MenuSpec } from '../app/core/menu/menu-api';
@@ -52,6 +53,10 @@ export function fakes(options: { host?: Host; os?: Os; providers?: Provider[] } 
       { provide: ImagesApi, useClass: FakeImagesApi },
       { provide: SettingsApi, useValue: settings },
       { provide: MenuApi, useValue: menu },
+      {
+        provide: AboutApi,
+        useValue: { appInfo: () => Promise.resolve({ name: '', version: '0', os: '', arch: '' }) },
+      },
       {
         provide: KeymapApi,
         useValue: { loadOverrides: () => Promise.resolve({ bindings: {}, warning: null }) },

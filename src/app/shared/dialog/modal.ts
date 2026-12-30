@@ -99,7 +99,7 @@ export class Modal {
   private focusables(): HTMLElement[] {
     return [
       ...this.host.nativeElement.querySelectorAll<HTMLElement>(
-        'button:not([disabled]), input:not([disabled]), select, textarea, [tabindex="0"]',
+        'button:not([disabled]), input:not([disabled]), select, textarea, a[href], summary, [tabindex="0"]',
       ),
     ];
   }

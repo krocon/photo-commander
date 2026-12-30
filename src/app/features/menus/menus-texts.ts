@@ -13,6 +13,27 @@ const EN = {
   paletteTitle: 'Command palette',
   palettePlaceholder: 'Type a command…',
   paletteEmpty: 'No command matches.',
+  /** The App, Edit and Window menus of macOS, in the words of the system. */
+  system: {
+    about: 'About Photo Commander',
+    settings: 'Settings…',
+    services: 'Services',
+    hide: 'Hide Photo Commander',
+    hideOthers: 'Hide Others',
+    showAll: 'Show All',
+    quit: 'Quit Photo Commander',
+    edit: 'Edit',
+    undo: 'Undo',
+    redo: 'Redo',
+    cut: 'Cut',
+    copy: 'Copy',
+    paste: 'Paste',
+    selectAll: 'Select All',
+    window: 'Window',
+    minimize: 'Minimize',
+    maximize: 'Zoom',
+    closeWindow: 'Close Window',
+  },
 };
 
 export type MenusTextsEn = typeof EN;

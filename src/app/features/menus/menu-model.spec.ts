@@ -1,3 +1,4 @@
+import { setLanguage } from '../../core/i18n/i18n';
 import { TestBed } from '@angular/core/testing';
 import { fakes } from '../../../testing/setup';
 import { actionDef, ACTIONS } from '../../core/actions/action-catalog';
@@ -135,6 +136,9 @@ describe('menu model', () => {
       checked: true,
     });
     expect(JSON.stringify(spec)).not.toContain('shortcut"');
+    expect(spec.system.edit).toBe('Edit');
+    setLanguage('de');
+    expect(JSON.parse(JSON.stringify(toSpec(menus))).system.edit).toBe('Bearbeiten');
     expect(isRadio('photos.sort.desc')).toBe(false);
   });
 });
