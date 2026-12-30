@@ -487,6 +487,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "craft-crw"
+version = "0.1.0"
+dependencies = [
+ "thiserror 2.0.27",
+]
+
+[[package]]
 name = "craft-dds"
 version = "0.1.0"
 dependencies = [
@@ -510,7 +517,9 @@ dependencies = [
  "craft-color",
  "craft-color-transform",
  "craft-dds",
+ "craft-heif",
  "craft-jpeg",
+ "craft-jxl",
  "craft-metadata",
  "craft-png",
  "craft-tiff",
@@ -584,8 +593,10 @@ dependencies = [
 name = "craft-raw"
 version = "0.1.0"
 dependencies = [
+ "craft-crw",
  "craft-metadata",
  "craft-tiff",
+ "jiff",
  "miniz_oxide 0.9.1",
  "rayon",
  "serde",
@@ -2752,6 +2763,7 @@ dependencies = [
 name = "photo-commander"
 version = "0.1.0"
 dependencies = [
+ "craft-cms",
  "craft-heif",
  "craft-image-codecs",
  "craft-jxl",
@@ -2759,6 +2771,7 @@ dependencies = [
  "craft-psd",
  "craft-raw",
  "image",
+ "jpeg-encoder",
  "open",
  "serde",
  "serde_json",
