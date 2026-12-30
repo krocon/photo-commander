@@ -1,5 +1,5 @@
-# Everything is left out, then what the image is built from is let in (design 016): the build
-# context stays small and nothing private (.git, caches, build output) reaches the builder.
+# Everything is left out, then what the image is built from is let in: the build context stays
+# small and nothing private (.git, caches, build output) reaches the builder.
 *
 !package.json
 !pnpm-lock.yaml
@@ -13,6 +13,7 @@
 !src-tauri/build.rs
 !src-tauri/src
 !src-tauri/server
+!src-tauri/vendor
 !docker/entrypoint.sh
 !LICENSE
 !THIRD-PARTY-NOTICES.txt

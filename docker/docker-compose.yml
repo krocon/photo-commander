@@ -1,0 +1,28 @@
+# Photo Commander with Docker Compose. Settings: docs/server.md.
+#
+#   docker compose -f docker/docker-compose.yml up -d      →  http://localhost:8080
+#
+# The image exists once the first release is published. Until then build it yourself in the
+# repository: docker build -t ghcr.io/krocon/photo-commander:latest .
+services:
+  photo-commander:
+    image: ghcr.io/krocon/photo-commander:latest
+    container_name: photo-commander
+    restart: unless-stopped
+    ports:
+      - '8080:8080'
+    environment:
+      # the user the files in /config belong to; it must be able to read the photos
+      # (Unraid: 99 / 100, a desktop Linux: 1000 / 1000)
+      PUID: '1000'
+      PGID: '1000'
+      # ask for a password (any user name):
+      # PC_PASSWORD: 'change-me'
+      # the name a reverse proxy calls the server by:
+      # PC_ALLOWED_HOSTS: 'photos.example.com'
+    volumes:
+      # settings and the cache (thumbnails, scaled photos)
+      - ./config:/config
+      # the photos, read-only: nothing is ever written there.
+      # More folders: map them below /photos, e.g. /path/to/scans:/photos/scans:ro
+      - /path/to/photos:/photos:ro
