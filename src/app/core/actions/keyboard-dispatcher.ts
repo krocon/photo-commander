@@ -1,4 +1,4 @@
-import { inject, Injectable } from '@angular/core';
+import { DestroyRef, inject, Injectable } from '@angular/core';
 import { ActionContext } from './action-catalog';
 import { ActionService } from './action.service';
 import { chordOf } from './shortcut';
@@ -39,7 +39,8 @@ export class KeyboardDispatcher {
   private readonly actions = inject(ActionService);
   private provider: ContextProvider = () => ['global'];
   private readonly fallbacks = new Map<ActionContext, (e: KeyboardEvent) => boolean>();
-  private attached: Document | null = null;
+  private readonly destroyRef = inject(DestroyRef);
+  private attached = false;
 
   setContextProvider(p: ContextProvider): void {
     this.provider = p;
@@ -57,9 +58,12 @@ export class KeyboardDispatcher {
 
   attach(doc: Document): void {
     if (this.attached) return;
-    this.attached = doc;
-    doc.addEventListener('keydown', (e) => this.handle(e));
-    doc.addEventListener('contextmenu', (e) => this.contextMenu(e));
+    this.attached = true;
+    const gone = new AbortController();
+    const options = { signal: gone.signal };
+    doc.addEventListener('keydown', (e) => this.handle(e), options);
+    doc.addEventListener('contextmenu', (e) => this.contextMenu(e), options);
+    this.destroyRef.onDestroy(() => gone.abort());
   }
 
   /**
