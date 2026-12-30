@@ -28,10 +28,12 @@ const EN = {
     'Create the file keymap.json in the config folder of the app, next to settings.json. It lists the shortcuts of an action by its id; an empty list removes them. The ids are now shown in the list. “Mod” is ⌘ on macOS and Ctrl on Windows and Linux. The file is read when the app starts.',
   // about
   aboutTitle: 'About Photo Commander',
+  appName: 'Photo Commander',
   aboutText: 'Looks at your photos and never changes them.',
   version: 'Version',
   platform: 'Platform',
   license: 'License',
+  licenseText: 'MIT · © 2026 Marc Kronberg',
   components: 'Built with',
   componentsText:
     'GuiExpert Table for the grid and the image decoders of craft-libs, among others.',
