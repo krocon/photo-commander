@@ -1,0 +1,53 @@
+@if (store.stats(); as stats) {
+  @if (stats.truncated) {
+    <p class="note" role="note">{{ t.truncated(stats.photos) }}</p>
+  }
+}
+@if (store.phase() === 'failed' && store.items().length > 0) {
+  <p class="note" role="alert">
+    {{ t.keptOld }}
+    <button type="button" class="btn small" (click)="library.rescan()">{{ t.retry }}</button>
+  </p>
+}
+<guiexpert-table-signal
+  class="tiles"
+  [class.cover]="fit() === 'cover'"
+  [tableModel]="model"
+  [tableOptions]="options"
+  [(tableApi)]="tableApi"
+  (focusChanged)="onFocusChanged($event)"
+  (cellActivated)="onActivated($event)"
+/>
+@if (blank(); as state) {
+  <div class="blank">
+    @switch (state) {
+      @case ('reading') {
+        <p>{{ t.scanning(store.progress()?.photos ?? 0) }}</p>
+      }
+      @case ('empty') {
+        <p>{{ t.empty }}</p>
+        @if (!library.recursive()) {
+          <button type="button" class="btn" (click)="library.toggleRecursive()">
+            {{ t.includeSubfolders }}
+          </button>
+        }
+      }
+      @case ('noHits') {
+        <p>{{ t.noHits }}</p>
+        <button type="button" class="btn" (click)="store.clearFilter()">{{ t.clearFilter }}</button>
+      }
+      @case ('failed') {
+        <p role="alert">{{ t.failed }}</p>
+        @if (store.error(); as error) {
+          <p class="why">{{ describe(error) }}</p>
+        }
+        <button type="button" class="btn" (click)="library.rescan()">{{ t.retry }}</button>
+      }
+      @case ('welcome') {
+        <p>{{ t.welcome }}</p>
+        <p class="why">{{ t.welcomeHint }}</p>
+        <button type="button" class="btn primary" (click)="pickFolder()">{{ t.openFolder }}</button>
+      }
+    }
+  </div>
+}

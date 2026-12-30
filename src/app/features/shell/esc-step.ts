@@ -1,0 +1,29 @@
+import type { Host } from '../../core/backend/host';
+
+export type EscStep = 'fit' | 'fullscreen' | 'viewer' | 'overlay' | 'focusMode' | 'filter';
+
+export interface EscState {
+  readonly host: Host;
+  readonly viewer: boolean;
+  readonly zoomed: boolean;
+  readonly fullscreen: boolean;
+  /** A panel lies over the grid (narrow window). */
+  readonly overlay: boolean;
+  readonly focusMode: boolean;
+  readonly filtered: boolean;
+}
+
+/**
+ * What `Esc` does now, one step per press; `null` = nothing is left. A dialog closes itself before
+ * the key gets here. A browser ends its full screen before the page sees the key (E8), so there
+ * the full screen goes before the zoom – also when it is started by a click and the key arrives.
+ */
+export function escStep(s: EscState): EscStep | null {
+  if (s.overlay) return 'overlay';
+  if (s.host === 'web' && s.fullscreen) return 'fullscreen';
+  if (s.viewer && s.zoomed) return 'fit';
+  if (s.fullscreen) return 'fullscreen';
+  if (s.viewer) return 'viewer';
+  if (s.focusMode) return 'focusMode';
+  return s.filtered ? 'filter' : null;
+}

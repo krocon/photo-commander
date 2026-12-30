@@ -1,0 +1,1 @@
+{ "global": { "F10": "app.focusMenu", "Mod+q": "app.quit" }, "tree": {}, "grid": {}, "viewer": {} }

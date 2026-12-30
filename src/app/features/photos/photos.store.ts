@@ -1,0 +1,469 @@
+import {
+  computed,
+  effect,
+  inject,
+  Injectable,
+  linkedSignal,
+  signal,
+  untracked,
+} from '@angular/core';
+import { FsError, toFsError } from '../../core/errors/fs-error';
+import { FolderNode } from '../../core/library/library.models';
+import { PhotosApi } from '../../core/photos/photos-api';
+import {
+  MetaEvent,
+  OpenedFolder,
+  PhotoEntry,
+  PhotoMeta,
+  ScanEvent,
+  ScanStats,
+} from '../../core/photos/photos.models';
+import { SettingsStore } from '../../core/settings/settings.store';
+import { FolderCache } from '../library/folder-cache';
+import { filterPhotos, FormatFilter, hasWords, searchable, searchWords } from './photo-filter';
+import { comparator, mergeSorted } from './photo-order';
+
+/** What a tile of the grid stands for: a photo, or a folder to go into (E10). */
+export type GridItem = PhotoEntry | FolderNode;
+
+export function isPhoto(item: GridItem | null | undefined): item is PhotoEntry {
+  return !!item && 'id' in item;
+}
+
+/** Id of a photo or path of a folder: the cursor (A30). */
+export function keyOfItem(item: GridItem): string {
+  return isPhoto(item) ? item.id : item.path;
+}
+
+export type ScanPhase =
+  /** Nothing opened yet. */
+  | 'idle'
+  /** The folder is asked for; nothing is known of it. */
+  | 'opening'
+  | 'scanning'
+  | 'done'
+  | 'failed';
+
+export interface OpenOptions {
+  /** The item that gets the cursor as soon as it is there. */
+  cursor?: string | null;
+  /** The same folder again: what is shown stays until the new list is complete. */
+  keep?: boolean;
+}
+
+/** Photos that arrive during a scan are shown at most this often (ms). */
+const FLUSH_MS = 60;
+/** Sorting by date taken again while the dates are being read (ms). */
+const RESORT_MS = 2000;
+
+/** Where `key` is; looks next to `hint` first (moving by one is the usual case). */
+export function indexOfKey(items: readonly GridItem[], key: string | null, hint = 0): number {
+  if (key === null) return -1;
+  for (const i of [hint, hint + 1, hint - 1]) {
+    if (i >= 0 && i < items.length && keyOfItem(items[i]) === key) return i;
+  }
+  return items.findIndex((item) => keyOfItem(item) === key);
+}
+
+/**
+ * The photos of the opened folder (root store): the stream of the scan, search, format filter,
+ * order and the cursor that grid and large view share (A30). `LibraryStore` decides which folder.
+ */
+@Injectable({ providedIn: 'root' })
+export class PhotosStore {
+  private readonly api = inject(PhotosApi);
+  private readonly settings = inject(SettingsStore);
+  private readonly folderCache = inject(FolderCache);
+
+  readonly opened = signal<OpenedFolder | null>(null);
+  readonly phase = signal<ScanPhase>('idle');
+  /** Why the folder could not be read; photos known from before may still be shown. */
+  readonly error = signal<FsError | null>(null);
+  readonly progress = signal<{ photos: number; dirs: number } | null>(null);
+  readonly stats = signal<ScanStats | null>(null);
+  /** Dates being read for the sorting (E3). */
+  readonly metaProgress = signal<{ done: number; total: number } | null>(null);
+
+  /** Search text and format; both last until another folder is opened. */
+  readonly query = signal('');
+  readonly format = signal<FormatFilter>('all');
+  readonly filtered = computed(() => this.query().trim() !== '' || this.format() !== 'all');
+
+  readonly sort = computed(() => this.settings.values()['library.sort']);
+  readonly sortDesc = computed(() => this.settings.values()['library.sortDesc']);
+
+  /** All photos of the folder, in arrival order; objects keep their identity (A30). */
+  private readonly all = signal<readonly PhotoEntry[]>([]);
+  private readonly sorted = signal<readonly PhotoEntry[]>([]);
+  private meta = new Map<string, PhotoMeta>();
+  private readonly metaVersion = signal(0);
+
+  readonly total = computed(() => this.all().length);
+  /** The photos the grid and the large view show, in order. */
+  readonly visible = computed(() =>
+    filterPhotos(this.sorted(), searchWords(this.query()), this.format()),
+  );
+  /** The folders in this folder, as tiles in front of the photos (E10). */
+  readonly folders = computed<readonly FolderNode[]>(() => {
+    const opened = this.opened();
+    if (!opened || opened.recursive || !this.settings.values()['grid.folders']) return [];
+    if (this.format() !== 'all') return [];
+    const listing = this.folderCache.listing(opened.folder.path);
+    const words = searchWords(this.query());
+    return (listing?.folders ?? []).filter((f) => hasWords(searchable(f.name), words));
+  });
+  readonly items = computed<readonly GridItem[]>(() => {
+    const folders = this.folders();
+    return folders.length ? [...folders, ...this.visible()] : this.visible();
+  });
+
+  /** What the person chose; `null` = nothing yet, the first item has the cursor. */
+  private readonly chosen = signal<string | null>(null);
+  /** The key of the item with the cursor; `null` = the grid is empty. */
+  readonly cursor = linkedSignal<
+    { items: readonly GridItem[]; chosen: string | null; filter: string },
+    string | null
+  >({
+    source: () => ({
+      items: this.items(),
+      chosen: this.chosen(),
+      filter: `${this.format()} ${this.query()}`,
+    }),
+    computation: ({ items, chosen, filter }, before) => {
+      if (items.length === 0) return null;
+      if (chosen === null) return keyOfItem(items[0]);
+      if (indexOfKey(items, chosen) >= 0) return chosen;
+      // filtered out: the first hit; gone from the folder: what took its place
+      if (!before || before.source.filter !== filter) return keyOfItem(items[0]);
+      if (before.value !== null && indexOfKey(items, before.value) >= 0) return before.value;
+      const at = indexOfKey(before.source.items, before.value);
+      return keyOfItem(items[Math.min(Math.max(at, 0), items.length - 1)]);
+    },
+  }).asReadonly();
+
+  /** The cursor is where the person put it – then the grid keeps it in view. */
+  readonly cursorChosen = computed(() => {
+    const chosen = this.chosen();
+    return chosen !== null && chosen === this.cursor();
+  });
+
+  private lastIndex = 0;
+  /** Where the cursor is in `items`, `-1` = nowhere. */
+  readonly cursorIndex = computed(() => {
+    const i = indexOfKey(this.items(), this.cursor(), this.lastIndex);
+    if (i >= 0) this.lastIndex = i;
+    return i;
+  });
+  readonly current = computed<GridItem | null>(() => this.items()[this.cursorIndex()] ?? null);
+  /** The photo with the cursor; `null` on a folder tile. */
+  readonly currentPhoto = computed(() => {
+    const item = this.current();
+    return isPhoto(item) ? item : null;
+  });
+  /** Its place among the photos (folder tiles do not count), `-1` = no photo. */
+  readonly photoIndex = computed(() =>
+    this.currentPhoto() ? this.cursorIndex() - this.folders().length : -1,
+  );
+  /** The photo that had the cursor last – where the large view starts from a folder tile. */
+  private readonly lastPhoto = linkedSignal<PhotoEntry | null, string | null>({
+    source: () => this.currentPhoto(),
+    computation: (photo, before) => photo?.id ?? before?.value ?? null,
+  });
+
+  private listening: AbortController | null = null;
+  private metaListening: AbortController | null = null;
+  private request: { path: string; recursive: boolean } | null = null;
+  /** Photos of a list that is not complete yet and replaces the shown one then. */
+  private incoming: PhotoEntry[] | null = null;
+  private pending: PhotoEntry[] = [];
+  private flushTimer: ReturnType<typeof setTimeout> | null = null;
+  private sortedMetaAt = 0;
+  /** The scan whose images the backend no longer knew, asked again once (A14). */
+  private renewed: string | null = null;
+
+  constructor() {
+    // another order: sort everything again; `all` itself is followed by the events
+    effect(() => {
+      const sort = this.sort();
+      this.sortDesc();
+      if (sort === 'taken') this.metaVersion();
+      untracked(() => this.resort());
+    });
+    // the dates are read when somebody sorts by them, once the list is complete (E3)
+    effect(() => {
+      const wanted = this.sort() === 'taken' && this.phase() === 'done';
+      const scanId = this.opened()?.scanId;
+      untracked(() => {
+        if (wanted && scanId) void this.readMetadata(scanId);
+        else if (this.sort() !== 'taken') this.stopMetadata();
+      });
+    });
+  }
+
+  /** What is known of a photo without asking (dates read for the sorting). Reactive. */
+  metaOf(id: string): PhotoMeta | undefined {
+    this.metaVersion();
+    return this.meta.get(id);
+  }
+
+  /** Opens a folder; resolves when the backend answered, the photos follow. */
+  async open(path: string, recursive: boolean, options: OpenOptions = {}): Promise<void> {
+    this.listening?.abort();
+    this.stopMetadata();
+    const listening = (this.listening = new AbortController());
+    this.request = { path, recursive };
+    const keep = options.keep === true && this.opened() !== null;
+    this.reset(keep);
+    if (options.cursor !== undefined) this.chosen.set(options.cursor);
+    if (!recursive) void this.folderCache.load(path, keep);
+    // on the desktop events may come before the answer; without its scan id they mean nothing
+    let early: ScanEvent[] | null = [];
+    try {
+      const opened = await this.api.open(
+        path,
+        recursive,
+        (e) => {
+          if (listening.signal.aborted) return;
+          if (early) early.push(e);
+          else this.take(e);
+        },
+        listening.signal,
+      );
+      if (listening.signal.aborted) return;
+      this.opened.set(opened);
+      this.phase.set('scanning');
+      const waiting = early;
+      early = null;
+      for (const e of waiting) this.take(e);
+    } catch (e) {
+      if (listening.signal.aborted) return;
+      this.fail(toFsError(e));
+    }
+  }
+
+  /** The same folder again (`Mod+R`, "Try again"). */
+  reopen(): Promise<void> {
+    const r = this.request;
+    return r ? this.open(r.path, r.recursive, { keep: true }) : Promise.resolve();
+  }
+
+  /** An image of `scanId` answered 404: the backend forgot the scan – ask once (A14). */
+  imagesLost(scanId: string): void {
+    if (this.opened()?.scanId !== scanId || this.renewed === scanId || this.phase() !== 'done') {
+      return;
+    }
+    this.renewed = scanId;
+    void this.reopen().then(() => (this.renewed = this.opened()?.scanId ?? null));
+  }
+
+  setCursor(key: string): void {
+    this.chosen.set(key);
+  }
+
+  /** Moves among the photos; `false` = there is none in that direction. */
+  step(by: number): boolean {
+    const photos = this.visible();
+    const to = this.photoIndex() + by;
+    if (to < 0 || to >= photos.length) return false;
+    this.chosen.set(photos[to].id);
+    return true;
+  }
+
+  /** The photo at `index`, counted from the end when negative. */
+  jump(index: number): void {
+    const photo = this.visible().at(index);
+    if (photo) this.chosen.set(photo.id);
+  }
+
+  /** Where the large view starts: the current photo, else the last one, else the first. */
+  startPhoto(): PhotoEntry | null {
+    const photos = this.visible();
+    const last = this.lastPhoto();
+    return this.currentPhoto() ?? photos.find((p) => p.id === last) ?? photos[0] ?? null;
+  }
+
+  clearFilter(): void {
+    // the cursor stays on the hit it is on
+    const key = this.cursor();
+    if (key !== null) this.chosen.set(key);
+    this.query.set('');
+    this.format.set('all');
+  }
+
+  private reset(keep: boolean): void {
+    if (this.flushTimer !== null) clearTimeout(this.flushTimer);
+    this.flushTimer = null;
+    this.pending = [];
+    this.incoming = keep ? [] : null;
+    this.error.set(null);
+    this.progress.set(null);
+    this.phase.set('opening');
+    if (keep) return;
+    this.stats.set(null);
+    this.opened.set(null);
+    this.query.set('');
+    this.format.set('all');
+    this.chosen.set(null);
+    this.meta = new Map();
+    this.metaVersion.update((v) => v + 1);
+    this.all.set([]);
+    this.sorted.set([]);
+  }
+
+  private take(e: ScanEvent): void {
+    switch (e.kind) {
+      case 'cached':
+      case 'cachedMore':
+        this.add(e.photos);
+        if (e.complete) this.settle();
+        return;
+      case 'started':
+        this.phase.set('scanning');
+        return;
+      case 'batch':
+        this.add(e.photos);
+        return;
+      case 'progress':
+        this.progress.set({ photos: e.photos, dirs: e.dirs });
+        return;
+      case 'diff':
+        this.settle();
+        this.applyDiff(e.added, e.removed, e.changed);
+        return;
+      case 'counts':
+        this.folderCache.setCounts(e.items);
+        return;
+      case 'done':
+        this.settle();
+        this.stats.set(e.stats);
+        this.progress.set(null);
+        this.phase.set('done');
+        return;
+      case 'cancelled':
+        this.settle();
+        this.progress.set(null);
+        this.phase.set('done');
+        return;
+      case 'failed':
+        if (e.cacheKept) this.settle();
+        this.fail(e.error);
+    }
+  }
+
+  private fail(error: FsError): void {
+    this.flush();
+    this.incoming = null;
+    this.error.set(error);
+    this.progress.set(null);
+    this.phase.set('failed');
+  }
+
+  private add(photos: readonly PhotoEntry[]): void {
+    const into = this.incoming ?? this.pending;
+    for (const p of photos) into.push(p);
+    if (this.incoming) return;
+    // the first photos at once, the others together
+    if (this.all().length === 0) this.flush();
+    else this.flushTimer ??= setTimeout(() => this.flush(), FLUSH_MS);
+  }
+
+  /** The list is complete: show what is waiting, or replace the old list with the new one. */
+  private settle(): void {
+    if (this.incoming === null) {
+      this.flush();
+      return;
+    }
+    const next = this.incoming;
+    this.incoming = null;
+    this.replaceAll(next);
+  }
+
+  private flush(): void {
+    if (this.flushTimer !== null) clearTimeout(this.flushTimer);
+    this.flushTimer = null;
+    const added = this.pending;
+    if (added.length === 0) return;
+    this.pending = [];
+    this.all.set([...this.all(), ...added]);
+    this.sorted.set(mergeSorted(this.sorted(), added, this.compare()));
+  }
+
+  /** Photos that did not change stay the same objects: their tiles are not drawn again. */
+  private replaceAll(next: readonly PhotoEntry[]): void {
+    const old = new Map(this.all().map((p) => [p.id, p]));
+    this.all.set(
+      next.map((p) => {
+        const known = old.get(p.id);
+        return known && same(known, p) ? known : p;
+      }),
+    );
+    this.resort();
+  }
+
+  private applyDiff(
+    added: readonly PhotoEntry[],
+    removed: readonly string[],
+    changed: readonly PhotoEntry[],
+  ): void {
+    if (added.length + removed.length + changed.length === 0) return;
+    const gone = new Set(removed);
+    const other = new Map(changed.map((p) => [p.id, p]));
+    for (const id of [...gone, ...other.keys()]) this.meta.delete(id);
+    const rest = this.all()
+      .filter((p) => !gone.has(p.id))
+      .map((p) => other.get(p.id) ?? p);
+    this.all.set([...rest, ...added]);
+    this.resort();
+  }
+
+  private compare() {
+    return comparator(this.sort(), this.sortDesc(), (id) => this.meta.get(id));
+  }
+
+  private resort(): void {
+    this.flush();
+    this.sorted.set([...this.all()].sort(this.compare()));
+  }
+
+  private async readMetadata(scanId: string): Promise<void> {
+    this.stopMetadata();
+    const listening = (this.metaListening = new AbortController());
+    try {
+      await this.api.readMetadata(
+        scanId,
+        (e) => {
+          if (!listening.signal.aborted) this.takeMeta(e);
+        },
+        listening.signal,
+      );
+    } catch {
+      // the order by date modified stays
+      if (!listening.signal.aborted) this.metaProgress.set(null);
+    }
+  }
+
+  private takeMeta(e: MetaEvent): void {
+    if (e.kind === 'progress') {
+      this.metaProgress.set({ done: e.done, total: e.total });
+      return;
+    }
+    if (e.kind === 'items') {
+      for (const { id, meta } of e.items) this.meta.set(id, meta);
+      if (Date.now() - this.sortedMetaAt < RESORT_MS) return;
+    } else {
+      this.metaProgress.set(null);
+    }
+    this.sortedMetaAt = Date.now();
+    this.metaVersion.update((v) => v + 1);
+  }
+
+  private stopMetadata(): void {
+    this.metaListening?.abort();
+    this.metaListening = null;
+    this.metaProgress.set(null);
+  }
+}
+
+function same(a: PhotoEntry, b: PhotoEntry): boolean {
+  return a.name === b.name && a.rel === b.rel && a.size === b.size && a.modifiedMs === b.modifiedMs;
+}

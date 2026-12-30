@@ -1,0 +1,280 @@
+@import '../node_modules/@guiexpert/table/css/main.css';
+@import './styles/ge-table-theme.css';
+@import './styles/tiles.css';
+
+/*
+ * Design tokens – the only place for colours, sizes and fonts. The colour scheme is
+ * `html[data-theme]` (A34, setting `appearance.theme`): `dark` (the default, `index.html` starts
+ * with it), `light`, `system`. New tokens go into EVERY block; `theme.spec.ts` checks that and
+ * the contrasts (WCAG AA). The large view stays dark in every scheme.
+ */
+:root {
+  color-scheme: light;
+  --color-bg: #f3f4f6;
+  --color-surface: #ffffff;
+  --color-surface-2: #eceef2;
+  --color-hover: #e3e6ec;
+  --color-text: #1a1d23;
+  --color-text-muted: #596070;
+  --color-border: #d4d8df;
+  --color-accent: #2563eb;
+  --color-accent-text: #ffffff;
+  --color-focus: #2563eb;
+  --color-error: #b42318;
+  --color-warning: #855600;
+  --color-backdrop: rgb(15 18 25 / 45%);
+  --shadow-popup: 0 10px 30px rgb(0 0 0 / 20%);
+  --color-grid-bg: #dfe2e7;
+  --color-grid-text: #23272f;
+  --color-grid-text-muted: #505868;
+  --color-tile: #d2d6dd;
+  --color-tile-hover: #c6cbd4;
+  --color-badge-bg: rgb(13 14 17 / 78%);
+  --color-badge-text: #f2f4f7;
+  --color-viewer-bg: #08090b;
+  --color-viewer-text: #dfe3ea;
+  --color-viewer-bar: rgb(21 23 28 / 88%);
+
+  --font-ui: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, sans-serif;
+  --font-size: 13px;
+  --font-size-small: 12px;
+  --font-size-heading: 15px;
+  --radius: 5px;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --control-height: 28px;
+  --toolbar-height: 44px;
+  --statusbar-height: 30px;
+  --inspector-width: 280px;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root[data-theme='system'],
+  :root:not([data-theme]) {
+    color-scheme: dark;
+    --color-bg: #0d0e11;
+    --color-surface: #15171c;
+    --color-surface-2: #1c1f26;
+    --color-hover: #262a33;
+    --color-text: #e4e7ec;
+    --color-text-muted: #98a1b0;
+    --color-border: #282c35;
+    --color-accent: #3b82f6;
+    --color-accent-text: #0a0f18;
+    --color-focus: #3b82f6;
+    --color-error: #f97066;
+    --color-warning: #f2b84b;
+    --color-backdrop: rgb(0 0 0 / 60%);
+    --shadow-popup: 0 10px 30px rgb(0 0 0 / 60%);
+    --color-grid-bg: #0d0e11;
+    --color-grid-text: #c9ced8;
+    --color-grid-text-muted: #98a1b0;
+    --color-tile: #17191f;
+    --color-tile-hover: #1f222a;
+    --color-badge-bg: rgb(13 14 17 / 78%);
+    --color-badge-text: #f2f4f7;
+    --color-viewer-bg: #08090b;
+    --color-viewer-text: #dfe3ea;
+    --color-viewer-bar: rgb(21 23 28 / 88%);
+  }
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --color-bg: #0d0e11;
+  --color-surface: #15171c;
+  --color-surface-2: #1c1f26;
+  --color-hover: #262a33;
+  --color-text: #e4e7ec;
+  --color-text-muted: #98a1b0;
+  --color-border: #282c35;
+  --color-accent: #3b82f6;
+  --color-accent-text: #0a0f18;
+  --color-focus: #3b82f6;
+  --color-error: #f97066;
+  --color-warning: #f2b84b;
+  --color-backdrop: rgb(0 0 0 / 60%);
+  --shadow-popup: 0 10px 30px rgb(0 0 0 / 60%);
+  --color-grid-bg: #0d0e11;
+  --color-grid-text: #c9ced8;
+  --color-grid-text-muted: #98a1b0;
+  --color-tile: #17191f;
+  --color-tile-hover: #1f222a;
+  --color-badge-bg: rgb(13 14 17 / 78%);
+  --color-badge-text: #f2f4f7;
+  --color-viewer-bg: #08090b;
+  --color-viewer-text: #dfe3ea;
+  --color-viewer-bar: rgb(21 23 28 / 88%);
+}
+
+/* fingers need more room than a pointer (E15) */
+@media (pointer: coarse) {
+  :root {
+    --control-height: 44px;
+    --toolbar-height: 52px;
+    --statusbar-height: 48px;
+  }
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+
+body {
+  background: var(--color-bg);
+  color: var(--color-text);
+  font-family: var(--font-ui);
+  font-size: var(--font-size);
+  font-variant-numeric: tabular-nums;
+  -webkit-text-size-adjust: 100%;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 1px;
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  height: var(--control-height);
+  padding: 0 var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface-2);
+  color: var(--color-text);
+  font: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+
+  &:hover:not(:disabled) {
+    background: var(--color-hover);
+  }
+
+  &.primary {
+    border-color: var(--color-accent);
+    background: var(--color-accent);
+    color: var(--color-accent-text);
+  }
+
+  &:disabled {
+    opacity: 0.45;
+    cursor: default;
+  }
+}
+
+/* an icon without a frame; pressed or open = accent colour */
+.btn.quiet {
+  min-width: var(--control-height);
+  padding: 0 var(--space-1);
+  border-color: transparent;
+  background: transparent;
+  color: var(--color-text-muted);
+
+  &:hover:not(:disabled) {
+    background: var(--color-hover);
+    color: var(--color-text);
+  }
+
+  &[aria-pressed='true'],
+  &[aria-expanded='true'] {
+    background: var(--color-hover);
+    color: var(--color-accent);
+  }
+}
+
+/* a few choices next to each other */
+.segmented {
+  display: inline-flex;
+
+  .btn {
+    border-radius: 0;
+    color: var(--color-text-muted);
+  }
+
+  .btn:not(:first-child) {
+    margin-left: -1px;
+  }
+
+  .btn:first-child {
+    border-radius: var(--radius) 0 0 var(--radius);
+  }
+
+  .btn:last-child {
+    border-radius: 0 var(--radius) var(--radius) 0;
+  }
+
+  .btn[aria-pressed='true'] {
+    background: var(--color-hover);
+    color: var(--color-text);
+  }
+
+  .btn:focus-visible {
+    z-index: 1;
+  }
+}
+
+.input {
+  height: var(--control-height);
+  padding: 0 var(--space-2);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-bg);
+  color: var(--color-text);
+  font: inherit;
+
+  &::placeholder {
+    color: var(--color-text-muted);
+    opacity: 1;
+  }
+}
+
+/* Safari zooms into fields with smaller text */
+@media (pointer: coarse) {
+  .input {
+    font-size: 16px;
+  }
+}
+
+input[type='checkbox'],
+input[type='radio'],
+input[type='range'] {
+  accent-color: var(--color-accent);
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

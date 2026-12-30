@@ -1,0 +1,6 @@
+{
+  "global": { "Mod+Ctrl+f": "view.fullscreen", "Mod+q": "app.quit" },
+  "tree": {},
+  "grid": {},
+  "viewer": {}
+}

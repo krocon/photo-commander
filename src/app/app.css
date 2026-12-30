@@ -1,0 +1,95 @@
+:host {
+  display: grid;
+  grid-template:
+    'menu menu menu' auto
+    'toolbar toolbar toolbar' auto
+    'sidebar grid inspector' minmax(0, 1fr)
+    'status status status' auto
+    / auto minmax(0, 1fr) auto;
+  position: relative;
+  height: 100dvh;
+  overflow: hidden;
+}
+
+app-menu-bar {
+  grid-area: menu;
+}
+
+app-toolbar {
+  grid-area: toolbar;
+}
+
+app-sidebar {
+  grid-area: sidebar;
+  min-height: 0;
+}
+
+app-photo-grid {
+  grid-area: grid;
+}
+
+app-inspector {
+  grid-area: inspector;
+  min-height: 0;
+}
+
+app-status-bar {
+  grid-area: status;
+}
+
+/* the large view lies over everything but the inspector, which stays docked beside it (A31) */
+app-viewer {
+  grid-area: 1 / 1 / -1 / 3;
+  z-index: 20;
+}
+
+:host(.viewing) app-inspector {
+  grid-row: 1 / -1;
+  z-index: 21;
+}
+
+/* a narrow window: panels lie over the grid or the photo */
+:host(.narrow) {
+  app-sidebar,
+  app-inspector {
+    position: absolute;
+    inset-block: 0;
+    z-index: 30;
+    box-shadow: var(--shadow-popup);
+  }
+
+  app-sidebar {
+    left: 0;
+  }
+
+  app-inspector {
+    right: 0;
+  }
+
+  app-viewer {
+    grid-column: 1 / -1;
+  }
+}
+
+.scrim {
+  position: absolute;
+  inset: 0;
+  z-index: 29;
+  background: var(--color-backdrop);
+}
+
+.restarted {
+  position: absolute;
+  inset: auto 0 var(--space-5);
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  justify-self: center;
+  gap: var(--space-3);
+  margin: 0;
+  padding: var(--space-2) var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface-2);
+  box-shadow: var(--shadow-popup);
+}

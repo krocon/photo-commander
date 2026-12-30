@@ -1,0 +1,47 @@
+@if (htmlMenu && !layout.focusMode()) {
+  <app-menu-bar [inert]="viewer.open()" />
+}
+@if (!layout.focusMode()) {
+  <app-toolbar [inert]="viewer.open()" />
+}
+@if (layout.sidebar()) {
+  <app-sidebar [inert]="viewer.open()" />
+}
+<app-photo-grid [inert]="viewer.open()" />
+@if (!layout.focusMode()) {
+  <app-status-bar [inert]="viewer.open()" />
+}
+@if (viewer.open()) {
+  <app-viewer />
+}
+@if (layout.overlay()) {
+  <!-- the keyboard closes the panel with Esc -->
+  <div class="scrim" aria-hidden="true" (pointerdown)="layout.closeOverlay()"></div>
+}
+@if (layout.inspector()) {
+  <app-inspector />
+}
+@if (status.restarted()) {
+  <p class="restarted" role="alert">
+    {{ t.restarted }}
+    <button type="button" class="btn primary" (click)="status.reload()">{{ t.reload }}</button>
+  </p>
+}
+@switch (dialogs.open()) {
+  @case ('palette') {
+    <app-command-palette />
+  }
+  @case ('shortcuts') {
+    <app-shortcuts-dialog />
+  }
+  @case ('settings') {
+    <app-settings-dialog />
+  }
+  @case ('about') {
+    <app-about-dialog />
+  }
+  @case ('folderPicker') {
+    <app-folder-picker />
+  }
+}
+<app-notices />

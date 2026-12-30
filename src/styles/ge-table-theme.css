@@ -1,0 +1,19 @@
+/*
+ * Bridge to the GuiExpert Table: the only place where its `--ge-table-*` variables are set. In
+ * the grid the table lays out and draws the frame of the focused tile; every colour is a token.
+ */
+app-photo-grid .tiles {
+  --ge-table-bg: transparent;
+  --ge-table-body-center-bg: transparent;
+  --ge-table-row-even-bg: transparent;
+  --ge-table-row-odd-bg: transparent;
+  --ge-table-hover-row-bg: transparent;
+  --ge-table-hover-column-bg: transparent;
+  --ge-table-selection-bg: transparent;
+  --ge-table-body-center-text: var(--color-grid-text);
+  --ge-table-focus-outline-color: var(--color-focus);
+  --ge-table-border: transparent;
+  --ge-table-body-center-horizontal-border: transparent;
+  --ge-table-body-center-vertical-border: transparent;
+  --ge-table-footer-center-horizontal-border: transparent;
+}
