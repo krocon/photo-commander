@@ -4,7 +4,7 @@ Schneller, **strikt lesender** Foto-Betrachter: Ordner als Raster, Großansicht,
 (macOS, Windows, Linux) und axum-Server für Docker/Unraid; eine Angular-Oberfläche für beide.
 Autor: Marc Kronberg · https://github.com/krocon/photo-commander · MIT
 
-Nachschlagen: Entscheidungen `docs/architecture.md` (A1–A44) und `prompts/001-mvp.design.md` (E1–E20); im Code stehen nur die
+Nachschlagen: Entscheidungen `docs/architecture.md` (A1–A45) und `prompts/001-mvp.design.md` (E1–E20); im Code stehen nur die
 Kürzel. Betrieb `docs/server.md`, `docs/unraid.md`, Release `docs/release.md`.
 
 ## Regeln, die immer gelten
@@ -22,6 +22,8 @@ Kürzel. Betrieb `docs/server.md`, `docs/unraid.md`, Release `docs/release.md`.
 - Jeder sichtbare Text steht in einem Katalog `*-texts.ts` + `*-texts.de.ts`. Jede Funktion ist eine Aktion im
   `action-catalog.ts` und per Tastatur erreichbar.
 - `src-tauri/vendor/craft` nie von Hand ändern, nur über `pnpm vendor:craft` (`src-tauri/vendor/craft/SOURCE.md`).
+- Nach jeder Änderung an `site/` die Seite nach `../astro-krocon-de/public/products/photo-commander` abgleichen (Befehl unten);
+  nur dieser eine Ordner, im Astro-Repo nichts committen oder pushen.
 - Push nur nach ausdrücklicher Freigabe, nie `--force`. Conventional Commits.
 
 ## Befehle (pnpm 10, Node ≥ 22.22.3, Rust ≥ 1.95)
@@ -35,6 +37,7 @@ Kürzel. Betrieb `docs/server.md`, `docs/unraid.md`, Release `docs/release.md`.
 | Server bauen | `pnpm server:build` → `src-tauri/target/release/photo-commander-server` |
 | Container | `docker build -t photo-commander:dev .`, dann `docker/smoke-test.sh photo-commander:dev` |
 | Lizenzhinweise | `pnpm notices` nach jeder Änderung an Abhängigkeiten |
+| Promo-Seite abgleichen | `rsync -a --delete --exclude README.md --exclude tools --exclude .DS_Store site/ ../astro-krocon-de/public/products/photo-commander/` |
 
 ## Aufbau
 

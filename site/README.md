@@ -15,12 +15,15 @@ Prettier und das Docker-Image sehen diesen Ordner nicht an.
 
 ## Hochladen
 
-Alles außer `README.md` und `tools/` in den Ordner `/products/photo-commander` des Webspaces kopieren. Alle Pfade in der Seite
-sind relativ, Serverlogik gibt es keine. In einem Rutsch zusammenstellen:
+Die Seite kommt über das Astro-Projekt von krocon.de auf den Webspace: Alles unter dessen `public/` wird veröffentlicht. Nach
+**jeder** Änderung hier dorthin abgleichen, ohne `README.md` und `tools/`. Im Wurzelordner von Photo Commander:
 
 ```bash
-rsync -a --delete --exclude README.md --exclude tools --exclude .DS_Store site/ /pfad/zu/products/photo-commander/
+rsync -a --delete --exclude README.md --exclude tools --exclude .DS_Store site/ ../astro-krocon-de/public/products/photo-commander/
 ```
+
+`--delete` räumt nur in diesem einen Ordner auf; geändert wird immer hier, nie dort. Committet und veröffentlicht wird im
+Astro-Projekt von Hand. Alle Pfade in der Seite sind relativ, Serverlogik gibt es keine.
 
 Lokal ansehen: `python3 -m http.server 4899 --bind 127.0.0.1 --directory site`, dann <http://127.0.0.1:4899/>.
 
