@@ -23,6 +23,11 @@
   display: block;
   flex: 1;
   min-height: 0;
+
+  /* the frame of the focused tile shows where the keyboard is */
+  &:focus-visible {
+    outline: none;
+  }
 }
 
 .blank {

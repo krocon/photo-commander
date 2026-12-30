@@ -35,6 +35,9 @@ import { TileRenderer } from './tile-renderer';
 import { TileRetries } from './tile-retries';
 import { NAME_HEIGHT, tileRatio } from './tile-size';
 
+/** The table has laid out its tiles anew this long after the last change of its width (ms). */
+const REFLOW_MS = 150;
+
 /** Moving on quickly is not announced photo by photo (ms). */
 const SAY_MS = 350;
 
@@ -72,8 +75,8 @@ const TABLE_KEYS = {
   styleUrl: './photo-grid.css',
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: {
-    '(wheel)': 'follow = false',
-    '(pointerdown)': 'follow = false',
+    '(wheel)': 'scrolled()',
+    '(pointerdown)': 'scrolled()',
   },
 })
 export class PhotoGrid {
@@ -92,7 +95,9 @@ export class PhotoGrid {
   private readonly focusModel = new FocusModel('cell');
   private readonly retries = new TileRetries();
   /** The cursor is kept in view while photos still arrive, until somebody scrolls. */
-  protected follow = false;
+  private follow = false;
+  /** Somebody scrolled away from the cursor: another tile size does not bring it back. */
+  private away = false;
   private sayTimer: ReturnType<typeof setTimeout> | undefined;
 
   private readonly fill = computed(() => {
@@ -166,7 +171,21 @@ export class PhotoGrid {
     // size, names, badges, numbers, other images: draw the tiles again
     effect(() => {
       const fill = this.fill();
-      untracked(() => this.tableApi()?.setCoverGridFill(fill));
+      untracked(() => {
+        this.tableApi()?.setCoverGridFill(fill);
+        this.showCursor();
+      });
+    });
+    // more or fewer tiles in a row move the cursor's tile up or down
+    let reflow: ReturnType<typeof setTimeout> | undefined;
+    const resized = new ResizeObserver(() => {
+      clearTimeout(reflow);
+      reflow = setTimeout(() => this.showCursor(), REFLOW_MS);
+    });
+    resized.observe(this.host.nativeElement);
+    destroyRef.onDestroy(() => {
+      resized.disconnect();
+      clearTimeout(reflow);
     });
     effect(() => {
       const shown = [
@@ -218,11 +237,17 @@ export class PhotoGrid {
   }
 
   protected onFocusChanged(model: FocusModelIf): void {
+    this.away = false;
     const [row, column] = model.getFocus();
     const item = row < 0 ? undefined : this.model.bodyModel.getValueAt(row, column);
     if (item && keyOfItem(item) !== untracked(this.store.cursor)) {
       this.store.setCursor(keyOfItem(item));
     }
+  }
+
+  protected scrolled(): void {
+    this.follow = false;
+    this.away = true;
   }
 
   /** Enter, Space or a double click. */
@@ -266,6 +291,12 @@ export class PhotoGrid {
     if (changed) api.repaint();
   }
 
+  private showCursor(): void {
+    const index = untracked(this.store.cursorIndex);
+    if (this.away || index < 0 || !untracked(this.store.cursorChosen)) return;
+    this.tableApi()?.ensureRowIsVisible(Math.floor(index / this.model.getColumnCount()));
+  }
+
   private thumbUrl(photo: PhotoEntry): string {
     const px = this.model.bodyModel.coverWidth * (globalThis.devicePixelRatio || 1);
     const scanId = untracked(this.store.opened)?.scanId ?? '';
@@ -277,10 +308,5 @@ export class PhotoGrid {
     if (!this.retries.failed(this.thumbUrl(photo), again) || !scanId) return;
     // an error does not tell its reason: a forgotten scan is the one we can do something about
     this.store.imagesLost(scanId);
-  }
-
-  /** For tests and the drop of focus after a dialog. */
-  get element(): HTMLElement {
-    return this.host.nativeElement;
   }
 }
