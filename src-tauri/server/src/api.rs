@@ -1,0 +1,728 @@
+//! The commands of the app over HTTP (A5): `POST /api/<command>` with the arguments as a JSON
+//! object – the same names and arguments as the Tauri commands of the desktop app, so the
+//! frontend calls both hosts alike. Thin: check the arguments, run [`AppCore`] on a blocking
+//! thread, turn an `FsError` into a status.
+//!
+//! Commands that report events (`open_folder`, `read_metadata`) answer with an event stream
+//! ([`crate::events`]); closing the connection is how a listener leaves. What needs a window or a
+//! desktop (the folder dialog and its recent folders, the file manager, other programs, full
+//! screen, the menu, quitting) does not exist here – nor a command that ends somebody's scan.
+//!
+//! From comic-commander-tauri `server/src/api.rs` (MIT, same author).
+
+use crate::events::{self, Outbox};
+use crate::server::{MAX_BODY, NAME, Server, VERSION};
+use axum::Json;
+use axum::body::Bytes;
+use axum::extract::{Path, Request, State};
+use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
+use pc_lib::app::AppCore;
+use pc_lib::error::{FsError, FsErrorCode};
+use pc_lib::listener::Listener;
+use pc_lib::model::CacheKind;
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
+use std::sync::Arc;
+use std::time::Duration;
+
+/// The HTTP status of a failed command. The body is the `FsError` – the frontend goes by its
+/// `code`, the status is for people with a network tab.
+pub fn status_of(code: FsErrorCode) -> StatusCode {
+    use FsErrorCode as C;
+    match code {
+        C::NotFound | C::UnknownScan | C::UnknownPhoto => StatusCode::NOT_FOUND,
+        C::InvalidPath
+        | C::NotADirectory
+        | C::OutsideLibrary
+        | C::OverlapsAppData
+        | C::InvalidMenu
+        | C::InvalidSettings => StatusCode::BAD_REQUEST,
+        C::PermissionDenied => StatusCode::FORBIDDEN,
+        C::UnsupportedFormat | C::UnsupportedImage | C::ImageTooLarge => {
+            StatusCode::UNPROCESSABLE_ENTITY
+        }
+        C::Busy => StatusCode::SERVICE_UNAVAILABLE,
+        C::NoHomeDirectory | C::Io | C::ProgramNotFound => StatusCode::INTERNAL_SERVER_ERROR,
+    }
+}
+
+fn failure(error: FsError) -> Response {
+    (status_of(error.code), Json(error)).into_response()
+}
+
+/// An answer for a request that is wrong in itself (unknown command, arguments that do not
+/// fit). No `FsError` code of the app – the frontend shows it as "something went wrong".
+fn refused(status: StatusCode, code: &str, message: String) -> Response {
+    (
+        status,
+        Json(serde_json::json!({ "code": code, "message": message })),
+    )
+        .into_response()
+}
+
+/// Runs blocking work off the async runtime.
+async fn blocking<T, F>(f: F) -> Result<T, FsError>
+where
+    T: Send + 'static,
+    F: FnOnce() -> Result<T, FsError> + Send + 'static,
+{
+    // a panic in the work: its text (paths, internals) is not for the client
+    tokio::task::spawn_blocking(f)
+        .await
+        .map_err(|_| FsError::new(FsErrorCode::Io, "the command failed", None))?
+}
+
+/// The arguments of a command must have arrived by then. hyper's own timer only covers the
+/// request head: without this, a client that announces a body and never sends it would keep
+/// its connection for ever.
+const BODY_TIMEOUT: Duration = if cfg!(test) {
+    Duration::from_millis(300)
+} else {
+    Duration::from_secs(30)
+};
+
+/// The body of a command: at most [`MAX_BODY`] bytes, within [`BODY_TIMEOUT`].
+async fn read_body(request: Request) -> Result<Bytes, Box<Response>> {
+    let body = axum::body::to_bytes(request.into_body(), MAX_BODY);
+    match tokio::time::timeout(BODY_TIMEOUT, body).await {
+        Err(_) => Err(Box::new(refused(
+            StatusCode::REQUEST_TIMEOUT,
+            "timeout",
+            "the request body did not arrive in time".into(),
+        ))),
+        Ok(Err(_)) => Err(Box::new(refused(
+            StatusCode::PAYLOAD_TOO_LARGE,
+            "bad_request",
+            "the request body is too big".into(),
+        ))),
+        Ok(Ok(bytes)) => Ok(bytes),
+    }
+}
+
+/// A command with a plain answer.
+async fn run<T, F>(f: F) -> Response
+where
+    T: Serialize + Send + 'static,
+    F: FnOnce() -> Result<T, FsError> + Send + 'static,
+{
+    match blocking(f).await {
+        Ok(value) => Json(value).into_response(),
+        Err(e) => failure(e),
+    }
+}
+
+/// The browser as a listener: until its connection is gone.
+fn listener<E: Serialize + 'static>(outbox: Arc<Outbox>) -> Arc<Listener<E>> {
+    let stream = outbox.clone();
+    Listener::new(move |e: E| outbox.send(&e), move || stream.is_open())
+}
+
+/// A command that reports events: `f` gets the queue of its stream. A command that fails
+/// answers like any other (status + `FsError`).
+async fn stream<T, F>(server: &Server, f: F) -> Response
+where
+    T: Serialize + Send + 'static,
+    F: FnOnce(Arc<Outbox>) -> Result<T, FsError> + Send + 'static,
+{
+    let Some(permit) = server.stream_permit() else {
+        return failure(FsError::new(
+            FsErrorCode::Busy,
+            "too many event streams",
+            None,
+        ));
+    };
+    let (outbox, mut stream) = events::channel(permit);
+    match blocking(move || f(outbox)).await {
+        Ok(value) => {
+            stream.result(&value);
+            events::response(stream)
+        }
+        Err(e) => failure(e),
+    }
+}
+
+#[derive(Deserialize)]
+struct ListFolders {
+    #[serde(default)]
+    path: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct OpenFolder {
+    path: String,
+    recursive: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Scan {
+    scan_id: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Photo {
+    scan_id: String,
+    photo_id: String,
+}
+
+#[derive(Deserialize)]
+struct SaveSettings {
+    settings: serde_json::Map<String, serde_json::Value>,
+}
+
+#[derive(Deserialize)]
+struct ClearCache {
+    what: CacheKind,
+}
+
+/// The arguments of a command; no body = no arguments.
+fn args<T: DeserializeOwned>(body: &Bytes) -> Result<T, Box<Response>> {
+    let bytes: &[u8] = if body.is_empty() { b"{}" } else { body };
+    serde_json::from_slice(bytes).map_err(|e| {
+        Box::new(refused(
+            StatusCode::BAD_REQUEST,
+            "bad_request",
+            format!("arguments do not fit: {e}"),
+        ))
+    })
+}
+
+/// `GET /api/health`: for the container's health check and for pages that want to know whether
+/// the server was started again. No password, nothing about the photos.
+pub async fn health(State(server): State<Arc<Server>>) -> Response {
+    Json(serde_json::json!({
+        "status": "ok",
+        "version": VERSION,
+        "instance": server.instance,
+    }))
+    .into_response()
+}
+
+/// `POST /api/<command>`.
+pub async fn command(
+    State(server): State<Arc<Server>>,
+    Path(name): Path<String>,
+    request: Request,
+) -> Response {
+    let body = match read_body(request).await {
+        Ok(body) => body,
+        Err(response) => return *response,
+    };
+    let core: Arc<AppCore> = server.core.clone();
+    macro_rules! args {
+        ($t:ty) => {
+            match args::<$t>(&body) {
+                Ok(a) => a,
+                Err(response) => return *response,
+            }
+        };
+    }
+    match name.as_str() {
+        "get_app_info" => Json(pc_lib::about::app_info(NAME, VERSION)).into_response(),
+        "load_library" => run(move || Ok(core.load_library())).await,
+        "list_folders" => {
+            let a = args!(ListFolders);
+            run(move || core.list_folders(a.path.as_deref())).await
+        }
+        "open_folder" => {
+            let a = args!(OpenFolder);
+            stream(&server, move |out| {
+                core.open_folder(&a.path, a.recursive, listener(out))
+            })
+            .await
+        }
+        "read_metadata" => {
+            let a = args!(Scan);
+            stream(&server, move |out| {
+                core.read_metadata(&a.scan_id, listener(out))
+            })
+            .await
+        }
+        "photo_info" => {
+            let a = args!(Photo);
+            run(move || core.photo_info(&a.scan_id, &a.photo_id)).await
+        }
+        "load_settings" => run(move || Ok(core.load_settings())).await,
+        "save_settings" => {
+            let a = args!(SaveSettings);
+            run(move || core.save_settings(a.settings)).await
+        }
+        "cache_usage" => run(move || Ok(core.cache_usage())).await,
+        "clear_cache" => {
+            let a = args!(ClearCache);
+            run(move || core.clear_cache(a.what)).await
+        }
+        "load_keymap_overrides" => run(move || Ok(core.load_keymap_overrides())).await,
+        other => refused(
+            StatusCode::NOT_FOUND,
+            "unknown_command",
+            format!("no command {other:?}"),
+        ),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::server::testing::*;
+    use axum::body::Body;
+    use axum::http::Request;
+    use http_body_util::BodyExt;
+    use serde_json::{Value, json};
+
+    /// The frames of an event stream, read until it ends: `(event, data)`.
+    async fn frames(response: Response) -> Vec<(String, Value)> {
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(response.headers()["content-type"], "text/event-stream");
+        assert_eq!(response.headers()["x-accel-buffering"], "no");
+        let body = tokio::time::timeout(Duration::from_secs(60), response.into_body().collect())
+            .await
+            .expect("the stream ends")
+            .unwrap()
+            .to_bytes();
+        let text = String::from_utf8(body.to_vec()).unwrap();
+        text.split("\n\n")
+            .filter(|f| !f.trim().is_empty() && !f.starts_with(':'))
+            .map(|frame| {
+                let (mut event, mut data) = (String::new(), String::new());
+                for line in frame.lines() {
+                    if let Some(v) = line.strip_prefix("event: ") {
+                        event = v.to_owned();
+                    } else if let Some(v) = line.strip_prefix("data: ") {
+                        data.push_str(v);
+                    }
+                }
+                (event, serde_json::from_str(&data).unwrap_or(Value::Null))
+            })
+            .collect()
+    }
+
+    fn kinds(frames: &[(String, Value)]) -> Vec<String> {
+        frames
+            .iter()
+            .filter(|(e, _)| e == "message")
+            .map(|(_, d)| d["kind"].as_str().unwrap_or_default().to_owned())
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn the_way_of_a_photo_from_folder_to_image() {
+        let t = server();
+        std::fs::create_dir(t.lib.join("Sommer 2025")).unwrap();
+        let path = t.lib.join("Sommer 2025").join("Hütte 🦸 01.jpg");
+        std::fs::write(&path, jpeg(40, 60, 1)).unwrap();
+        let (status, info) = t.call("get_app_info", json!({})).await;
+        assert_eq!(
+            (status, info["name"].as_str()),
+            (StatusCode::OK, Some("Photo Commander"))
+        );
+        assert_eq!(info["version"], VERSION);
+
+        let (_, library) = t.call("load_library", Value::Null).await;
+        assert_eq!(
+            library,
+            json!({ "roots": [{ "path": t.lib, "name": "lib" }], "recent": [], "canPick": false })
+        );
+        // before the scan nobody knows how many photos there are
+        let (_, tree) = t.call("list_folders", json!({ "path": null })).await;
+        assert_eq!(
+            tree,
+            json!({ "path": "", "parent": null, "truncated": false,
+                "folders": [{ "path": t.lib, "name": "lib", "photos": null }] })
+        );
+
+        // scan: result first, the events of the walk, `end` when it is over
+        let args = json!({ "path": t.lib, "recursive": true });
+        let scan = frames(t.send(post("open_folder", args)).await).await;
+        let (event, opened) = &scan[0];
+        assert_eq!(event, "result");
+        assert_eq!(opened["folder"]["name"], "lib");
+        assert_eq!(opened["crumbs"].as_array().unwrap().len(), 1);
+        assert_eq!(opened["parent"], Value::Null);
+        assert_eq!(scan.last().unwrap().0, "end");
+        assert_eq!(kinds(&scan), ["started", "batch", "counts", "done"]);
+        let photo = &scan[2].1["photos"][0];
+        assert_eq!(photo["name"], "Hütte 🦸 01.jpg");
+        assert_eq!(photo["rel"], "Sommer 2025/Hütte 🦸 01.jpg");
+        assert_eq!(
+            (&photo["ext"], &photo["format"]),
+            (&json!("JPG"), &json!("jpeg"))
+        );
+        let (scan_id, photo_id) = (&opened["scanId"], &photo["id"]);
+
+        // now the tree has its numbers
+        let (_, tree) = t.call("list_folders", json!({ "path": t.lib })).await;
+        assert_eq!(tree["folders"][0]["photos"], 1);
+        let sub = tree["folders"][0]["path"].clone();
+        let (_, inner) = t.call("list_folders", json!({ "path": sub })).await;
+        assert_eq!(inner["parent"], json!(t.lib));
+
+        // metadata of all photos as events, details of one
+        let args = json!({ "scanId": scan_id });
+        let meta = frames(t.send(post("read_metadata", args)).await).await;
+        assert_eq!(meta[0], ("result".to_owned(), json!(1)));
+        assert_eq!(meta.last().unwrap().0, "end");
+        assert_eq!(kinds(&meta).last().unwrap(), "done");
+        let args = json!({ "scanId": scan_id, "photoId": photo_id });
+        let (status, info) = t.call("photo_info", args).await;
+        assert_eq!(status, StatusCode::OK, "{info}");
+        // not where the folder is mounted
+        assert_eq!(info["location"], "lib/Sommer 2025/Hütte 🦸 01.jpg");
+
+        // the second time the list comes from the cache; every answer has the security headers
+        let args = json!({ "path": t.lib, "recursive": true });
+        let again = t.send(post("open_folder", args)).await;
+        assert!(again.headers().contains_key("content-security-policy"));
+        assert_eq!(again.headers()["x-content-type-options"], "nosniff");
+        assert_eq!(
+            again.headers()["cross-origin-resource-policy"],
+            "same-origin"
+        );
+        assert_eq!(
+            kinds(&frames(again).await),
+            ["cached", "started", "counts", "done"]
+        );
+    }
+
+    /// Two browsers look at the same folder; one tab is closed.
+    #[tokio::test]
+    async fn a_closed_connection_ends_only_its_own_listening() {
+        let t = server();
+        for i in 0..300 {
+            let dir = t.lib.join(format!("d{i}"));
+            std::fs::create_dir(&dir).unwrap();
+            std::fs::write(dir.join("a.jpg"), b"x").unwrap();
+        }
+        let args = json!({ "path": t.lib, "recursive": true });
+        let leaves = t.send(post("open_folder", args.clone())).await;
+        let stays = t.send(post("open_folder", args)).await;
+        drop(leaves);
+        assert!(kinds(&frames(stays).await).contains(&"done".to_owned()));
+        for _ in 0..200 {
+            if t.server.core.is_idle() {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        panic!("a scan is left over");
+    }
+
+    #[tokio::test]
+    async fn errors_have_a_status_and_the_fs_error() {
+        let t = server();
+        std::fs::write(t.lib.join("a.jpg"), b"x").unwrap();
+        let above = t.lib.parent().unwrap();
+        // as text: joining would resolve the ".." of a Windows path
+        let sep = std::path::MAIN_SEPARATOR;
+        let up = format!("{}{sep}..{sep}web", t.lib.display());
+        let unknown = json!({ "scanId": "0123456789abcdef", "photoId": "0123456789abcdef" });
+        for (command, args, status, code) in [
+            (
+                "list_folders",
+                json!({ "path": above }),
+                400,
+                "outside_library",
+            ),
+            (
+                "list_folders",
+                json!({ "path": "relative" }),
+                400,
+                "invalid_path",
+            ),
+            ("list_folders", json!({ "path": up }), 400, "invalid_path"),
+            (
+                "list_folders",
+                json!({ "path": t.lib.join("gone") }),
+                404,
+                "not_found",
+            ),
+            (
+                "list_folders",
+                json!({ "path": t.lib.join("a.jpg") }),
+                400,
+                "not_a_directory",
+            ),
+            (
+                "open_folder",
+                json!({ "path": above, "recursive": true }),
+                400,
+                "outside_library",
+            ),
+            ("read_metadata", unknown.clone(), 404, "unknown_scan"),
+            ("photo_info", unknown, 404, "unknown_scan"),
+            // wrong in itself
+            ("open_folder", json!({}), 400, "bad_request"),
+            (
+                "save_settings",
+                json!({ "settings": 7 }),
+                400,
+                "bad_request",
+            ),
+            ("clear_cache", json!({ "what": "/etc" }), 400, "bad_request"),
+        ] {
+            let (got, e) = t.call(command, args.clone()).await;
+            assert_eq!(
+                (got.as_u16(), e["code"].as_str()),
+                (status, Some(code)),
+                "{command} {args}"
+            );
+        }
+        // what needs a desktop does not exist here
+        for desktop in [
+            "pick_start_folder",
+            "use_recent_folder",
+            "cancel_stream",
+            "reveal_photo",
+            "open_photo_external",
+            "toggle_fullscreen",
+            "is_fullscreen",
+            "set_app_menu",
+            "set_window_theme",
+            "quit_app",
+            "nonsense",
+        ] {
+            let (status, e) = t.call(desktop, json!({ "id": "x" })).await;
+            assert_eq!(
+                (status, e["code"].as_str()),
+                (StatusCode::NOT_FOUND, Some("unknown_command")),
+                "{desktop}"
+            );
+        }
+        // commands are POST
+        let (status, _) = t.fetch(get("/api/load_library")).await;
+        assert_eq!(
+            status,
+            StatusCode::FORBIDDEN,
+            "no command without our header"
+        );
+    }
+
+    /// Links that lead out of the photo folder: neither listed nor entered.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn links_lead_nowhere() {
+        use std::os::unix::fs::symlink;
+        let t = server();
+        let outside = t.lib.parent().unwrap().join("outside");
+        std::fs::create_dir(&outside).unwrap();
+        std::fs::write(outside.join("secret.jpg"), b"s").unwrap();
+        symlink(&outside, t.lib.join("dir")).unwrap();
+        symlink(outside.join("secret.jpg"), t.lib.join("leak.jpg")).unwrap();
+        let args = json!({ "path": t.lib, "recursive": true });
+        let scan = frames(t.send(post("open_folder", args)).await).await;
+        assert_eq!(kinds(&scan), ["started", "counts", "done"]);
+        let (_, tree) = t.call("list_folders", json!({ "path": t.lib })).await;
+        assert_eq!(tree["folders"], json!([]));
+        let (_, e) = t
+            .call("list_folders", json!({ "path": t.lib.join("dir") }))
+            .await;
+        assert_eq!(e["code"], "outside_library");
+        let scan_id = pc_lib::scan::scan_id(&t.lib, true);
+        let leak = pc_lib::scan::photo_id(&t.lib.join("leak.jpg"));
+        for url in [
+            format!("/thumb/{scan_id}.{leak}.256"),
+            format!("/download/{scan_id}.{leak}"),
+        ] {
+            assert_eq!(t.fetch(get(&url)).await.0, StatusCode::NOT_FOUND);
+        }
+    }
+
+    /// A body that is announced but never arrives does not hold its place.
+    #[tokio::test]
+    async fn a_body_that_never_arrives_is_given_up() {
+        use std::pin::Pin;
+        use std::task::{Context, Poll};
+        /// One byte, then silence.
+        struct Stalled(bool);
+        impl futures_core::Stream for Stalled {
+            type Item = Result<Bytes, std::io::Error>;
+            fn poll_next(
+                mut self: Pin<&mut Self>,
+                _: &mut Context<'_>,
+            ) -> Poll<Option<Self::Item>> {
+                if std::mem::replace(&mut self.0, true) {
+                    Poll::Pending
+                } else {
+                    Poll::Ready(Some(Ok(Bytes::from_static(b"{"))))
+                }
+            }
+        }
+        let t = server();
+        let mut request = post("load_library", json!({}));
+        *request.body_mut() = Body::from_stream(Stalled(false));
+        let started = std::time::Instant::now();
+        let (status, body) = t.fetch(request).await;
+        assert_eq!(status, StatusCode::REQUEST_TIMEOUT);
+        assert!(started.elapsed() < Duration::from_secs(10));
+        let e: Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(e["code"], "timeout");
+    }
+
+    /// What a panic says stays in the server.
+    #[tokio::test]
+    async fn a_panic_in_a_command_tells_the_client_nothing() {
+        let e = blocking::<(), _>(|| panic!("secret /config/path"))
+            .await
+            .unwrap_err();
+        assert_eq!(e.code, FsErrorCode::Io);
+        assert!(
+            !e.message.contains("secret") && !e.message.contains("panic"),
+            "{}",
+            e.message
+        );
+    }
+
+    #[tokio::test]
+    async fn a_body_that_is_too_big_is_refused() {
+        let t = server();
+        let path = "x".repeat(MAX_BODY + 1);
+        let (status, _) = t.fetch(post("list_folders", json!({ "path": path }))).await;
+        assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE);
+    }
+
+    #[tokio::test]
+    async fn settings_and_caches_of_the_server() {
+        let t = server();
+        let (status, loaded) = t.call("load_settings", json!({})).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(
+            loaded,
+            json!({ "settings": {}, "warnings": [], "persist": true })
+        );
+        let settings = json!({ "cache.thumbsGiB": 5, "cache.previewsGiB": 999 });
+        let (status, warnings) = t
+            .call("save_settings", json!({ "settings": settings }))
+            .await;
+        assert_eq!(status, StatusCode::OK, "{warnings}");
+        assert_eq!(
+            warnings,
+            json!([{ "code": "invalid_value", "key": "cache.previewsGiB", "file": null }])
+        );
+        let (_, loaded) = t.call("load_settings", json!({})).await;
+        assert_eq!(loaded["settings"], json!({ "cache.thumbsGiB": 5 }));
+        let (status, usage) = t.call("cache_usage", json!({})).await;
+        assert_eq!((status, &usage["thumbFiles"]), (StatusCode::OK, &json!(0)));
+        for what in ["thumbs", "previews", "all"] {
+            let (status, usage) = t.call("clear_cache", json!({ "what": what })).await;
+            assert_eq!(
+                (status, &usage["previewBytes"]),
+                (StatusCode::OK, &json!(0))
+            );
+        }
+        let (_, keymap) = t.call("load_keymap_overrides", json!({})).await;
+        assert_eq!(keymap, json!({ "bindings": {}, "warning": null }));
+    }
+
+    #[tokio::test]
+    async fn event_streams_are_limited() {
+        let t = server();
+        let held: Vec<_> = (0..events::MAX_STREAMS)
+            .map(|_| t.server.stream_permit().unwrap())
+            .collect();
+        let args = json!({ "path": t.lib, "recursive": false });
+        let (status, e) = t.call("open_folder", args.clone()).await;
+        assert_eq!(
+            (status, e["code"].as_str()),
+            (StatusCode::SERVICE_UNAVAILABLE, Some("busy"))
+        );
+        drop(held);
+        assert_eq!(t.fetch(post("open_folder", args)).await.0, StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn health_needs_nothing() {
+        let t = server_with(|c| c.password = Some("s3cret".into()));
+        let (status, body) = t.fetch(get("/api/health")).await;
+        assert_eq!(status, StatusCode::OK);
+        let health: Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(health["status"], "ok");
+        assert_eq!(health["version"], VERSION);
+        assert_eq!(health["instance"].as_str().unwrap().len(), 16);
+        // everything else asks for the password
+        let response = t.send(post("load_library", json!({}))).await;
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+        assert!(
+            response.headers()["www-authenticate"]
+                .to_str()
+                .unwrap()
+                .starts_with("Basic ")
+        );
+        let (status, _) = t.fetch(get("/")).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
+        let login = |password: &str| {
+            use base64::Engine;
+            let token =
+                base64::engine::general_purpose::STANDARD.encode(format!("marc:{password}"));
+            let mut req = post("load_library", json!({}));
+            req.headers_mut()
+                .insert("authorization", format!("Basic {token}").parse().unwrap());
+            req
+        };
+        let (status, _) = t.fetch(login("wrong")).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
+        let (status, _) = t.fetch(login("s3cret")).await;
+        assert_eq!(status, StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn foreign_hosts_and_pages_are_refused() {
+        let t = server();
+        let with = |name: &'static str, value: &'static str| {
+            let mut req = post("load_library", json!({}));
+            req.headers_mut().insert(name, value.parse().unwrap());
+            req
+        };
+        // DNS rebinding: the attacker's name points at the NAS
+        let (status, body) = t.fetch(with("host", "evil.example.com:8080")).await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        assert!(
+            String::from_utf8(body)
+                .unwrap()
+                .contains("PC_ALLOWED_HOSTS=evil.example.com")
+        );
+        let (status, _) = t
+            .fetch(
+                Request::get("/")
+                    .header("host", "evil.example.com")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "not even the page");
+        let (status, _) = t
+            .fetch(Request::get("/").body(Body::empty()).unwrap())
+            .await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "no host at all");
+        // another page sends a command or embeds an image
+        for (name, value) in [
+            ("sec-fetch-site", "cross-site"),
+            ("sec-fetch-site", "same-site"),
+            ("origin", "http://evil.example.com"),
+        ] {
+            let (status, _) = t.fetch(with(name, value)).await;
+            assert_eq!(status, StatusCode::FORBIDDEN, "{name}: {value}");
+        }
+        let mut plain = post("load_library", json!({}));
+        plain.headers_mut().remove(crate::guard::REQUEST_HEADER);
+        assert_eq!(t.fetch(plain).await.0, StatusCode::FORBIDDEN);
+        let image = Request::get("/thumb/0123456789abcdef.0123456789abcdef.256")
+            .header("host", "tower:8080")
+            .header("sec-fetch-site", "cross-site")
+            .body(Body::empty())
+            .unwrap();
+        assert_eq!(t.fetch(image).await.0, StatusCode::FORBIDDEN);
+        // an allowed name works
+        let allowed = server_with(|c| {
+            c.allowed_hosts =
+                crate::config::AllowedHosts::Private(vec!["photos.example.com".into()]);
+        });
+        let mut req = post("load_library", json!({}));
+        req.headers_mut()
+            .insert("host", "photos.example.com".parse().unwrap());
+        req.headers_mut()
+            .insert("origin", "https://photos.example.com".parse().unwrap());
+        assert_eq!(allowed.fetch(req).await.0, StatusCode::OK);
+    }
+}
