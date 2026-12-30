@@ -1,6 +1,6 @@
 [package]
 name = "photo-commander-server"
-version = "1.1.0"
+version = "1.2.0"
 description = "Photo Commander without a window: the photo viewer as an HTTP server for a NAS (Docker, Unraid)"
 authors = ["krocon"]
 license = "MIT"

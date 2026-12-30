@@ -139,6 +139,10 @@ try {
       await unfold('2025');
       await show('2025');
       await select('PHC_1622.jpg');
+      const at = await rect(`document.querySelector('app-photo-grid img[alt="PHC_1622.jpg"]')`);
+      await page.mouse(at.x, at.y, true, 'right');
+      await page.until(`document.querySelector('app-context-menu [role="menu"]')`);
+      await sleep(200);
     },
     /** Justified rows and nothing else. */
     async focus() {

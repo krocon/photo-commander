@@ -183,10 +183,10 @@ class Page {
     await sleep(60);
   }
 
-  async mouse(x, y, click = false) {
+  async mouse(x, y, click = false, button = 'left') {
     await this.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
     if (!click) return;
-    const press = { x, y, button: 'left', clickCount: 1 };
+    const press = { x, y, button, clickCount: 1 };
     await this.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...press });
     await this.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...press });
   }

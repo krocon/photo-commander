@@ -12,7 +12,7 @@ It runs in two ways, with the same interface:
 - as a **desktop app** for macOS, Windows and Linux,
 - as a **server** in a container on a NAS (Docker, Unraid): you open it in the browser.
 
-> **Status:** version 1.1.0. The desktop app has been used on macOS; the packages for Windows and Linux come from the build
+> **Status:** version 1.2.0. The desktop app has been used on macOS; the packages for Windows and Linux come from the build
 > server and have not been tried by hand yet. The container image runs on amd64 and arm64 and has been
 > tried on Unraid 7.4.1.
 
