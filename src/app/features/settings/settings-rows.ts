@@ -1,0 +1,30 @@
+import { SCHEMA, SettingKey, SettingScope } from '../../core/settings/settings.models';
+
+/** The sections of the settings dialog, in this order. */
+export const SECTIONS = ['general', 'library', 'grid', 'viewer', 'cache'] as const;
+export type Section = (typeof SECTIONS)[number];
+
+export const SECTION_KEYS = {
+  general: ['general.language', 'appearance.theme'],
+  library: ['library.recursive'],
+  grid: ['grid.tileWidth', 'grid.fit', 'grid.names', 'grid.badges', 'grid.folders'],
+  viewer: ['viewer.filmstrip', 'viewer.pinToolbar', 'viewer.space', 'viewer.interval'],
+  cache: ['cache.thumbsGiB', 'cache.previewsGiB'],
+} as const satisfies Record<Section, readonly SettingKey[]>;
+
+export type ShownKey = (typeof SECTION_KEYS)[Section][number];
+
+/** States of the view that are only remembered; a spec wants every key here or above. */
+export const NOT_SHOWN: readonly SettingKey[] = [
+  'library.lastFolder',
+  'library.sort',
+  'library.sortDesc',
+  'layout.sidebar',
+  'layout.inspector',
+  'layout.sidebarWidth',
+];
+
+/** Where the settings of a section are kept: a spec checks that no section mixes both. */
+export function scopeOf(section: Section): SettingScope {
+  return SCHEMA[SECTION_KEYS[section][0]].scope;
+}

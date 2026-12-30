@@ -1,0 +1,52 @@
+<div class="menubar" role="menubar" [attr.aria-label]="t.menuBar">
+  @for (m of menus(); track $index; let i = $index) {
+    <div class="top" role="none">
+      <button
+        type="button"
+        role="menuitem"
+        aria-haspopup="menu"
+        [id]="'pc-menu-' + i"
+        [attr.aria-expanded]="open() === i"
+        [tabindex]="i === current() ? 0 : -1"
+        (click)="toggle(i)"
+        (pointerenter)="hover(i)"
+        (keydown)="onTopKey($event, i)"
+      >
+        {{ m.label }}
+      </button>
+      @if (open() === i) {
+        <!-- the focus is on the items, their keys are handled here for all of them -->
+        <!-- eslint-disable-next-line @angular-eslint/template/interactive-supports-focus -->
+        <ul
+          class="menu"
+          role="menu"
+          [attr.aria-labelledby]="'pc-menu-' + i"
+          (keydown)="onMenuKey($event)"
+        >
+          @for (item of items(); track $index) {
+            @if (item.kind === 'separator') {
+              <li role="separator"></li>
+            } @else {
+              <!-- eslint-disable-next-line @angular-eslint/template/click-events-have-key-events -->
+              <li
+                tabindex="-1"
+                [attr.role]="role(item)"
+                [attr.aria-checked]="item.checked ?? null"
+                [attr.aria-disabled]="item.enabled ? null : 'true'"
+                (click)="choose(item)"
+              >
+                <span class="check">
+                  @if (item.checked) {
+                    <app-icon name="check" [size]="14" />
+                  }
+                </span>
+                <span>{{ item.label }}</span>
+                <kbd>{{ item.shortcut }}</kbd>
+              </li>
+            }
+          }
+        </ul>
+      }
+    </div>
+  }
+</div>
