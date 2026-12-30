@@ -3,6 +3,7 @@
 > **Stand:** Entwurf vom 30.12.2026, noch nicht freigegeben und noch nicht umgesetzt. Verträge, UI und Testplan des MVP:
 > [`prompts/001-mvp.design.md`](../prompts/001-mvp.design.md).
 > Vorbilder (gleicher Autor, MIT): `comic-commander-tauri` (**CC**) und `files-and-folders-tauri` (**FnF**).
+> Bild-Decoder: kopierte Crates aus [`storytold/craft-libs`](https://github.com/storytold/craft-libs) (**craft**, MIT OR Apache-2.0), siehe A40.
 
 Photo Commander zeigt Fotos direkt aus dem Dateisystem: als Raster und in einer Großansicht, ohne Import, ohne Katalog
 und ohne Bearbeitung. Die Foto-Ordner werden nur gelesen.
@@ -66,18 +67,20 @@ Ablage außerhalb der Foto-Ordner:
 | Nr. | Entscheidung | Begründung |
 |---|---|---|
 | A15 | Schemata `pcthumb` und `pcphoto`, im Server `/thumb` und `/photo`: `<scanId>.<photoId>.<größe>?v=<mtime>`. Erfolg `immutable`, Fehler `no-store` | kein Base64 über IPC, kein Pfad in der URL |
-| A16 | **Ein Decoder-Eingang** (`image/decode.rs`): Format nach Magic Bytes, Kopf vor den Pixeln, ≤ 16 384 px je Seite, ≤ 100 MP, Datei ≤ 256 MiB, `catch_unwind` | fremde Dateien sind feindlich (Vorlage FnF `duplicates/images.rs`) |
-| A17 | **Speicherbudget statt fester Platzzahl**: jeder Decoder reserviert seinen geschätzten Bedarf aus einem gemeinsamen Topf (768 MiB); ein einzelnes größeres Bild läuft allein | vier gleichzeitige 100-MP-Bilder bräuchten sonst über 1 GiB, auf einem NAS zu viel |
-| A18 | **HEIC/HEIF mit `zune-heic`** (reines Rust, MIT/Apache/Zlib), im Server und auf dem Desktop | iPhone-Fotos; Messung unten. Alternativen: `heic` ist AGPL, `libheif` ist C-Code für feindliche Dateien, ImageIO gibt es nur auf dem Mac |
-| A19 | **Kamera-RAW über eingebettete JPEGs** (FnF `images/raw.rs`), dazu CR3 über einen kleinen Box-Leser. Kein eigenes RAW-Entwickeln | schnell, fail-closed, keine C-Bibliothek |
-| A20 | **Orientierung genau einmal**: Thumbnails und skalierte Bilder sind fertig gedreht und tragen kein EXIF. Originale dreht der Browser. Bei HEIC dreht schon der Container (`irot`), die EXIF-Orientierung wird dort ignoriert | sonst doppelt gedrehte Fotos |
-| A21 | **Farbprofil bleibt**: das ICC-Profil (≤ 64 KiB) kommt in jedes erzeugte JPEG; Graustufen bleiben Graustufen; bei CMYK entfällt es | iPhone-Fotos sind Display P3, ohne Profil wären alle Thumbnails blasser als das Original |
-| A22 | Eigener EXIF-Leser (`image/exif.rs`) auf demselben begrenzten IFD-Leser wie RAW | ein Parser für JPEG, TIFF, RAW, HEIC, WebP und PNG; `kamadak-exif` liest TIFF-Dateien ganz in den Speicher |
+| A16 | **Ein Decoder-Eingang** (`image/decode.rs`): Format nach Magic Bytes, Kopf vor den Pixeln, ≤ 16 384 px je Seite, ≤ 100 MP, Datei ≤ 256 MiB, `catch_unwind` | fremde Dateien sind feindlich (Vorlage FnF `duplicates/images.rs`). Dahinter wählt eine Funktion die craft-Crate; nur `image/{decode,raw,meta}.rs` kennen sie |
+| A17 | **Speicherbudget statt fester Platzzahl**: jeder Decoder reserviert seinen geschätzten Bedarf aus einem gemeinsamen Topf (768 MiB); ein einzelnes größeres Bild läuft allein. Bedarf je Pixel: 3–4 Byte (8 Bit), 6–8 (HEIC, 16 Bit), 12–16 (JPEG XL, HDR, Float-TIFF) | vier gleichzeitige 100-MP-Bilder bräuchten sonst über 1 GiB, auf einem NAS zu viel |
+| A18 | **HEIC/HEIF mit `craft-heif`** (reines Rust auf `heic-rs`, ohne `unsafe`), im Server und auf dem Desktop | iPhone-Fotos; liest auch das eingebettete Vorschaubild und die EXIF-Daten; Messung unten. `zune-heic` ist auf einem Kern etwas schneller und liegt noch näher an Apple, wäre aber eine zweite Quelle; der Unterschied ist nicht sichtbar. `heic` ist AGPL, `libheif` ist C-Code |
+| A19 | **Kamera-RAW über eingebettete JPEGs** mit `craft-raw` (`embedded_preview_covering`), CR3 eingeschlossen. Kein eigenes RAW-Entwickeln; die Sensordaten könnte die Crate später liefern | erspart den eigenen CR3-Leser und kennt mehr Hersteller als FnF `images/raw.rs` |
+| A20 | **Orientierung genau einmal**: Thumbnails und skalierte Bilder sind fertig gedreht und tragen kein EXIF. Originale dreht der Browser. Bei HEIC (`irot`) und JPEG XL dreht schon der Decoder, die EXIF-Orientierung wird dort ignoriert | sonst doppelt gedrehte Fotos |
+| A21 | **Farbprofil bleibt**: das ICC-Profil (≤ 64 KiB) kommt in jedes erzeugte JPEG; Graustufen bleiben Graustufen; CMYK rechnet `craft-cms` nach sRGB um | iPhone-Fotos sind Display P3, ohne Profil wären alle Thumbnails blasser als das Original |
+| A22 | EXIF, XMP und CR3-Daten mit `craft-metadata`; bei HEIC und PSD liefern `craft-heif` und `craft-psd` den Block dazu | ein Leser für alle Formate statt eines eigenen |
 | A23 | **Aufnahmedaten auf Abruf**: für das fokussierte Foto sofort, für den ganzen Ordner nur beim Sortieren nach Aufnahmedatum; Ergebnis im Scan-Cache | ein rekursiver Scan soll nicht jede Datei öffnen |
 | A24 | Thumbnails 256/512/1024 px (lange Seite), JPEG q82, LIFO-Pool mit `min(4, Kerne − 1)` Threads; mehr als 1 000 wartende → älteste mit 503. Aus einem Dekodieren entstehen 256 und 512 zusammen | sichtbare Kacheln zuerst (CC A21, FnF 074) |
 | A25 | Großansicht: Breiten 1600/2560/3840 oder 0 = volle Auflösung. **Original-Bytes**, wenn der Browser das Format kann und das Bild höchstens 1,25-mal so groß ist wie nötig; sonst skaliert (q90) und auf Platte gemerkt. Eigener Pool mit 2 Threads und Vorrang vor Thumbnails | ein 45-MP-JPEG für ein 1600-px-Fenster kostet im Browser rund 180 MB |
 | A26 | Cache-Grenzen: Thumbnails 2 GiB, Großbilder 2 GiB, einstellbar, älteste zuerst weg | begrenzter Platz in appdata |
-| A27 | SVG wird nicht gelistet. AVIF: Platzhalter im Raster, Original in der Großansicht, wenn der Browser es kann | XSS; für AVIF fehlt ein reiner Rust-Weg in `image` |
+| A40 | **craft-libs als Kopie** unter `src-tauri/vendor/craft/`, fester Commit `a69b65c` (30.12.2026), eigener Cargo-Workspace. Kopiert: `image-codecs`, `heif`, `raw`, `metadata`, `psd`, `jxl` und was sie brauchen (`tiff`, `xml`, `crw`, `jpeg`, `png`, `dds`, `color`, `color-transform`, `cms`, vier gepatchte `jxl-*`) | als Git-Abhängigkeit lädt jeder CI- und Docker-Bau 240 MB, einen Release-Tag gibt es nicht, `main` ändert sich täglich, und die `jxl`-Patches gelten für Einbinder nicht. Auf crates.io liegt nur eine Kopie von Dritten (`xxun-craft-*`) |
+| A41 | **Kopie so wenig wie möglich ändern**: `scripts/vendor-craft.mjs <commit>` holt die Crates neu, wirft Testabhängigkeiten und ungenutzte Verweise (`craft-video`) weg und spielt `vendor/craft/patches/*.patch` ein. Herkunft und Änderungen stehen in `vendor/craft/SOURCE.md` | rund 196 000 Zeilen fremder Code: Fehlerkorrekturen kommen nur mit, wenn das Neuholen ein Befehl ist |
+| A27 | SVG wird nicht gelistet. AVIF: Platzhalter im Raster, Original in der Großansicht, wenn der Browser es kann | XSS; der AVIF-Decoder von craft zöge mit `craft-video` weitere 121 000 Zeilen herein |
 
 ### Oberfläche
 
@@ -109,7 +112,8 @@ Ablage außerhalb der Foto-Ordner:
 4. Dateinamen nie in `innerHTML`, nie ins Server-Log.
 5. Kein Schreibzugriff unter einer Foto-Wurzel. Ein Test durchsucht den Quelltext nach schreibenden `fs`-Aufrufen
    außerhalb von `fs_atomic`, `config_file` und den Cache-Modulen.
-6. DTOs in Rust und TS gemeinsam ändern, mit Test. Fehler immer als `FsError { code, message, path }`.
+6. `vendor/craft` nie von Hand ändern, nur über einen Patch (A41); `clippy` läuft mit `--no-deps`, `fmt` und Lint lassen den Ordner aus.
+7. DTOs in Rust und TS gemeinsam ändern, mit Test. Fehler immer als `FsError { code, message, path }`.
 
 ## Übernommene Bausteine
 
@@ -122,7 +126,8 @@ Ablage außerhalb der Foto-Ordner:
 | `cover-retries.ts`, `FolderPicker`, Befehlspalette, Menüs | CC | umbenannt |
 | Ordnerbaum (`imageoverview/folder-tree.ts`) | FnF | mehrere Wurzeln, `aria-setsize`/`aria-posinset`, Zahlen |
 | `app.rs`, `scan*.rs`, `folders.rs`, `book_registry.rs`, `settings.rs`, `paths.rs`, `config_file.rs`, `fs_atomic.rs` | CC | Fotos statt Bücher; ohne Kategorien, ComicInfo, Jobs, Lesestand |
-| `images/raw.rs`, Decoder, Thumbnail-Cache, LIFO-Pool | FnF | ICC, Speicherbudget, HEIC, CR3, EXIF |
+| Decoder-Schranken, Thumbnail-Cache, LIFO-Pool | FnF | ICC, Speicherbudget; `images/raw.rs` entfällt zugunsten von `craft-raw` |
+| Bild-, RAW- und EXIF-Decoder | craft | unverändert bis auf A41 |
 | `server/`, `Dockerfile`, `docker/`, Workflows, `scripts/*.mjs` | CC | ohne C++-Stufe (kein UnRAR) |
 
 **Bewusst nicht übernommen:** Archive, PDF, Duplikate, Einsortieren, Regal, Jobs, Papierkorb, Dateioperationen, 39 weitere
@@ -130,29 +135,38 @@ Sprachen.
 
 ## Messungen
 
-**HEIC (30.12.2026)** – Apple M1 Max, Release-Build, Wegwerf-Projekt außerhalb des Repos, 11 iPhone-Fotos zu je 12 MP aus
-`~/Pictures`:
+30.12.2026, Apple M1 Max, Release-Build, Wegwerf-Projekte außerhalb des Repos, Fotos aus `~/Pictures` (nur gelesen).
 
-| Decoder | Zeit je Foto |
-|---|---|
-| `zune-heic` 0.5.3, 1 Thread, Software (Weg des Servers) | 155–501 ms |
-| `zune-heic`, 4 Threads, Software | 41–169 ms |
-| `zune-heic`, Apple VideoToolbox (Weg der Mac-App) | 31–108 ms |
-| `heif-oxide` 0.4.0 zum Vergleich | 50–168 ms |
+**HEIC**, 13 iPhone-Fotos zu je 12 MP, alle von beiden Decodern gelesen:
 
-Alle elf wurden dekodiert. Verglichen mit Apples `sips` (auf 1/8 verkleinert, Hochformate eingeschlossen) stimmt die
-Ausrichtung überall, die mittlere Abweichung liegt bei 0,6–1,0 von 255, die größte bei 10. Alle elf tragen ein
-548-Byte-Farbprofil. Fünf enthalten ein eingebettetes Vorschaubild mit 320 px, das `heif-oxide` in rund 3 ms liest: eine
-mögliche spätere Beschleunigung für kleine Kacheln.
+| | `craft-heif` | `zune-heic` 0.5.3 |
+|---|---|---|
+| 1 Thread | 230–594 ms | 153–567 ms |
+| mehrere Threads | 31–137 ms (alle Kerne) | 42–180 ms (4 Threads) |
+| mittlere Abweichung von Apples `sips`, auf 1/8 verkleinert | 0,20–0,31 von 255, höchstens 3 | 0,05–0,12 von 255, höchstens 3 |
 
-**Nicht gemessen:** NAS-CPU, Netzlaufwerke, große JPEGs, 48-MP-HEIC.
+Ein eingebettetes Vorschaubild mit 320 px haben 6 der 13 Fotos, `craft-heif` liest es in 2–4 ms. Kamera, Objektiv und
+Aufnahmezeit las `craft-metadata` bei allen.
+
+**RAW**, 5 iPhone-DNGs zu 22–31 MB: eingebettetes JPEG mit 12 MP in rund 5 ms gefunden, EXIF in rund 2,5 ms.
+
+**JPEG und PNG**, 13 Dateien: `craft-image-codecs` ist so schnell wie `image` allein (12 MP in 20–34 ms, 20 MP in rund 80 ms).
+Bei 12 Dateien sind die Pixel gleich; die dreizehnte hat Durchsichtigkeit und wurde nicht verglichen.
+
+**Weitere Formate**, je ein erzeugtes Bild geschrieben und wieder gelesen: TIFF, WebP, GIF, BMP, TGA, ICO, PNM, QOI, HDR,
+JPEG XL (verlustfrei, pixelgleich), PSD und PSB. Echte Dateien dieser Formate lagen nicht vor.
+
+**Kopie von craft-libs** (A40): baut im geplanten Aufbau, rund 196 000 Zeilen Rust, 13 MB, Release-Build 29 s.
+
+**Nicht gemessen:** NAS-CPU, Netzlaufwerke, 48-MP-HEIC, Speicherbedarf, RAW anderer Hersteller.
 
 ## Abhängigkeiten (über CC hinaus)
 
-| Crate | Wofür | Anmerkung |
+| Quelle | Wofür | Anmerkung |
 |---|---|---|
-| `zune-heic` 0.5 | HEIC/HEIF | vom Autor von `zune-jpeg`, MSRV 1.89; erst seit Oktober 2026 veröffentlicht, darum `catch_unwind`, Größengrenzen und Tests mit kaputten Dateien. HEVC ist in manchen Ländern patentbehaftet |
-| `image` 0.25 + `tiff` | TIFF | in CC nicht aktiviert |
+| `vendor/craft` | alle Bildformate, RAW-Vorschauen, Metadaten | seit Oktober 2026 in Entwicklung, Version 0.1.0 ohne Release; verlangt Rust 1.95. Lizenztexte, `NOTICE` und die Fogra-Quellenangabe von `craft-cms` gehören in `THIRD-PARTY-NOTICES.txt` |
+| `heic-rs` 0.1.4 | HEVC hinter `craft-heif` | jung und von einer Person gepflegt, darum `catch_unwind`, Größengrenzen und Tests mit kaputten Dateien. HEVC ist in manchen Ländern patentbehaftet |
+| `image` 0.25, `zune-jpeg` 0.5, `tiff`, `image-webp` | JPEG, PNG, GIF, BMP, TIFF, WebP hinter `craft-image-codecs`; `image` schreibt auch die Thumbnails | wie im Prompt verlangt |
 
-Gegenüber CC entfallen `zip`, `tar`, `sevenz-rust2`, `unrar-ng-sys`, `hayro`, `quick-xml`, `trash` und die übrigen
-Archiv- und PDF-Crates.
+Gegenüber CC entfallen `zip`, `tar`, `sevenz-rust2`, `unrar-ng-sys`, `hayro`, `quick-xml` als direkte Abhängigkeit, `trash` und
+die übrigen Archiv- und PDF-Crates.
