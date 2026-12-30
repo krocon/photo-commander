@@ -184,6 +184,15 @@ describe('ThemeService', () => {
     document.documentElement.dataset['theme'] = 'dark';
   });
 
+  it('switches transitions off for reduced motion instead of shortening them', () => {
+    // a rule for every element also reaches widths and heights: with any duration at all the
+    // table reads its old size right after it has set a new one, and cuts the grid off there
+    const css: string = readFileSync('src/styles.css', 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    const reduced = /@media \(prefers-reduced-motion: reduce\) \{([\s\S]*?\})\s*\}/.exec(css)?.[1];
+    expect(reduced).toContain('transition: none !important');
+    expect(reduced).not.toContain('transition-duration');
+  });
+
   it('knows which window chrome fits a scheme', () => {
     expect(THEMES.map(windowThemeOf)).toEqual(['dark', 'light', 'system']);
   });

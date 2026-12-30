@@ -285,6 +285,7 @@ input[type='range'] {
   *::before,
   *::after {
     animation-duration: 0.01ms !important;
-    transition-duration: 0.01ms !important;
+    /* none, not short: a transition of any length makes the table read its old size */
+    transition: none !important;
   }
 }

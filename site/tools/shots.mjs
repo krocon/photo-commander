@@ -144,7 +144,7 @@ try {
       await open(WIDE, { 'grid.fit': 'cover', 'grid.names': false, 'grid.badges': false, 'grid.tileWidth': 380 });
       await page.key('h');
       await sleep(500);
-      // with reduced motion the grid stays cut off at its old size here; another window size repaints it
+      // only for version 1.0.0: with reduced motion its grid stays cut off at the old size here
       await page.size(WIDE[0], WIDE[1] - 1, WIDE[2]);
       await sleep(500);
       await page.size(...WIDE);
