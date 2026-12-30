@@ -39,6 +39,7 @@ const PATHS = {
   filmstrip: 'M3 6h18v12H3zM8.5 6v12M15.5 6v12',
   fit: 'M4 5h16v14H4zM8 9h8v6H8z',
   fill: 'M4 5h16v14H4zM4 9h16M4 15h16',
+  actual: 'M5 8.5L7.5 7v10M16 8.5L18.5 7v10M12 10v.1M12 14.5v.1',
   refresh: 'M20 5v5h-5M19.4 9.5A8 8 0 1 0 20 13',
   check: 'M5 12.5l4.5 4.5L19 7.5',
   warning: 'M12 4l9 16H3zM12 10v4.5M12 17.3v.1',

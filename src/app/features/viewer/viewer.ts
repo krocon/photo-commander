@@ -1,32 +1,250 @@
-import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
-import { ImagesApi } from '../../core/photos/images-api';
+import { DOCUMENT } from '@angular/common';
+import {
+  afterRenderEffect,
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  DestroyRef,
+  effect,
+  ElementRef,
+  inject,
+  signal,
+  untracked,
+  viewChild,
+} from '@angular/core';
+import { ActionHandler, ActionService } from '../../core/actions/action.service';
+import { SettingsStore } from '../../core/settings/settings.store';
+import { DialogService } from '../../shared/dialog/dialog.service';
+import { NoticeService } from '../../shared/notices';
+import { GRID_TEXTS } from '../grid/grid-texts';
 import { PhotosStore } from '../photos/photos.store';
+import { LayoutStore } from '../shell/layout.store';
+import { ActionButton } from './action-button';
+import { Filmstrip } from './filmstrip';
+import { ViewerImages } from './viewer-images';
+import { ViewerStage } from './viewer-stage';
+import { VIEWER_TEXTS } from './viewer-texts';
 import { ViewerStore } from './viewer.store';
 
-/** The large view, first cut (package W3 replaces it). */
+/** Toolbar and pointer go after this long without movement (ms). */
+export const IDLE_MS = 2500;
+/** Moving on quickly is not announced photo by photo (ms); as in the grid. */
+const SAY_MS = 350;
+
+/**
+ * The large view (A31): the photo with the cursor of `PhotosStore` (A30) between a toolbar that
+ * fades out and the filmstrip. Every function is an action (A33), the buttons run them by id.
+ * Bar and slide show after comic-commander-tauri `features/reader/reader.ts`.
+ */
 @Component({
   selector: 'app-viewer',
-  template: `<img [src]="src()" [alt]="viewer.photo()?.name" crossorigin="anonymous" />`,
-  styles: `
-    :host {
-      display: grid;
-      background: var(--color-viewer-bg);
-    }
-    img {
-      width: 100%;
-      height: 100%;
-      object-fit: contain;
-    }
-  `,
+  imports: [ActionButton, Filmstrip, ViewerStage],
+  templateUrl: './viewer.html',
+  styleUrl: './viewer.css',
+  providers: [ViewerImages],
   changeDetection: ChangeDetectionStrategy.OnPush,
+  host: {
+    role: 'region',
+    '[attr.aria-label]': 't.region(viewer.photo()?.name ?? "")',
+    '[class.idle]': 'idle()',
+    '[class.pinned]': 'pinned()',
+    '(pointermove)': 'moved($event)',
+    '(focusin)': 'wake()',
+    '(focusout)': 'wake()',
+  },
 })
 export class Viewer {
   protected readonly viewer = inject(ViewerStore);
-  private readonly photos = inject(PhotosStore);
-  private readonly images = inject(ImagesApi);
-  protected readonly src = computed(() => {
-    const photo = this.viewer.photo();
-    const scanId = this.photos.opened()?.scanId;
-    return photo && scanId ? this.images.photoUrl(scanId, photo, 2560) : null;
-  });
+  protected readonly photos = inject(PhotosStore);
+  protected readonly layout = inject(LayoutStore);
+  private readonly images = inject(ViewerImages);
+  private readonly settings = inject(SettingsStore);
+  private readonly dialogs = inject(DialogService);
+  private readonly notices = inject(NoticeService);
+  private readonly doc = inject(DOCUMENT);
+  protected readonly t = VIEWER_TEXTS;
+
+  private readonly stage = viewChild(ViewerStage);
+  private readonly bar = viewChild<ElementRef<HTMLElement>>('bar');
+
+  /** Nothing has moved for a while: no toolbar, no pointer. */
+  protected readonly idle = signal(false);
+  protected readonly pinned = computed(() => this.settings.values()['viewer.pinToolbar']);
+  protected readonly filmstrip = computed(
+    () => this.settings.values()['viewer.filmstrip'] && !this.layout.focusMode(),
+  );
+  private readonly count = computed(() => this.photos.visible().length);
+  private readonly photoId = computed(() => this.viewer.photo()?.id);
+
+  private idleTimer: ReturnType<typeof setTimeout> | undefined;
+  private overBar = false;
+  private pointerAt = '';
+
+  constructor() {
+    const destroyRef = inject(DestroyRef);
+    inject(ActionService).registerAll(this.handlers(), destroyRef);
+    destroyRef.onDestroy(() => {
+      clearTimeout(this.idleTimer);
+      this.viewer.playing.set(false);
+    });
+    this.wake();
+
+    // slide show: the time starts when the photo is there; it waits for whoever looks closer
+    effect((onCleanup) => {
+      this.photoId();
+      const seconds = Number(this.settings.values()['viewer.interval']);
+      if (!this.viewer.playing() || !this.images.settled()) return;
+      if (this.viewer.zoomed() || this.dialogs.open() !== null) return;
+      const timer = setTimeout(() => this.advance(), seconds * 1000);
+      onCleanup(() => clearTimeout(timer));
+    });
+    // the same words as the grid, which follows the cursor, too: they are said once
+    effect((onCleanup) => {
+      this.photoId();
+      const problem = this.images.problem();
+      const timer = setTimeout(() => this.announce(problem ? this.t[problem] : ''), SAY_MS);
+      onCleanup(() => clearTimeout(timer));
+    });
+    // a toolbar or filmstrip that goes takes the focus with it
+    afterRenderEffect(() => {
+      this.filmstrip();
+      if (this.layout.focusMode()) this.overBar = false;
+      if (this.doc.activeElement === this.doc.body) this.stage()?.focus();
+    });
+  }
+
+  // ---- actions ----------------------------------------------------------------------------
+
+  private handlers(): Record<string, ActionHandler> {
+    const { viewer, photos, settings } = this;
+    const forward = () => photos.photoIndex() < this.count() - 1;
+    const back = () => photos.photoIndex() > 0;
+    const next = { run: () => void photos.step(1), enabled: forward };
+    const prev = { run: () => void photos.step(-1), enabled: back };
+    const look = (x: number, y: number): ActionHandler => ({
+      run: () => viewer.look(x, y),
+      enabled: viewer.zoomed,
+    });
+    /** An arrow: pages at fit, moves the photo when it is zoomed in. */
+    const arrow = (page: typeof next, pan: ActionHandler): ActionHandler => ({
+      run: () => (viewer.zoomed() ? pan : page).run(),
+      enabled: () => viewer.zoomed() || page.enabled(),
+    });
+    const [left, right, up, down] = [look(-1, 0), look(1, 0), look(0, -1), look(0, 1)];
+    const slideshow = {
+      run: () => this.toggleSlideshow(),
+      enabled: () => this.count() > 1,
+      checked: viewer.playing,
+    };
+    return {
+      'viewer.left': arrow(prev, left),
+      'viewer.right': arrow(next, right),
+      'viewer.up': arrow(prev, up),
+      'viewer.down': arrow(next, down),
+      'viewer.next': next,
+      'viewer.prev': prev,
+      'viewer.first': { run: () => photos.jump(0), enabled: back },
+      'viewer.last': { run: () => photos.jump(-1), enabled: forward },
+      'viewer.panLeft': left,
+      'viewer.panRight': right,
+      'viewer.panUp': up,
+      'viewer.panDown': down,
+      'viewer.toggleActual': {
+        run: () => viewer.toggleActual(),
+        checked: viewer.actual,
+      },
+      'viewer.fit': { run: () => viewer.fit(), checked: () => !viewer.zoomed() },
+      'viewer.zoomIn': { run: () => viewer.step(1), enabled: viewer.zoomable },
+      'viewer.zoomOut': { run: () => viewer.step(-1), enabled: viewer.zoomed },
+      'viewer.rotateLeft': { run: () => viewer.rotate(-1) },
+      'viewer.rotateRight': { run: () => viewer.rotate(1) },
+      'viewer.toolbar': this.panel('viewer.pinToolbar'),
+      'viewer.filmstrip': this.panel('viewer.filmstrip'),
+      'viewer.space': {
+        run: () => (settings.get('viewer.space') === 'next' ? next : slideshow).run(),
+        enabled: () => (settings.get('viewer.space') === 'next' ? next : slideshow).enabled(),
+      },
+      'viewer.slideshow': slideshow,
+      'viewer.close': { run: () => viewer.close() },
+    };
+  }
+
+  /** What somebody asks for is shown, whatever the focus mode hid before. */
+  private panel(key: 'viewer.pinToolbar' | 'viewer.filmstrip'): ActionHandler {
+    const shown = () => this.settings.values()[key] && !this.layout.focusMode();
+    return {
+      run: () => {
+        const show = !shown();
+        this.layout.focusMode.set(false);
+        this.settings.set(key, show);
+        this.wake();
+      },
+      checked: shown,
+    };
+  }
+
+  // ---- slide show -------------------------------------------------------------------------
+
+  private toggleSlideshow(): void {
+    const play = !this.viewer.playing();
+    // started at the end it begins again
+    if (play && this.photos.photoIndex() === this.count() - 1) this.photos.jump(0);
+    this.viewer.playing.set(play);
+    const seconds = Number(this.settings.get('viewer.interval'));
+    this.notices.say(play ? this.t.slideshowOn(seconds) : this.t.slideshowOff);
+    this.wake();
+  }
+
+  private advance(): void {
+    if (this.photos.step(1)) return;
+    this.viewer.playing.set(false);
+    this.notices.show(this.t.slideshowEnd);
+  }
+
+  private announce(problem: string): void {
+    untracked(() => {
+      const photo = this.viewer.photo();
+      if (!photo) return;
+      const text = GRID_TEXTS.photo(photo.name, this.photos.photoIndex() + 1, this.count());
+      this.notices.say(problem ? `${text}. ${problem}` : text);
+    });
+  }
+
+  // ---- toolbar and pointer ----------------------------------------------------------------
+
+  /** Shows both; they go again after a rest. */
+  protected wake(): void {
+    this.idle.set(false);
+    clearTimeout(this.idleTimer);
+    this.idleTimer = setTimeout(() => {
+      const bar = this.bar()?.nativeElement;
+      if (!this.overBar && !bar?.contains(this.doc.activeElement)) this.idle.set(true);
+    }, IDLE_MS);
+  }
+
+  protected moved(e: PointerEvent): void {
+    // a browser tells of a move, too, when something changes below a resting pointer
+    const at = `${e.clientX} ${e.clientY}`;
+    if (at === this.pointerAt) return;
+    this.pointerAt = at;
+    // not while the photo is dragged; a finger taps
+    if (e.buttons === 0 && e.pointerType !== 'touch') this.wake();
+  }
+
+  protected hover(e: PointerEvent, over: boolean): void {
+    // the "hover" of a finger does not end
+    if (e.pointerType !== 'touch') this.overBar = over;
+    this.wake();
+  }
+
+  /** A finger has no other way to the toolbar: a tap brings it, even in the focus mode. */
+  protected tapped(): void {
+    if (this.layout.focusMode()) this.layout.toggleFocusMode();
+    else if (!this.idle()) {
+      clearTimeout(this.idleTimer);
+      this.idle.set(true);
+      return;
+    }
+    this.wake();
+  }
 }
