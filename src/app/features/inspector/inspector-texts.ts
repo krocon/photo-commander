@@ -13,6 +13,7 @@ const EN = {
   location: 'Location',
   size: 'Size',
   dimensions: 'Dimensions',
+  preview: 'Embedded preview',
   taken: 'Date taken',
   modified: 'Date modified',
   camera: 'Camera',

@@ -15,6 +15,7 @@ type RowKey =
   | 'location'
   | 'size'
   | 'dimensions'
+  | 'preview'
   | 'taken'
   | 'modified'
   | 'camera'
@@ -48,7 +49,9 @@ export function infoRows(photo: PhotoEntry, info: PhotoInfo | null): InfoRow[] {
   add('location', info?.location);
   add('size', bytes(photo.size), false);
   if (info?.width && info.height) {
-    add('dimensions', T.pixels(info.width, info.height, (info.width * info.height) / 1e6));
+    // a raw is shown through the picture the camera put into it (A19)
+    const key = photo.format === 'raw' ? 'preview' : 'dimensions';
+    add(key, T.pixels(info.width, info.height, (info.width * info.height) / 1e6));
   }
   if (typeof info?.takenMs === 'number') add('taken', cameraTime(info.takenMs));
   if (photo.modifiedMs !== null) add('modified', dateTime(photo.modifiedMs), false);

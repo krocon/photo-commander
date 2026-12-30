@@ -13,6 +13,7 @@ export const INSPECTOR_TEXTS_DE: Translation<InspectorTextsEn> = {
   location: 'Speicherort',
   size: 'Größe',
   dimensions: 'Maße',
+  preview: 'Eingebettete Vorschau',
   taken: 'Aufgenommen',
   modified: 'Geändert',
   camera: 'Kamera',

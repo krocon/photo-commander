@@ -28,7 +28,7 @@ describe('infoRows', () => {
       'name',
       'location',
       'size',
-      'dimensions',
+      'preview',
       'taken',
       'modified',
       'camera',
@@ -41,7 +41,9 @@ describe('infoRows', () => {
     ]);
     const v = values(photo('IMG_0002.NEF', { size: 5_033_165 }), FULL);
     expect(v['size']).toBe('4.8 MB');
-    expect(v['dimensions']).toBe('3840 × 2533 (9.7 MP)');
+    // of the picture in the raw, not of the sensor
+    expect(v['preview']).toBe('3840 × 2533 (9.7 MP)');
+    expect(values(photo('a.jpg'), FULL)['dimensions']).toBe('3840 × 2533 (9.7 MP)');
     // the clock of the camera, whatever the time zone of this computer
     expect(v['taken']).toMatch(/May 23, 2025.*11:33/);
     expect(v['camera']).toBe('NIKON Z 6_2');
