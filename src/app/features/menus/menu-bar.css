@@ -1,0 +1,105 @@
+/* over the toolbar and the grid, below the large view (20) */
+:host {
+  position: relative;
+  z-index: 15;
+  display: block;
+  min-width: 0;
+  background: var(--color-surface);
+}
+
+.menubar {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  padding: 0 var(--space-1);
+}
+
+.top {
+  position: relative;
+
+  > button {
+    height: var(--control-height);
+    padding: 0 var(--space-3);
+    border: 0;
+    background: none;
+    color: var(--color-text);
+    font: inherit;
+    cursor: default;
+
+    &:hover,
+    &[aria-expanded='true'] {
+      background: var(--color-hover);
+    }
+
+    &:focus-visible {
+      outline-offset: -2px;
+    }
+  }
+}
+
+.menu {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  min-width: 17rem;
+  max-width: calc(100vw - 2 * var(--space-2));
+  max-height: calc(100dvh - var(--control-height) - var(--space-2));
+  margin: 0;
+  padding: var(--space-1) 0;
+  overflow: hidden auto;
+  list-style: none;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface-2);
+  box-shadow: var(--shadow-popup);
+
+  [tabindex] {
+    display: grid;
+    grid-template-columns: 1rem 1fr auto;
+    gap: var(--space-2);
+    align-items: center;
+    min-height: var(--control-height);
+    padding: 0 var(--space-3) 0 var(--space-2);
+    cursor: default;
+
+    &:hover,
+    &:focus {
+      background: var(--color-hover);
+    }
+
+    &:focus-visible {
+      outline-offset: -2px;
+    }
+
+    &[aria-disabled='true'] > * {
+      opacity: 0.45;
+    }
+  }
+
+  .check {
+    display: flex;
+  }
+
+  kbd {
+    color: var(--color-text-muted);
+    font: inherit;
+    font-size: var(--font-size-small);
+  }
+
+  [role='separator'] {
+    height: 1px;
+    margin: var(--space-1) 0;
+    background: var(--color-border);
+  }
+}
+
+/* a narrow window: every menu starts at the edge, so that the last one fits, too */
+@media (width <= 600px) {
+  .top {
+    position: static;
+  }
+
+  .menu {
+    left: var(--space-1);
+  }
+}

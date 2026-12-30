@@ -1,0 +1,42 @@
+<app-modal [heading]="t.aboutTitle" width="32rem" (closed)="dialogs.close()">
+  <div class="scroll">
+    <div class="head">
+      <img src="logo.svg" alt="" width="80" height="80" />
+      <div>
+        <p class="name">Photo Commander</p>
+        <p class="version">{{ t.version }} {{ info()?.version ?? '–' }}</p>
+        <p>{{ t.aboutText }}</p>
+      </div>
+    </div>
+    <dl>
+      <div>
+        <dt>{{ t.platform }}</dt>
+        <dd>{{ platform() }}</dd>
+      </div>
+      <div>
+        <dt>{{ t.license }}</dt>
+        <dd>MIT · © 2026 Marc Kronberg</dd>
+      </div>
+      <div>
+        <dt>{{ t.source }}</dt>
+        <dd class="url">
+          @if (link) {
+            <!-- tabindex: the focus trap of the dialog does not count links -->
+            <a [href]="repo" target="_blank" rel="noopener noreferrer" tabindex="0">{{ repo }}</a>
+          } @else {
+            {{ repo }}
+          }
+        </dd>
+      </div>
+      <div>
+        <dt>{{ t.components }}</dt>
+        <dd>{{ t.componentsText }} {{ t.notices }}</dd>
+      </div>
+    </dl>
+  </div>
+  <div class="footer">
+    <button type="button" class="btn primary" data-autofocus (click)="dialogs.close()">
+      {{ t.close }}
+    </button>
+  </div>
+</app-modal>

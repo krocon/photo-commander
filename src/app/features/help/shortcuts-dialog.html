@@ -1,0 +1,52 @@
+<app-modal [heading]="t.shortcutsTitle" width="76rem" (closed)="dialogs.close()">
+  <input
+    class="input"
+    type="search"
+    data-autofocus
+    [attr.aria-label]="t.search"
+    [placeholder]="t.searchPlaceholder"
+    [value]="query()"
+    (input)="onSearch($event)"
+  />
+  <!-- scrolls, so the keyboard has to reach it -->
+  <div class="scroll" role="region" tabindex="0" [attr.aria-label]="t.shortcutsTitle">
+    <div class="columns">
+      @for (g of groups(); track g.group) {
+        <section [attr.aria-labelledby]="'pc-keys-' + g.group">
+          <h3 [id]="'pc-keys-' + g.group">{{ t.groups[g.group] }}</h3>
+          <dl>
+            @for (row of g.rows; track row.id) {
+              <div class="row">
+                <dt>
+                  {{ row.label }}
+                  @if (withIds()) {
+                    <code>{{ row.id }}</code>
+                  }
+                </dt>
+                <dd>
+                  @for (key of row.keys; track key) {
+                    <kbd>{{ key }}</kbd>
+                  } @empty {
+                    <span class="none">{{ t.noShortcut }}</span>
+                  }
+                </dd>
+              </div>
+            }
+          </dl>
+        </section>
+      }
+    </div>
+    <p class="note">{{ t.digits }}</p>
+    @if (ownKeys) {
+      <details class="note" (toggle)="onToggle($event)">
+        <summary>{{ t.own }}</summary>
+        <p>{{ t.ownText }}</p>
+        <pre>{{ example }}</pre>
+      </details>
+    }
+  </div>
+  <div class="footer">
+    <span role="status">{{ query().trim() ? (count() ? t.hits(count()) : t.noHits) : '' }}</span>
+    <button type="button" class="btn primary" (click)="dialogs.close()">{{ t.close }}</button>
+  </div>
+</app-modal>

@@ -1,0 +1,43 @@
+<app-modal [heading]="t.paletteTitle" (closed)="dialogs.close()">
+  <input
+    class="input"
+    type="text"
+    role="combobox"
+    aria-autocomplete="list"
+    aria-expanded="true"
+    aria-controls="pc-commands"
+    spellcheck="false"
+    autocomplete="off"
+    data-autofocus
+    [attr.aria-label]="t.paletteTitle"
+    [attr.aria-activedescendant]="entries().length ? 'pc-command-' + active() : null"
+    [placeholder]="t.palettePlaceholder"
+    [value]="query()"
+    (input)="onInput($event)"
+    (keydown)="onKey($event)"
+  />
+  <ul id="pc-commands" role="listbox" class="list" [attr.aria-label]="t.paletteTitle">
+    @for (e of entries(); track e.id; let i = $index) {
+      <!-- the focus stays in the field (aria-activedescendant), the keys are handled there -->
+      <!-- eslint-disable-next-line @angular-eslint/template/click-events-have-key-events, @angular-eslint/template/interactive-supports-focus -->
+      <li
+        role="option"
+        [id]="'pc-command-' + i"
+        [attr.aria-selected]="i === active()"
+        [attr.aria-checked]="e.checked ?? null"
+        (pointerdown)="$event.preventDefault()"
+        (click)="run(e.id)"
+      >
+        <span class="check">
+          @if (e.checked) {
+            <app-icon name="check" [size]="14" />
+          }
+        </span>
+        <span class="label">{{ e.label }}</span>
+        <span class="group">{{ e.group }}</span>
+        <kbd>{{ e.shortcut }}</kbd>
+      </li>
+    }
+  </ul>
+  <p class="empty" role="status">{{ entries().length ? '' : t.paletteEmpty }}</p>
+</app-modal>
