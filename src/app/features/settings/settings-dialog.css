@@ -1,0 +1,116 @@
+p,
+h3 {
+  margin: 0;
+}
+
+p {
+  line-height: 1.5;
+}
+
+.scroll {
+  min-height: 0;
+  /* room for the focus ring of the fields at the edge */
+  padding-inline: var(--space-1) var(--space-3);
+  overflow: hidden auto;
+}
+
+.section {
+  padding-block: 0 var(--space-5);
+}
+
+.head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-3);
+  align-items: baseline;
+  justify-content: space-between;
+}
+
+h3 {
+  padding-block-end: var(--space-1);
+  font-size: var(--font-size-heading);
+  font-weight: 600;
+}
+
+.row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 17rem;
+  gap: var(--space-1) var(--space-4);
+  align-items: center;
+  padding-block: var(--space-2);
+  border-block-start: 1px solid var(--color-border);
+}
+
+.hint {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-small);
+}
+
+.control {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+
+  select,
+  .number,
+  input[type='range'] {
+    flex: 1;
+    min-width: 0;
+  }
+
+  input[type='checkbox'] {
+    width: 1rem;
+    height: 1rem;
+    margin: 0;
+  }
+}
+
+.number[aria-invalid='true'] {
+  border-color: var(--color-error);
+}
+
+.error {
+  color: var(--color-error);
+}
+
+.reset {
+  margin-block-start: var(--space-2);
+
+  &[aria-disabled='true'] {
+    opacity: 0.45;
+    cursor: default;
+  }
+}
+
+.problems {
+  display: flex;
+  flex: none;
+  gap: var(--space-3);
+  align-items: flex-start;
+  justify-content: space-between;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-warning);
+  border-radius: var(--radius);
+  color: var(--color-warning);
+}
+
+.footer {
+  display: flex;
+  flex: none;
+  gap: var(--space-3);
+  align-items: center;
+  justify-content: space-between;
+  color: var(--color-text-muted);
+}
+
+@media (width <= 600px) {
+  .row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  /* a check box stays beside its name */
+  .row:has(input[type='checkbox']) {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+}
