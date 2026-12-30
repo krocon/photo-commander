@@ -1,0 +1,604 @@
+//! The app without a host (A2): the library, scans, registry, metadata, images, settings. The
+//! desktop app (`commands.rs`) and the HTTP server (crate `server/`) are thin layers around
+//! [`AppCore`]; both behave the same, and everything here is tested without a window.
+//!
+//! Everything blocks (file system, caches): call it off the async runtime.
+//! From comic-commander-tauri `app.rs` (MIT, same author).
+
+use crate::counts::Counts;
+use crate::error::{FsError, FsErrorCode};
+use crate::image::{self, ImageOptions, ImageReply, ImageService};
+use crate::keymap_file::{self, KeymapOverrides};
+use crate::library::{self, Library, Roots};
+use crate::listener::lock;
+use crate::meta_hub::{MetaHub, MetaListener};
+use crate::model::{
+    CacheKind, CacheUsage, FolderListing, FolderNode, LibraryState, OpenedFolder, PhotoInfo,
+};
+use crate::photo_registry::PhotoRegistry;
+use crate::scan_hub::{ScanHub, ScanListener, Target};
+use crate::settings::{self, LoadedSettings, SettingsWarning};
+use crate::{folders, opener, paths, scan_cache};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+
+/// The app's own folders – the only ones it writes to.
+#[derive(Debug, Clone)]
+pub struct Dirs {
+    /// `settings.json`, `keymap.json`, `library.json`.
+    pub config: PathBuf,
+    /// `scans/`, `thumbs/`, `previews/`.
+    pub cache: PathBuf,
+}
+
+impl Dirs {
+    pub fn all(&self) -> Vec<PathBuf> {
+        vec![self.config.clone(), self.cache.clone()]
+    }
+}
+
+pub struct Options {
+    pub roots: Roots,
+    /// Scans whose photos are kept (A14): 16 for one window, 64 for a server.
+    pub max_scans: usize,
+}
+
+/// The two kinds of images (A15).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ImageKind {
+    Thumb,
+    Photo,
+}
+
+impl ImageKind {
+    /// The sizes the frontend may ask for; `0` = full resolution.
+    fn sizes(self) -> &'static [u32] {
+        match self {
+            Self::Thumb => &[256, 512, 1024],
+            Self::Photo => &[0, 1600, 2560, 3840],
+        }
+    }
+}
+
+pub struct AppCore {
+    dirs: Dirs,
+    library: Library,
+    registry: Arc<PhotoRegistry>,
+    counts: Arc<Counts>,
+    hub: ScanHub,
+    meta: MetaHub,
+    images: ImageService,
+    /// One reader or writer of `settings.json` at a time.
+    settings_lock: Mutex<()>,
+}
+
+/// An image that is not there: no body, the status says why.
+fn no_image(status: u16) -> ImageReply {
+    ImageReply {
+        status,
+        content_type: "text/plain",
+        body: Vec::new(),
+    }
+}
+
+impl AppCore {
+    pub fn new(dirs: Dirs, options: Options) -> Arc<Self> {
+        let library = Library::new(options.roots, &dirs.config, dirs.all());
+        let guard = library.guard();
+        let registry = Arc::new(PhotoRegistry::new(options.max_scans, guard.clone()));
+        let counts = Arc::new(Counts::load(&dirs.cache));
+        let hub = ScanHub::new(dirs.cache.clone(), guard, registry.clone(), counts.clone());
+        let meta = MetaHub::new(dirs.cache.clone(), registry.clone());
+        let limits = settings::effective(&settings::load(&settings_file(&dirs)).settings);
+        let cores = std::thread::available_parallelism().map_or(2, |n| n.get());
+        let images = ImageService::new(
+            &dirs.cache,
+            ImageOptions {
+                workers: (cores - 1).clamp(1, 4),
+                thumbs_limit: limits.thumbs_limit,
+                previews_limit: limits.previews_limit,
+            },
+        );
+        Arc::new(Self {
+            dirs,
+            library,
+            registry,
+            counts,
+            hub,
+            meta,
+            images,
+            settings_lock: Mutex::new(()),
+        })
+    }
+
+    /// Once per start, in the background.
+    pub fn tidy_up(&self) {
+        scan_cache::prune(&self.dirs.cache, scan_cache::MAX_FILES);
+    }
+
+    // --- library and folders ----------------------------------------------------------------
+
+    pub fn load_library(&self) -> LibraryState {
+        self.library.state()
+    }
+
+    /// A folder from the native dialog becomes the start folder.
+    pub fn choose_start_folder(&self, folder: &Path) -> Result<LibraryState, FsError> {
+        self.library.choose(folder)
+    }
+
+    pub fn use_recent_folder(&self, id: &str) -> Result<LibraryState, FsError> {
+        self.library.use_recent(id)
+    }
+
+    /// The folders in `path`; `None` = the roots.
+    pub fn list_folders(&self, path: Option<&str>) -> Result<FolderListing, FsError> {
+        let node = |path: &Path, name: String| {
+            let path = paths::text(path);
+            FolderNode {
+                photos: self.counts.get(&path),
+                path,
+                name,
+            }
+        };
+        let Some(raw) = path else {
+            let tops = self.library.tops();
+            return Ok(FolderListing {
+                path: String::new(),
+                parent: None,
+                folders: tops.iter().map(|p| node(p, folders::name_of(p))).collect(),
+                truncated: false,
+            });
+        };
+        let place = self.library.place(raw)?;
+        let (list, truncated) = folders::read(&place.path)?;
+        Ok(FolderListing {
+            path: paths::text(&place.path),
+            parent: place.parent(),
+            folders: list.into_iter().map(|f| node(&f.path, f.name)).collect(),
+            truncated,
+        })
+    }
+
+    // --- photos -----------------------------------------------------------------------------
+
+    /// Starts or joins the scan of a folder; the photos go to `listener`. A folder that is not
+    /// there now is reported there, too – its cache may still be shown.
+    pub fn open_folder(
+        &self,
+        path: &str,
+        recursive: bool,
+        listener: ScanListener,
+    ) -> Result<OpenedFolder, FsError> {
+        let place = self.library.place(path)?;
+        let scan_id = self.hub.open(
+            Target {
+                folder: place.path.clone(),
+                recursive,
+            },
+            listener,
+        );
+        Ok(OpenedFolder {
+            scan_id,
+            folder: library::folder_ref(&place.path),
+            crumbs: place.crumbs(),
+            parent: place.parent(),
+            recursive,
+        })
+    }
+
+    /// Reads the metadata a scan does not have yet; returns how many photos that are.
+    pub fn read_metadata(&self, scan_id: &str, listener: MetaListener) -> Result<u64, FsError> {
+        self.meta.read(scan_id, listener)
+    }
+
+    pub fn photo_info(&self, scan_id: &str, photo_id: &str) -> Result<PhotoInfo, FsError> {
+        let photo = self.registry.source(scan_id, photo_id)?;
+        let mut info = image::read_info(&photo.path, photo.format)?;
+        info.location = self.library.location(&photo.path);
+        Ok(info)
+    }
+
+    /// The file of a listed photo, to be handed to another program or downloaded.
+    pub fn photo_file(&self, scan_id: &str, photo_id: &str) -> Result<PathBuf, FsError> {
+        let photo = self.registry.source(scan_id, photo_id)?;
+        opener::check(&photo.path)?;
+        Ok(photo.path)
+    }
+
+    /// Answers `<scan>.<photo>.<size>` – now or when the image is ready.
+    pub fn serve_image(
+        &self,
+        kind: ImageKind,
+        url_path: &str,
+        reply: impl FnOnce(ImageReply) + Send + 'static,
+    ) {
+        let url = image::url::parse(url_path.trim_start_matches('/'))
+            .filter(|u| kind.sizes().contains(&u.size));
+        let Some(url) = url else {
+            return reply(no_image(404));
+        };
+        match self.registry.source(&url.scan, &url.photo) {
+            Ok(photo) => match kind {
+                ImageKind::Thumb => self.images.thumb(photo, url.size, reply),
+                ImageKind::Photo => self.images.photo(photo, url.size, reply),
+            },
+            Err(e) => reply(no_image(match e.code {
+                FsErrorCode::Io | FsErrorCode::PermissionDenied => 500,
+                _ => 404,
+            })),
+        }
+    }
+
+    // --- settings, caches, keymap -----------------------------------------------------------
+
+    /// Reads `settings.json` (again).
+    pub fn load_settings(&self) -> LoadedSettings {
+        let _one = lock(&self.settings_lock);
+        let loaded = settings::load(&settings_file(&self.dirs));
+        self.apply(&loaded.settings);
+        loaded
+    }
+
+    /// Sanitises, writes and applies the settings; the warnings name what was dropped.
+    pub fn save_settings(
+        &self,
+        input: serde_json::Map<String, serde_json::Value>,
+    ) -> Result<Vec<SettingsWarning>, FsError> {
+        let _one = lock(&self.settings_lock);
+        let file = settings_file(&self.dirs);
+        let (stored, warnings) =
+            settings::save(&file, input).map_err(|e| FsError::from_io(&e, &file))?;
+        self.apply(&stored);
+        Ok(warnings)
+    }
+
+    fn apply(&self, settings: &serde_json::Map<String, serde_json::Value>) {
+        let limits = settings::effective(settings);
+        self.images
+            .set_limits(limits.thumbs_limit, limits.previews_limit);
+    }
+
+    pub fn cache_usage(&self) -> CacheUsage {
+        self.images.usage()
+    }
+
+    /// Empties a cache; returns what is left.
+    pub fn clear_cache(&self, what: CacheKind) -> Result<CacheUsage, FsError> {
+        self.images.clear(what)
+    }
+
+    pub fn load_keymap_overrides(&self) -> KeymapOverrides {
+        keymap_file::load(&self.dirs.config)
+    }
+
+    /// No scan and no metadata pass is running.
+    pub fn is_idle(&self) -> bool {
+        self.hub.is_idle() && self.meta.is_idle()
+    }
+}
+
+fn settings_file(dirs: &Dirs) -> PathBuf {
+    dirs.config.join(settings::FILE_NAME)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::listener::Listener;
+    use crate::model::{MetaEvent, PhotoEntry, ScanEvent};
+    use std::fs;
+    use std::sync::mpsc;
+    use std::time::Duration;
+
+    /// `<tmp>/{Fotos,app/config,app/cache}`
+    struct Fixture {
+        _tmp: tempfile::TempDir,
+        base: PathBuf,
+        lib: PathBuf,
+    }
+
+    fn fixture(files: &[&str]) -> Fixture {
+        let tmp = tempfile::tempdir().unwrap();
+        let base = fs::canonicalize(tmp.path()).unwrap();
+        let lib = base.join("Fotos");
+        fs::create_dir(&lib).unwrap();
+        let mut jpeg = std::io::Cursor::new(Vec::new());
+        ::image::RgbImage::from_pixel(24, 16, ::image::Rgb([200, 80, 40]))
+            .write_to(&mut jpeg, ::image::ImageFormat::Jpeg)
+            .unwrap();
+        for name in files {
+            let path = lib.join(name);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, jpeg.get_ref()).unwrap();
+        }
+        Fixture {
+            _tmp: tmp,
+            base,
+            lib,
+        }
+    }
+
+    impl Fixture {
+        fn dirs(&self) -> Dirs {
+            Dirs {
+                config: self.base.join("app/config"),
+                cache: self.base.join("app/cache"),
+            }
+        }
+
+        fn server(&self) -> Arc<AppCore> {
+            let options = Options {
+                roots: Roots::Fixed(vec![self.lib.clone()]),
+                max_scans: 4,
+            };
+            AppCore::new(self.dirs(), options)
+        }
+    }
+
+    /// The events of a run until its listener is dropped.
+    fn events<E: Send + 'static, T>(start: impl FnOnce(Arc<Listener<E>>) -> T) -> (T, Vec<E>) {
+        let (tx, rx) = mpsc::channel();
+        let out = start(Listener::new(
+            move |e| {
+                let _ = tx.send(e);
+            },
+            || true,
+        ));
+        let mut events = Vec::new();
+        loop {
+            match rx.recv_timeout(Duration::from_secs(20)) {
+                Ok(e) => events.push(e),
+                Err(mpsc::RecvTimeoutError::Disconnected) => return (out, events),
+                Err(e) => panic!("no end: {e}"),
+            }
+        }
+    }
+
+    fn scan(core: &AppCore, folder: &Path) -> (OpenedFolder, Vec<PhotoEntry>) {
+        let (opened, events) =
+            events(|l| core.open_folder(folder.to_str().unwrap(), true, l).unwrap());
+        assert!(matches!(events.last(), Some(ScanEvent::Done { .. })));
+        let photos = events
+            .into_iter()
+            .filter_map(|e| match e {
+                ScanEvent::Batch { photos } | ScanEvent::Cached { photos, .. } => Some(photos),
+                _ => None,
+            })
+            .flatten()
+            .collect();
+        (opened, photos)
+    }
+
+    fn status(core: &AppCore, kind: ImageKind, url: &str) -> u16 {
+        let (tx, rx) = mpsc::channel();
+        core.serve_image(kind, url, move |r| tx.send(r.status).unwrap());
+        rx.recv_timeout(Duration::from_secs(20)).unwrap()
+    }
+
+    /// Everything below a folder: names, kinds, sizes, times, content.
+    fn snapshot(dir: &Path) -> Vec<String> {
+        let mut out = Vec::new();
+        for entry in fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            let m = fs::symlink_metadata(&path).unwrap();
+            let content = if m.is_file() {
+                paths::short_hash(&fs::read(&path).unwrap())
+            } else {
+                String::new()
+            };
+            out.push(format!(
+                "{} {} {:?} {content}",
+                path.display(),
+                m.len(),
+                m.modified().unwrap()
+            ));
+            if m.is_dir() {
+                out.extend(snapshot(&path));
+            }
+        }
+        out.sort();
+        out
+    }
+
+    #[test]
+    fn nothing_is_written_below_the_photos() {
+        let f = fixture(&["a.jpg", "2025/Köln/b.JPG", "2025/c.png"]);
+        fs::write(f.lib.join("2025/broken.jpg"), b"no photo").unwrap();
+        fs::write(f.lib.join("notes.txt"), b"text").unwrap();
+        let before = snapshot(&f.lib);
+        let core = f.server();
+        core.tidy_up();
+        core.load_library();
+        core.list_folders(None).unwrap();
+        for _ in 0..2 {
+            let (opened, photos) = scan(&core, &f.lib);
+            assert_eq!(photos.len(), 4);
+            core.list_folders(Some(&opened.folder.path)).unwrap();
+            let (n, meta) = events(|l| core.read_metadata(&opened.scan_id, l).unwrap());
+            assert!(n <= 4);
+            assert!(matches!(
+                meta.last(),
+                Some(MetaEvent::Done { cancelled: false })
+            ));
+            for p in &photos {
+                let id = format!("{}.{}", opened.scan_id, p.id);
+                status(&core, ImageKind::Thumb, &format!("{id}.256"));
+                status(&core, ImageKind::Photo, &format!("{id}.1600"));
+                status(&core, ImageKind::Photo, &format!("{id}.0"));
+                let _ = core.photo_info(&opened.scan_id, &p.id);
+                core.photo_file(&opened.scan_id, &p.id).unwrap();
+            }
+        }
+        core.save_settings(serde_json::Map::new()).unwrap();
+        core.clear_cache(CacheKind::All).unwrap();
+        assert_eq!(snapshot(&f.lib), before);
+        // it did write – into its own folders
+        assert!(
+            f.base
+                .join("app/config")
+                .join(settings::FILE_NAME)
+                .is_file()
+        );
+        assert!(f.base.join("app/cache/scans").is_dir());
+        let mut own: Vec<_> = fs::read_dir(&f.base)
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect();
+        own.sort();
+        assert_eq!(own, ["Fotos", "app"]);
+    }
+
+    #[test]
+    fn only_listed_photos_are_handed_out() {
+        let f = fixture(&["a.jpg", "sub/b.jpg"]);
+        fs::write(f.lib.join("notes.txt"), b"text").unwrap();
+        let core = f.server();
+        let a = crate::scan::photo_id(&f.lib.join("a.jpg"));
+        let scan_id = crate::scan::scan_id(&f.lib, true);
+        // nobody has listed it yet
+        assert_eq!(
+            status(&core, ImageKind::Thumb, &format!("{scan_id}.{a}.256")),
+            404
+        );
+        assert_eq!(
+            core.photo_file(&scan_id, &a).unwrap_err().code,
+            FsErrorCode::UnknownScan
+        );
+        let (opened, _) = scan(&core, &f.lib);
+        assert_eq!(opened.scan_id, scan_id);
+        // the image package decides what it is worth; the photo is known
+        for size in [256, 512, 1024] {
+            let url = format!("/{scan_id}.{a}.{size}");
+            assert_ne!(status(&core, ImageKind::Thumb, &url), 404, "{url}");
+        }
+        for size in [0, 1600, 2560, 3840] {
+            let url = format!("{scan_id}.{a}.{size}");
+            assert_ne!(status(&core, ImageKind::Photo, &url), 404, "{url}");
+        }
+        assert_eq!(core.photo_file(&scan_id, &a).unwrap(), f.lib.join("a.jpg"));
+        assert_eq!(
+            core.photo_info(&scan_id, &a).unwrap().location,
+            "Fotos/a.jpg"
+        );
+        // other sizes, other photos, other shapes
+        let notes = crate::scan::photo_id(&f.lib.join("notes.txt"));
+        for (kind, url) in [
+            (ImageKind::Thumb, format!("{scan_id}.{a}.0")),
+            (ImageKind::Thumb, format!("{scan_id}.{a}.257")),
+            (ImageKind::Photo, format!("{scan_id}.{a}.256")),
+            (ImageKind::Photo, format!("{scan_id}.{a}.99999")),
+            (ImageKind::Thumb, format!("{scan_id}.{notes}.256")),
+            (ImageKind::Thumb, format!("{a}.{scan_id}.256")),
+            (ImageKind::Photo, "../../etc/passwd".to_owned()),
+            (ImageKind::Photo, String::new()),
+        ] {
+            assert_eq!(status(&core, kind, &url), 404, "{url}");
+        }
+        assert_eq!(
+            core.photo_info(&scan_id, &notes).unwrap_err().code,
+            FsErrorCode::UnknownPhoto
+        );
+        // gone since the scan
+        fs::remove_file(f.lib.join("a.jpg")).unwrap();
+        assert_eq!(
+            status(&core, ImageKind::Photo, &format!("{scan_id}.{a}.1600")),
+            404
+        );
+        assert!(core.photo_file(&scan_id, &a).is_err());
+    }
+
+    #[test]
+    fn the_tree_shows_what_a_scan_counted() {
+        let f = fixture(&["a.jpg", "2025/b.jpg", "2025/Mai/c.jpg"]);
+        let core = f.server();
+        let top = core.list_folders(None).unwrap();
+        assert_eq!((top.path.as_str(), top.parent), ("", None));
+        assert_eq!(top.folders[0].photos, None, "not counted yet");
+        scan(&core, &f.lib);
+        assert_eq!(core.list_folders(None).unwrap().folders[0].photos, Some(3));
+        let inner = core.list_folders(Some(&top.folders[0].path)).unwrap();
+        assert_eq!(inner.parent, None);
+        assert_eq!(
+            (inner.folders[0].name.as_str(), inner.folders[0].photos),
+            ("2025", Some(2))
+        );
+        // after a restart, too
+        let core = f.server();
+        assert_eq!(core.list_folders(None).unwrap().folders[0].photos, Some(3));
+        let (opened, _) = scan(&core, &f.lib.join("2025/Mai"));
+        let crumbs: Vec<_> = opened.crumbs.iter().map(|c| c.name.as_str()).collect();
+        assert_eq!(crumbs, ["Fotos", "2025", "Mai"]);
+        assert_eq!(opened.parent, Some(paths::text(&f.lib.join("2025"))));
+    }
+
+    #[test]
+    fn folders_outside_the_library_are_refused() {
+        let f = fixture(&["a.jpg"]);
+        let core = f.server();
+        for outside in [f.base.clone(), f.base.join("app"), f.base.join("Fotos2")] {
+            let path = outside.to_str().unwrap();
+            let e = core.list_folders(Some(path)).unwrap_err();
+            assert_eq!(e.code, FsErrorCode::OutsideLibrary);
+            let ear = Listener::new(|_| panic!("no event"), || true);
+            let e = core.open_folder(path, false, ear).unwrap_err();
+            assert_eq!(e.code, FsErrorCode::OutsideLibrary);
+        }
+        assert!(core.choose_start_folder(&f.base).is_err());
+        assert!(core.is_idle());
+    }
+
+    #[test]
+    fn the_desktop_moves_from_folder_to_folder() {
+        let f = fixture(&["a.jpg"]);
+        let tour = f.base.join("Tour");
+        fs::create_dir(&tour).unwrap();
+        fs::copy(f.lib.join("a.jpg"), tour.join("t.jpg")).unwrap();
+        let core = AppCore::new(
+            f.dirs(),
+            Options {
+                roots: Roots::Chosen {
+                    pictures: Some(f.lib.clone()),
+                },
+                max_scans: 4,
+            },
+        );
+        let (fotos, photos) = scan(&core, &f.lib);
+        assert_eq!(
+            core.photo_info(&fotos.scan_id, &photos[0].id)
+                .unwrap()
+                .location,
+            paths::text(&f.lib.join("a.jpg"))
+        );
+        let path = tour.to_str().unwrap();
+        assert!(core.list_folders(Some(path)).is_err());
+        // the settings folder is no photo folder
+        assert_eq!(
+            core.choose_start_folder(&f.base).unwrap_err().code,
+            FsErrorCode::OverlapsAppData
+        );
+        let state = core.choose_start_folder(&tour).unwrap();
+        assert_eq!(state.roots[0].name, "Tour");
+        assert_eq!(scan(&core, &tour).1.len(), 1);
+        // the folder before is still allowed: its photos may be on the screen
+        assert!(core.photo_file(&fotos.scan_id, &photos[0].id).is_ok());
+        let state = core.use_recent_folder(&state.recent[0].id).unwrap();
+        assert_eq!(state.roots[0].name, "Fotos");
+    }
+
+    #[test]
+    fn settings_are_cleaned_and_kept() {
+        let f = fixture(&[]);
+        let core = f.server();
+        let input = serde_json::json!({ "cache.thumbsGiB": 3, "cache.previewsGiB": -1, "x": 1 });
+        let warnings = core
+            .save_settings(input.as_object().unwrap().clone())
+            .unwrap();
+        assert!(!warnings.is_empty());
+        let loaded = f.server().load_settings();
+        assert_eq!(loaded.settings["cache.thumbsGiB"], 3);
+        assert!(!loaded.settings.contains_key("cache.previewsGiB"));
+        assert!(core.load_keymap_overrides().warning.is_none());
+        assert_eq!(core.cache_usage(), CacheUsage::default());
+    }
+}
