@@ -80,7 +80,11 @@ export class StatusBar {
     return n > 0 ? GRID_TEXTS.unreadable(n) : '';
   });
 
-  protected readonly fill = computed(() => this.settings.values()['grid.fit'] === 'cover');
+  /** Even tiles with the photo fitted or cropped, or justified rows (A44). */
+  protected readonly look = computed(() => {
+    const s = this.settings.values();
+    return s['grid.justified'] ? 'justified' : s['grid.fit'];
+  });
   protected readonly tileWidth = computed(() => this.settings.values()['grid.tileWidth']);
 
   constructor() {
@@ -88,9 +92,12 @@ export class StatusBar {
     this.sayHits();
   }
 
-  /** One action for both buttons: it changes from one to the other. */
-  protected setFill(fill: boolean): void {
-    if (fill !== this.fill()) this.actions.run('view.fit');
+  /** Two actions for three buttons: each changes from one state to the other. */
+  protected setLook(look: 'contain' | 'cover' | 'justified'): void {
+    if ((look === 'justified') !== (this.look() === 'justified')) {
+      this.actions.run('view.justified');
+    }
+    if (look !== this.look()) this.actions.run('view.fit');
   }
 
   protected onSlide(e: Event): void {

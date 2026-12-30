@@ -17,8 +17,8 @@ It runs in two ways, with the same interface:
 
 - **Folders**: a tree on the left, breadcrumb, back and forward. “Include subfolders” (`R`) shows everything below a
   folder in one grid, up to 250,000 photos.
-- **Grid**: thumbnails from 120 to 480 px, fitted or cropped. Search by name and folder, filter by JPEG, RAW or others,
-  sort by name, date taken, date changed or size.
+- **Grid**: thumbnails from 120 to 480 px, fitted or cropped, or justified rows (`J`) that show every photo in its own
+  shape. Search by name and folder, filter by JPEG, RAW or others, sort by name, date taken, date changed or size.
 - **Large view**: zoom up to 400 %, where 100 % means one photo pixel per screen pixel, pan, turn the view (the file stays
   as it is), film strip, slideshow, full screen.
 - **Info panel**: camera, lens, exposure, date taken, size, colour space and a histogram.
@@ -90,6 +90,7 @@ The limits:
 | Where | Key | Function |
 |---|---|---|
 | Everywhere | `G` | grid |
+| | `J` | justified rows or even tiles |
 | | `L`, `D`, `Enter` | open the photo large |
 | | `F`, `F11` | full screen |
 | | `B`, `Mod + \` | folder tree on/off |

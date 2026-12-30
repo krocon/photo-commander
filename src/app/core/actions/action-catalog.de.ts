@@ -17,6 +17,7 @@ export const ACTION_LABELS_DE: Record<string, string> = {
   'view.tileLarger': 'Größere Kacheln',
   'view.tileSmaller': 'Kleinere Kacheln',
   'view.tileReset': 'Kachelgröße zurücksetzen',
+  'view.justified': 'Fotos im Blocksatz',
   'view.fit': 'Kacheln: Einpassen oder Ausfüllen',
   'view.names': 'Dateinamen',
   'view.badges': 'Format-Marken',

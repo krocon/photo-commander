@@ -47,8 +47,9 @@ describe('keymap', () => {
   it('a global shortcut works in the large view, unless the large view uses the key', () => {
     const k = buildKeymap('other');
     const taken = [...k.byContext.viewer.keys()].filter((c) => k.byContext.global.has(c));
-    // D opens the large view and moves the photo in it (E6); g closes it either way
-    expect(taken.sort()).toEqual(['Mod++', 'Mod+-', 'Mod+0', 'Mod+=', 'd', 'g']);
+    // D opens the large view and moves the photo in it (E6); g closes it either way; J is the
+    // layout of the grid (A44) and the next photo
+    expect(taken.sort()).toEqual(['Mod++', 'Mod+-', 'Mod+0', 'Mod+=', 'd', 'g', 'j']);
   });
 
   it('differs per OS where it must', () => {

@@ -57,6 +57,33 @@
   object-fit: cover;
 }
 
+/* justified rows (A44): several tiles in one cell of the table, as wide as their photos */
+.pc-row {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  padding: 4px 8px;
+
+  .pc-tile {
+    position: relative;
+    inset: auto;
+    flex: none;
+    padding: 0;
+  }
+
+  .pc-frame img {
+    object-fit: cover;
+  }
+
+  .pc-current {
+    outline: 2px solid var(--color-focus);
+    outline-offset: 1px;
+  }
+}
+
 .pc-tile:hover .pc-frame:not(.pc-loaded) {
   background: var(--color-tile-hover);
 }

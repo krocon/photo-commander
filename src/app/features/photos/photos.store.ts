@@ -81,7 +81,7 @@ export class PhotosStore {
   readonly error = signal<FsError | null>(null);
   readonly progress = signal<{ photos: number; dirs: number } | null>(null);
   readonly stats = signal<ScanStats | null>(null);
-  /** Dates being read for the sorting (E3). */
+  /** Metadata being read for the sorting (E3) or the justified rows (A44). */
   readonly metaProgress = signal<{ done: number; total: number } | null>(null);
 
   /** Search text and format; both last until another folder is opened. */
@@ -97,6 +97,12 @@ export class PhotosStore {
   private readonly sorted = signal<readonly PhotoEntry[]>([]);
   private meta = new Map<string, PhotoMeta>();
   private readonly metaVersion = signal(0);
+  /** Changes when more is known of the photos ({@link metaOf}). */
+  readonly metaRead = this.metaVersion.asReadonly();
+  /** Dates to sort by, shapes for the justified rows (A44). */
+  private readonly metaWanted = computed(
+    () => this.sort() === 'taken' || this.settings.values()['grid.justified'],
+  );
 
   readonly total = computed(() => this.all().length);
   /** The photos the grid and the large view show, in order. */
@@ -189,18 +195,19 @@ export class PhotosStore {
       if (sort === 'taken') this.metaVersion();
       untracked(() => this.resort());
     });
-    // the dates are read when somebody sorts by them, once the list is complete (E3)
+    // the metadata of all photos are read when somebody needs them, once the list is complete (E3)
     effect(() => {
-      const wanted = this.sort() === 'taken' && this.phase() === 'done';
+      const wanted = this.metaWanted();
+      const complete = this.phase() === 'done';
       const scanId = this.opened()?.scanId;
       untracked(() => {
-        if (wanted && scanId) void this.readMetadata(scanId);
-        else if (this.sort() !== 'taken') this.stopMetadata();
+        if (wanted && complete && scanId) void this.readMetadata(scanId);
+        else if (!wanted) this.stopMetadata();
       });
     });
   }
 
-  /** What is known of a photo without asking (dates read for the sorting). Reactive. */
+  /** What is known of a photo without asking (read for the whole folder). Reactive. */
   metaOf(id: string): PhotoMeta | undefined {
     this.metaVersion();
     return this.meta.get(id);

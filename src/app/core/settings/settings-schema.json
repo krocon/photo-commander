@@ -46,6 +46,11 @@
     "default": "contain",
     "scope": "device"
   },
+  "grid.justified": {
+    "type": "bool",
+    "default": false,
+    "scope": "device"
+  },
   "grid.names": {
     "type": "bool",
     "default": true,

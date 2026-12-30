@@ -18,6 +18,8 @@ export interface SettingsValues {
   'grid.tileWidth': number;
   /** `contain`: the whole photo; `cover`: the tile is filled. */
   'grid.fit': 'contain' | 'cover';
+  /** Rows of photos in their own shapes instead of even tiles (A44). */
+  'grid.justified': boolean;
   'grid.names': boolean;
   /** The format on every tile that is no JPEG. */
   'grid.badges': boolean;

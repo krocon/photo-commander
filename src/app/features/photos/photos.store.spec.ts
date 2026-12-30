@@ -139,6 +139,32 @@ describe('PhotosStore', () => {
     expect(names(store)).toEqual(['IMG_0001.jpg', 'IMG_0002.jpg']);
   });
 
+  it('reads the shapes for the justified rows, once for both uses (A44)', async () => {
+    const { api, store, settings } = setup();
+    await openWith(api, photos(2));
+    expect(api.metaRuns).toHaveLength(0);
+    settings.set('grid.justified', true);
+    TestBed.tick();
+    settings.set('library.sort', 'taken');
+    TestBed.tick();
+    expect(api.metaRuns).toHaveLength(1);
+    const [run] = api.metaRuns;
+    const before = store.metaRead();
+    run.emit({
+      kind: 'items',
+      items: [{ id: 'id-IMG_0001.jpg', meta: { width: 3000, height: 2000, takenMs: null } }],
+    });
+    run.emit({ kind: 'done', cancelled: false });
+    expect(store.metaRead()).not.toBe(before);
+    expect(store.metaOf('id-IMG_0001.jpg')?.width).toBe(3000);
+    settings.set('library.sort', 'name');
+    TestBed.tick();
+    expect(run.signal.aborted).toBe(false);
+    settings.set('grid.justified', false);
+    TestBed.tick();
+    expect(run.signal.aborted).toBe(true);
+  });
+
   it('asks for a forgotten scan once, not for every image (A14)', async () => {
     const { api, store } = setup();
     await openWith(api, photos(2));

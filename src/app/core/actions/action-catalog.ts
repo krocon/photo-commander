@@ -89,6 +89,7 @@ export const ACTIONS: readonly ActionDef[] = [
   view('view.tileLarger', 'Larger tiles', { repeat: true }),
   view('view.tileSmaller', 'Smaller tiles', { repeat: true }),
   view('view.tileReset', 'Default tile size'),
+  view('view.justified', 'Justified rows'),
   view('view.fit', 'Tiles: fit or fill'),
   view('view.names', 'File names'),
   view('view.badges', 'Format badges'),

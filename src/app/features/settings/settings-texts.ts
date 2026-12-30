@@ -26,6 +26,7 @@ const EN = {
     'appearance.theme': 'Colour scheme',
     'library.recursive': 'Include subfolders',
     'grid.tileWidth': 'Tile size',
+    'grid.justified': 'Justified rows instead of even tiles',
     'grid.fit': 'Photos in tiles',
     'grid.names': 'File names below the photos',
     'grid.badges': 'Mark formats other than JPEG',
@@ -41,6 +42,9 @@ const EN = {
     'appearance.theme': 'The large view is always dark.',
     'library.recursive':
       'Shows the photos of all folders below, too. Same as the switch above the grid.',
+    'grid.justified':
+      'Every photo in its own shape, all of a row equally high. The sizes are read from the files once.',
+    'grid.fit': 'Only for even tiles.',
     'grid.folders': 'Not while subfolders are included.',
     'cache.thumbsGiB': 'The oldest go first when the limit is reached.',
     'cache.previewsGiB': 'Scaled photos for the large view.',

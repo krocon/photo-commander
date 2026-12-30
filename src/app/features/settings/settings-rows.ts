@@ -7,7 +7,14 @@ export type Section = (typeof SECTIONS)[number];
 export const SECTION_KEYS = {
   general: ['general.language', 'appearance.theme'],
   library: ['library.recursive'],
-  grid: ['grid.tileWidth', 'grid.fit', 'grid.names', 'grid.badges', 'grid.folders'],
+  grid: [
+    'grid.tileWidth',
+    'grid.justified',
+    'grid.fit',
+    'grid.names',
+    'grid.badges',
+    'grid.folders',
+  ],
   viewer: ['viewer.filmstrip', 'viewer.pinToolbar', 'viewer.space', 'viewer.interval'],
   cache: ['cache.thumbsGiB', 'cache.previewsGiB'],
 } as const satisfies Record<Section, readonly SettingKey[]>;

@@ -31,9 +31,10 @@ export const SHELL_TEXTS_DE: Translation<ShellTextsEn> = {
 
   status: 'Status',
   dimensions: (width, height) => `${width} × ${height}`,
-  tiles: 'Foto in der Kachel',
+  tiles: 'Anordnung der Fotos',
   fit: 'Einpassen',
   fill: 'Ausfüllen',
+  justified: 'Blocksatz',
   tileSize: 'Kachelgröße',
   px: (n) => `${n} px`,
   folderRead: (name, photos) => `${name}: ${photos}`,

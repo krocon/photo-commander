@@ -83,13 +83,13 @@ describe('StatusBar', () => {
     expect(notices.spoken()).toBe('photos: 3 photos. 2 subfolders could not be read.');
   });
 
-  it('shows how many dates are read when sorting by date taken', async () => {
+  it('shows how many photos are read when sorting by date taken', async () => {
     const { api, settings, text } = await setup();
     await openWith(api.photos, photos(3));
     settings.set('library.sort', 'taken');
     await text('.work');
     api.photos.metaRuns[0].emit({ kind: 'progress', done: 1, total: 3 });
-    expect(await text('.work')).toBe('Reading dates … 1 of 3');
+    expect(await text('.work')).toBe('Reading photo data … 1 of 3');
     api.photos.metaRuns[0].emit({ kind: 'done', cancelled: false });
     expect(await text('.work')).toBeNull();
   });
@@ -113,5 +113,26 @@ describe('StatusBar', () => {
     expect(settings.get('grid.tileWidth')).toBe(300);
     expect(el.querySelector('.px')?.textContent).toBe('300 px');
     expect(slider.getAttribute('aria-valuetext')).toBe('300 px');
+  });
+
+  it('chooses between fitted tiles, filled tiles and justified rows', async () => {
+    const { settings, fixture, el } = await setup();
+    const buttons = () => [...el.querySelectorAll<HTMLButtonElement>('.segmented button')];
+    const pressed = () => buttons().map((b) => b.getAttribute('aria-pressed') === 'true');
+    const click = async (i: number) => {
+      buttons()[i].click();
+      await fixture.whenStable();
+    };
+    expect(pressed()).toEqual([true, false, false]);
+    await click(2);
+    expect(settings.get('grid.justified')).toBe(true);
+    expect(pressed()).toEqual([false, false, true]);
+    // leads to the filled tiles at once, not first to the ones before
+    await click(1);
+    expect(settings.get('grid.justified')).toBe(false);
+    expect(settings.get('grid.fit')).toBe('cover');
+    expect(pressed()).toEqual([false, true, false]);
+    await click(1);
+    expect(pressed()).toEqual([false, true, false]);
   });
 });

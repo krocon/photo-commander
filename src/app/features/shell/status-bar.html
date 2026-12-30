@@ -13,11 +13,29 @@
     </p>
   }
   <div class="segmented" role="group" [attr.aria-label]="t.tiles">
-    <button type="button" class="btn" [attr.aria-pressed]="!fill()" (click)="setFill(false)">
+    <button
+      type="button"
+      class="btn"
+      [attr.aria-pressed]="look() === 'contain'"
+      (click)="setLook('contain')"
+    >
       {{ t.fit }}
     </button>
-    <button type="button" class="btn" [attr.aria-pressed]="fill()" (click)="setFill(true)">
+    <button
+      type="button"
+      class="btn"
+      [attr.aria-pressed]="look() === 'cover'"
+      (click)="setLook('cover')"
+    >
       {{ t.fill }}
+    </button>
+    <button
+      type="button"
+      class="btn"
+      [attr.aria-pressed]="look() === 'justified'"
+      (click)="setLook('justified')"
+    >
+      {{ t.justified }}
     </button>
   </div>
   <input

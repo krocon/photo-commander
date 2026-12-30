@@ -99,7 +99,9 @@ export class ViewActions {
         run: () =>
           settings.set('grid.fit', settings.get('grid.fit') === 'cover' ? 'contain' : 'cover'),
         checked: () => settings.get('grid.fit') === 'cover',
+        enabled: () => !settings.get('grid.justified'),
       },
+      'view.justified': this.toggle('grid.justified'),
       'view.names': this.toggle('grid.names'),
       'view.badges': this.toggle('grid.badges'),
       'view.folders': this.toggle('grid.folders'),

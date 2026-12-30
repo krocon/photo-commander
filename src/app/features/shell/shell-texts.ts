@@ -32,9 +32,10 @@ const EN = {
 
   status: 'Status',
   dimensions: (width: number, height: number) => `${width} × ${height}`,
-  tiles: 'Photo in the tile',
+  tiles: 'Layout of the photos',
   fit: 'Fit',
   fill: 'Fill',
+  justified: 'Justified',
   tileSize: 'Tile size',
   px: (n: number) => `${n} px`,
   folderRead: (name: string, photos: string) => `${name}: ${photos}`,

@@ -17,8 +17,9 @@ Es gibt ihn in zwei Formen mit derselben Oberfläche:
 
 - **Ordner**: links ein Baum, dazu Breadcrumb, Zurück und Vor. „Unterordner einschließen“ (`R`) zeigt alles unter einem
   Ordner in einem Raster, bis zu 250 000 Fotos.
-- **Raster**: Thumbnails von 120 bis 480 px, eingepasst oder ausgefüllt. Suche nach Name und Ordner, Filter nach JPEG, RAW
-  oder Sonstigen, Sortierung nach Name, Aufnahmedatum, Änderungsdatum oder Größe.
+- **Raster**: Thumbnails von 120 bis 480 px, eingepasst oder ausgefüllt, oder im Blocksatz (`J`), der jedes Foto in
+  seinem eigenen Format zeigt. Suche nach Name und Ordner, Filter nach JPEG, RAW oder Sonstigen, Sortierung nach Name,
+  Aufnahmedatum, Änderungsdatum oder Größe.
 - **Großansicht**: Zoom bis 400 %, wobei 100 % ein Fotopixel je Bildschirmpixel bedeutet, Verschieben, Drehen der Ansicht
   (die Datei bleibt, wie sie ist), Filmstreifen, Diashow, Vollbild.
 - **Info-Panel**: Kamera, Objektiv, Belichtung, Aufnahmedatum, Größe, Farbraum und ein Histogramm.
@@ -93,6 +94,7 @@ Die Grenzen:
 | Wo | Taste | Funktion |
 |---|---|---|
 | Überall | `G` | Raster |
+| | `J` | Blocksatz oder gleiche Kacheln |
 | | `L`, `D`, `Enter` | Foto groß öffnen |
 | | `F`, `F11` | Vollbild |
 | | `B`, `Mod + \` | Ordnerbaum ein/aus |

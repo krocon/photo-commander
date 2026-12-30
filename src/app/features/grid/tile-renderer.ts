@@ -14,6 +14,16 @@ export interface TileContext {
   badges(): boolean;
   /** Text below the name of a folder, `''` = the number of photos is not known. */
   count(folder: FolderNode): string;
+  /** The thumbnail is there; its pixels tell the shape of the photo. */
+  loaded?(photo: PhotoEntry, width: number, height: number): void;
+}
+
+export interface DrawnTile {
+  readonly el: HTMLElement;
+  /** The tile is gone for good. */
+  readonly cleanup?: RendererCleanupFnType;
+  /** Another size or scan: the image stays until the one from the new address is there. */
+  readonly refresh?: () => void;
 }
 
 /**
@@ -34,15 +44,21 @@ export class TileRenderer implements CellRendererIf {
   ): RendererCleanupFnType | undefined {
     const item = value as GridItem | undefined;
     if (!item) return undefined;
-    const doc = cell.ownerDocument;
+    const { el, cleanup } = this.tile(cell.ownerDocument, item);
+    cell.append(el);
+    return cleanup;
+  }
+
+  /** The tile alone; the justified grid puts several into one cell (A44). */
+  tile(doc: Document, item: GridItem): DrawnTile {
     const tile = doc.createElement('div');
     tile.className = 'pc-tile';
     const frame = doc.createElement('div');
     frame.className = 'pc-frame';
     tile.append(frame);
-    let cleanup: RendererCleanupFnType | undefined;
+    let image: Pick<DrawnTile, 'cleanup' | 'refresh'> = {};
     if (isPhoto(item)) {
-      cleanup = this.photo(frame, item);
+      image = this.photo(frame, item);
       tile.title = item.rel;
     } else {
       this.folder(tile, frame, item);
@@ -53,11 +69,10 @@ export class TileRenderer implements CellRendererIf {
       name.textContent = item.name;
       tile.append(name);
     }
-    cell.append(tile);
-    return cleanup;
+    return { el: tile, ...image };
   }
 
-  private photo(frame: HTMLElement, photo: PhotoEntry): RendererCleanupFnType {
+  private photo(frame: HTMLElement, photo: PhotoEntry): Pick<DrawnTile, 'cleanup' | 'refresh'> {
     const doc = frame.ownerDocument;
     // the format stands on the tile until the image covers it, or for good when there is none
     const format = doc.createElement('span');
@@ -72,30 +87,43 @@ export class TileRenderer implements CellRendererIf {
     }
     let alive = true;
     let img: HTMLImageElement | null = null;
+    let shown = '';
     const load = () => {
       const src = this.ctx.src(photo);
       if (!src || !alive) return;
-      img = doc.createElement('img');
+      shown = src;
+      const image = (img = doc.createElement('img'));
       img.alt = photo.name;
       img.decoding = 'async';
       img.draggable = false;
-      img.onload = () => frame.classList.add('pc-loaded');
+      img.onload = () => {
+        frame.classList.add('pc-loaded');
+        this.ctx.loaded?.(photo, image.naturalWidth, image.naturalHeight);
+      };
       img.onerror = () => {
         img?.remove();
         img = null;
+        frame.classList.remove('pc-loaded');
         if (alive) this.ctx.failed(photo, load);
       };
       img.src = src;
       frame.prepend(img);
     };
     load();
-    return () => {
+    const cleanup = () => {
       alive = false;
       if (!img) return;
       img.onload = img.onerror = null;
       // scrolled past: the browser gives a request up that nobody waits for
       if (!img.complete) img.removeAttribute('src');
     };
+    const refresh = () => {
+      const src = this.ctx.src(photo);
+      if (!src || src === shown) return;
+      if (img) img.src = shown = src;
+      else load();
+    };
+    return { cleanup, refresh };
   }
 
   private folder(tile: HTMLElement, frame: HTMLElement, folder: FolderNode): void {

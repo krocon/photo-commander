@@ -9,15 +9,11 @@
     <button type="button" class="btn small" (click)="library.rescan()">{{ t.retry }}</button>
   </p>
 }
-<guiexpert-table-signal
-  class="tiles"
-  [class.cover]="fit() === 'cover'"
-  [tableModel]="model"
-  [tableOptions]="options"
-  [(tableApi)]="tableApi"
-  (focusChanged)="onFocusChanged($event)"
-  (cellActivated)="onActivated($event)"
-/>
+@if (justified()) {
+  <app-justified-tiles #layout [start]="start()" />
+} @else {
+  <app-uniform-tiles #layout [start]="start()" />
+}
 @if (blank(); as state) {
   <div class="blank">
     @switch (state) {

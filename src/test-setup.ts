@@ -30,3 +30,16 @@ if (typeof Element.prototype.scrollTo !== 'function') {
     this.scrollTop = typeof x === 'object' ? (x.top ?? this.scrollTop) : (y ?? 0);
   } as Element['scrollTo'];
 }
+
+// the table empties its areas with it; without it old rows stay in the document
+if (!('innerText' in HTMLElement.prototype)) {
+  Object.defineProperty(HTMLElement.prototype, 'innerText', {
+    configurable: true,
+    get(this: HTMLElement) {
+      return this.textContent;
+    },
+    set(this: HTMLElement, text: string) {
+      this.textContent = text;
+    },
+  });
+}

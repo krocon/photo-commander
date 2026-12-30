@@ -22,6 +22,7 @@ export const SETTINGS_TEXTS_DE: Translation<SettingsTextsEn> = {
     'appearance.theme': 'Farbschema',
     'library.recursive': 'Unterordner einschließen',
     'grid.tileWidth': 'Kachelgröße',
+    'grid.justified': 'Blocksatz statt gleicher Kacheln',
     'grid.fit': 'Fotos in den Kacheln',
     'grid.names': 'Dateinamen unter den Fotos',
     'grid.badges': 'Andere Formate als JPEG kennzeichnen',
@@ -37,6 +38,9 @@ export const SETTINGS_TEXTS_DE: Translation<SettingsTextsEn> = {
     'appearance.theme': 'Die Großansicht ist immer dunkel.',
     'library.recursive':
       'Zeigt auch die Fotos aller Ordner darunter. Dasselbe wie der Schalter über dem Raster.',
+    'grid.justified':
+      'Jedes Foto im eigenen Format, alle einer Zeile gleich hoch. Die Maße werden einmal aus den Dateien gelesen.',
+    'grid.fit': 'Nur bei gleichen Kacheln.',
     'grid.folders': 'Nicht, solange Unterordner eingeschlossen sind.',
     'cache.thumbsGiB': 'Ist die Grenze erreicht, fallen die ältesten weg.',
     'cache.previewsGiB': 'Verkleinerte Fotos für die Großansicht.',

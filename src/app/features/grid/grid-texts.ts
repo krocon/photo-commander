@@ -9,7 +9,7 @@ const EN = {
   photos: (n: number) => (n === 1 ? '1 photo' : `${num(n)} photos`),
   hits: (n: number, of: number) => `${num(n)} of ${num(of)} photos`,
   scanning: (n: number) => (n > 0 ? `Reading … ${num(n)} photos` : 'Reading …'),
-  dates: (done: number, total: number) => `Reading dates … ${num(done)} of ${num(total)}`,
+  dates: (done: number, total: number) => `Reading photo data … ${num(done)} of ${num(total)}`,
   empty: 'No photos in this folder.',
   includeSubfolders: 'Include subfolders',
   noHits: 'No photo matches the search.',

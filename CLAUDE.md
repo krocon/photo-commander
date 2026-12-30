@@ -4,7 +4,7 @@ Schneller, **strikt lesender** Foto-Betrachter: Ordner als Raster, Großansicht,
 (macOS, Windows, Linux) und axum-Server für Docker/Unraid; eine Angular-Oberfläche für beide.
 Autor: Marc Kronberg · https://github.com/krocon/photo-commander · MIT
 
-Nachschlagen: Entscheidungen `docs/architecture.md` (A1–A43) und `prompts/001-mvp.design.md` (E1–E20); im Code stehen nur die
+Nachschlagen: Entscheidungen `docs/architecture.md` (A1–A44) und `prompts/001-mvp.design.md` (E1–E20); im Code stehen nur die
 Kürzel. Betrieb `docs/server.md`, `docs/unraid.md`, Release `docs/release.md`.
 
 ## Regeln, die immer gelten

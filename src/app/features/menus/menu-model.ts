@@ -49,6 +49,7 @@ export function buildMenuModel(os: Os): TopMenuNode[] {
         a('view.tileSmaller'),
         a('view.tileReset'),
         sep,
+        a('view.justified'),
         // the label of the action names both states, a check mark needs one
         a('view.fit', t.fillTiles),
         a('view.names'),

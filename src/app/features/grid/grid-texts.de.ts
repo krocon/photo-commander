@@ -9,7 +9,7 @@ export const GRID_TEXTS_DE: Translation<GridTextsEn> = {
   photos: (n) => (n === 1 ? '1 Foto' : `${num(n)} Fotos`),
   hits: (n, of) => `${num(n)} von ${num(of)} Fotos`,
   scanning: (n) => (n > 0 ? `Lese … ${num(n)} Fotos` : 'Lese …'),
-  dates: (done, total) => `Lese Aufnahmedaten … ${num(done)} von ${num(total)}`,
+  dates: (done, total) => `Lese Fotodaten … ${num(done)} von ${num(total)}`,
   empty: 'Keine Fotos in diesem Ordner.',
   includeSubfolders: 'Unterordner einschließen',
   noHits: 'Kein Foto passt zur Suche.',

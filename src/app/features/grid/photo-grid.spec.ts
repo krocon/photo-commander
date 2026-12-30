@@ -1,4 +1,5 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
 import { FocusModel, TableApi } from '@guiexpert/table';
 import { photos, stats } from '../../../testing/fixtures';
 import { fakes, openWith, tick } from '../../../testing/setup';
@@ -8,6 +9,7 @@ import { PhotosStore } from '../photos/photos.store';
 import { LibraryStore } from '../library/library.store';
 import { ViewerStore } from '../viewer/viewer.store';
 import { PhotoGrid } from './photo-grid';
+import { UniformTiles } from './uniform-tiles';
 
 describe('PhotoGrid', () => {
   let api: ReturnType<typeof fakes>;
@@ -23,6 +25,7 @@ describe('PhotoGrid', () => {
   });
   afterEach(() => fixture.nativeElement.remove());
 
+  const tiles = () => fixture.debugElement.query(By.directive(UniformTiles)).componentInstance;
   const text = () => (fixture.nativeElement as HTMLElement).textContent!;
   const settle = async () => {
     await fixture.whenStable();
@@ -54,7 +57,7 @@ describe('PhotoGrid', () => {
     api.library.tree = {};
     await openWith(api.photos, photos(3));
     await settle();
-    const grid = fixture.componentInstance as unknown as { onActivated(e: object): void };
+    const grid = tiles() as { onActivated(e: object): void };
     grid.onActivated({ value: store.visible()[1] });
     const viewer = TestBed.inject(ViewerStore);
     expect(viewer.open()).toBe(true);
@@ -87,7 +90,7 @@ describe('PhotoGrid', () => {
     await settle();
     expect(store.cursor()).toBe(all[6].id);
     // the table takes its focus along to where the item is now, as it does for new columns
-    const grid = fixture.componentInstance as unknown as {
+    const grid = tiles() as {
       tableApi(): TableApi;
       focusModel: FocusModel;
     };

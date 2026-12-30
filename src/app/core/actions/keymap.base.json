@@ -8,6 +8,7 @@
     "r": "folder.toggleRecursive",
     "Mod+r": "folder.rescan",
     "g": "view.grid",
+    "j": "view.justified",
     "l": "view.loupe",
     "d": "view.loupe",
     "f": "view.fullscreen",
