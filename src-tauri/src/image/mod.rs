@@ -1,0 +1,24 @@
+//! Everything about pictures: thumbnails, large images, metadata (docs/architecture.md A15–A27).
+//!
+//! Photos are only ever read here; the one place that is written to is the cache folder given to
+//! [`ImageService::new`]. Nothing is logged, least of all a path.
+//!
+//! `decode` is the single entry to pixels, `raw` and `headers` help it, `meta` reads what the
+//! inspector shows. `render` scales and writes JPEGs, `cache` keeps them on disk, `pool` and
+//! `budget` ration threads and memory, and `service` puts it all together.
+
+mod budget;
+mod cache;
+mod decode;
+mod headers;
+mod meta;
+mod pool;
+mod raw;
+mod render;
+mod service;
+#[cfg(test)]
+mod testimg;
+pub mod url;
+
+pub use meta::{read_info, read_meta};
+pub use service::{ImageOptions, ImageReply, ImageService, PhotoSource};

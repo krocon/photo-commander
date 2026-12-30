@@ -4,6 +4,7 @@
 //! default) and the windowless HTTP server for a NAS (crate `server/`, built without that feature).
 
 pub mod error;
+pub mod image;
 pub mod model;
 
 /// Starts the desktop app.

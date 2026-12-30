@@ -39,17 +39,21 @@ open = { version = "5", optional = true }
 sha2 = "0.10"
 # search keys compare NFC (file names come in NFC and NFD)
 unicode-normalization = "0.1"
-image = { version = "0.25.10", default-features = false, features = ["jpeg", "png"] }
+# writes the thumbnails and previews (image/render.rs)
+jpeg-encoder = "0.7.1"
 # decoders copied from storytold/craft-libs (docs/architecture.md A40), used only by image/{decode,raw,meta}.rs
-craft-image-codecs = { path = "vendor/craft/crates/image-codecs", default-features = false, features = ["tiff", "webp", "tga", "pnm", "cms"] }
+craft-image-codecs = { path = "vendor/craft/crates/image-codecs", default-features = false, features = ["tiff", "webp", "tga", "pnm", "cms", "heif", "jxl"] }
+craft-cms = { path = "vendor/craft/crates/cms" }
 craft-heif = { path = "vendor/craft/crates/heif" }
-craft-raw = { path = "vendor/craft/crates/raw", default-features = false, features = ["cr2", "cr3", "orf", "raf", "hasselblad"] }
+craft-raw = { path = "vendor/craft/crates/raw", default-features = false, features = ["cr2", "cr3", "orf", "raf", "hasselblad", "arw", "rw2", "srw", "crw", "mrw"] }
 craft-metadata = { path = "vendor/craft/crates/metadata" }
 craft-jxl = { path = "vendor/craft/crates/jxl", default-features = false, features = ["decode"] }
 craft-psd = { path = "vendor/craft/crates/psd" }
 
 [dev-dependencies]
 tempfile = "3"
+# test pictures, and a second opinion on what we write
+image = { version = "0.25.10", default-features = false, features = ["jpeg", "png"] }
 # synthetic HEIC, PSD and JPEG XL files for the tests – no private photos
 craft-heif = { path = "vendor/craft/crates/heif", features = ["test-support"] }
 craft-psd = { path = "vendor/craft/crates/psd", features = ["test-support"] }
