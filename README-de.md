@@ -5,6 +5,8 @@
 Ein Fotobetrachter, der die Fotos in deinen Ordnern als Raster zeigt und groß öffnet. Ohne Import, ohne Katalog, ohne
 Bearbeitung: Ordner wählen und ansehen. Er liest deine Fotos nur und schreibt nie in ihre Ordner.
 
+![Photo Commander: links der Ordnerbaum, in der Mitte die Fotos als Raster, rechts die Infos zum gewählten Foto](site/img/library.webp)
+
 Es gibt ihn in zwei Formen mit derselben Oberfläche:
 
 - als **Desktop-App** für macOS, Windows und Linux,

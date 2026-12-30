@@ -5,6 +5,8 @@
 A photo viewer that shows the photos in your folders as a grid and opens them large. No import, no catalogue, no
 editing: choose a folder and look. It only reads your photos and never writes into their folders.
 
+![Photo Commander: the folder tree on the left, the photos as a grid, information about the selected photo on the right](site/img/library.webp)
+
 It runs in two ways, with the same interface:
 
 - as a **desktop app** for macOS, Windows and Linux,
