@@ -48,6 +48,7 @@ src-tauri/src/           Kern `pc_lib` und die Tauri-Hülle (Feature `desktop`)
 src-tauri/src/image/     Decoder, Pools, Disk-Cache, EXIF
 src-tauri/server/        HTTP-Hülle (Feature `desktop` aus)
 src-tauri/vendor/craft/  Kopie der Decoder aus storytold/craft-libs
+site/                    Werbeseite für krocon.de, statisch, ohne Build (site/README.md)
 ```
 
 ## Angular

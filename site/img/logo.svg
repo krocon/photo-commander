@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <title>Photo Commander</title>
+  <rect x="8" y="8" width="240" height="240" rx="52" fill="#15171c"/>
+  <path fill="#2b3240" d="M40 60h176v136H40z"/>
+  <circle cx="172" cy="96" r="18" fill="#fbbf24"/>
+  <path fill="#1d4ed8" d="M40 196 96 104l28 92z"/>
+  <path fill="#3b82f6" d="m96 104 56 92h-28z"/>
+  <path fill="#2563eb" d="m116 196 48-64 14 64z"/>
+  <path fill="#60a5fa" d="m164 132 52 64h-38z"/>
+  <path fill="#dbeafe" d="m96 104-13 21 13 9 13-9z"/>
+  <path fill="none" stroke="#e4e7ec" stroke-width="8" stroke-linejoin="round" d="M40 60h176v136H40z"/>
+</svg>
