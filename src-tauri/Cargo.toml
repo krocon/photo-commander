@@ -1,0 +1,70 @@
+[package]
+name = "photo-commander"
+version = "0.1.0"
+description = "Fast, read-only photo viewer (Tauri 2 + Angular)"
+authors = ["krocon"]
+license = "MIT"
+repository = "https://github.com/krocon/photo-commander"
+edition = "2024"
+rust-version = "1.95"
+
+[lib]
+name = "pc_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[[bin]]
+name = "photo-commander"
+path = "src/main.rs"
+required-features = ["desktop"]
+
+[features]
+default = ["desktop"]
+# The desktop app (A3): Tauri, the native dialog, "open with the default app".
+# The server crate (`server/`) uses this library without it – no window, no WebKit.
+desktop = ["dep:tauri", "dep:tauri-plugin-dialog", "dep:tauri-build", "dep:open"]
+
+[workspace]
+members = ["server"]
+exclude = ["vendor"]
+
+[build-dependencies]
+tauri-build = { version = "2.7.3", features = [], optional = true }
+
+[dependencies]
+serde = { version = "1.0", features = ["derive", "rc"] }
+serde_json = "1.0"
+tauri = { version = "2.12.4", features = [], optional = true }
+tauri-plugin-dialog = { version = "2", optional = true }
+open = { version = "5", optional = true }
+sha2 = "0.10"
+# search keys compare NFC (file names come in NFC and NFD)
+unicode-normalization = "0.1"
+image = { version = "0.25.10", default-features = false, features = ["jpeg", "png"] }
+# decoders copied from storytold/craft-libs (docs/architecture.md A40), used only by image/{decode,raw,meta}.rs
+craft-image-codecs = { path = "vendor/craft/crates/image-codecs", default-features = false, features = ["tiff", "webp", "tga", "pnm", "cms"] }
+craft-heif = { path = "vendor/craft/crates/heif" }
+craft-raw = { path = "vendor/craft/crates/raw", default-features = false, features = ["cr2", "cr3", "orf", "raf", "hasselblad"] }
+craft-metadata = { path = "vendor/craft/crates/metadata" }
+craft-jxl = { path = "vendor/craft/crates/jxl", default-features = false, features = ["decode"] }
+craft-psd = { path = "vendor/craft/crates/psd" }
+
+[dev-dependencies]
+tempfile = "3"
+# synthetic HEIC, PSD and JPEG XL files for the tests – no private photos
+craft-heif = { path = "vendor/craft/crates/heif", features = ["test-support"] }
+craft-psd = { path = "vendor/craft/crates/psd", features = ["test-support"] }
+craft-jxl = { path = "vendor/craft/crates/jxl", default-features = false, features = ["decode", "encode"] }
+
+# the patches craft-libs carries for the JPEG XL decoder (memory limits), see vendor/craft/SOURCE.md
+[patch.crates-io]
+jxl-color = { path = "vendor/craft/vendor/jxl-color" }
+jxl-frame = { path = "vendor/craft/vendor/jxl-frame" }
+jxl-oxide = { path = "vendor/craft/vendor/jxl-oxide" }
+jxl-render = { path = "vendor/craft/vendor/jxl-render" }
+
+# small debug builds; decoders optimised in debug builds too, our own code stays debuggable
+[profile.dev]
+debug = "line-tables-only"
+[profile.dev.package."*"]
+opt-level = 2
+debug = false

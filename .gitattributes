@@ -1,0 +1,12 @@
+# Images are binary: never convert line ends (core.autocrlf on Windows CI)
+*.webp binary
+*.png binary
+*.jpg binary
+*.heic binary
+*.icc binary
+*.ico binary
+*.icns binary
+# Shell scripts run inside Linux containers: a CRLF after `#!/bin/sh` breaks them
+*.sh text eol=lf
+# Copied decoders (docs/architecture.md A40): third-party code, byte for byte
+src-tauri/vendor/** -text linguist-vendored

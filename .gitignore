@@ -1,1 +1,26 @@
-/.idea/
+# Compiled output
+/dist
+/tmp
+/out-tsc
+
+# Node
+/node_modules
+npm-debug.log
+
+# Rust / Tauri
+/src-tauri/target
+/src-tauri/gen
+
+# IDEs and editors
+.idea/
+.vscode/*
+!.vscode/extensions.json
+
+# Miscellaneous
+/.angular/cache
+/coverage
+/.claude/worktrees
+
+# System files
+.DS_Store
+Thumbs.db

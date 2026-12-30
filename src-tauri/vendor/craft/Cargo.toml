@@ -1,0 +1,44 @@
+# Written by scripts/vendor-craft.mjs
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+exclude = ["vendor/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+rust-version = "1.95"
+repository = "https://github.com/storytold/craft-libs"
+
+[workspace.dependencies]
+craft-png = { path = "crates/png" }
+miniz_oxide = "0.8"
+heic-rs = { version = "=0.1.4", default-features = false }
+bytemuck = "1"
+thiserror = "2"
+craft-cms = { path = "crates/cms" }
+craft-color = { path = "crates/color" }
+craft-color-transform = { path = "crates/color-transform" }
+craft-crw = { path = "crates/crw" }
+craft-heif = { path = "crates/heif" }
+craft-jpeg = { path = "crates/jpeg" }
+craft-jxl = { path = "crates/jxl", default-features = false }
+craft-dds = { path = "crates/dds" }
+craft-tiff = { path = "crates/tiff" }
+craft-metadata = { path = "crates/metadata" }
+craft-xml = { path = "crates/xml" }
+md5 = { package = "md-5", version = "0.10", default-features = false }
+jxl-oxide = { version = "0.12", default-features = false }
+jxl-grid = "0.6.2"
+jixel = "=0.3.4"
+rayon = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+encoding_rs = "0.8"
+jiff = { version = "1.1.1", default-features = false, features = ["std"] }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]

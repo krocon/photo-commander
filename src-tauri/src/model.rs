@@ -1,0 +1,353 @@
+//! DTOs shared with the frontend (prompts/001-mvp.design.md §4.1). Keep in sync by hand with
+//! `src/app/core/library/library.models.ts`, `src/app/core/photos/photos.models.ts` and
+//! `src/app/core/about/about.models.ts`: every change on both sides plus a test.
+
+use crate::error::FsError;
+use serde::{Deserialize, Serialize};
+
+/// A folder. `path` is opaque for the frontend: never split or joined there.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FolderRef {
+    pub path: String,
+    pub name: String,
+}
+
+/// A start folder used before (desktop only).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RecentFolder {
+    pub id: String,
+    pub name: String,
+    /// The path for display, e.g. `~/Pictures`.
+    pub display: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LibraryState {
+    /// The top nodes of the tree.
+    pub roots: Vec<FolderRef>,
+    pub recent: Vec<RecentFolder>,
+    /// A native folder dialog exists.
+    pub can_pick: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FolderNode {
+    pub path: String,
+    pub name: String,
+    /// Photos in the whole subtree; `None` = not known yet (A9), never counted for this.
+    pub photos: Option<u64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FolderListing {
+    pub path: String,
+    pub parent: Option<String>,
+    pub folders: Vec<FolderNode>,
+    pub truncated: bool,
+}
+
+/// The answer of `open_folder`; the photos follow as [`ScanEvent`]s.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OpenedFolder {
+    pub scan_id: String,
+    pub folder: FolderRef,
+    /// From the root down to the folder itself.
+    pub crumbs: Vec<FolderRef>,
+    pub parent: Option<String>,
+    pub recursive: bool,
+}
+
+/// The kind of a photo **by extension**: it decides what is listed. What a file is read with is
+/// decided by its content (`image::decode`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PhotoFormat {
+    Jpeg,
+    Png,
+    Gif,
+    Webp,
+    Bmp,
+    Tiff,
+    Heic,
+    Avif,
+    Raw,
+    Jxl,
+    Psd,
+    Hdr,
+    Tga,
+    Ico,
+    Qoi,
+    Pnm,
+}
+
+impl PhotoFormat {
+    /// `ext` without the dot, any case. `None`: not a photo (SVG on purpose, A27).
+    pub fn from_ext(ext: &str) -> Option<Self> {
+        Some(match ext.to_ascii_lowercase().as_str() {
+            "jpg" | "jpeg" | "jpe" | "jfif" => Self::Jpeg,
+            "png" => Self::Png,
+            "gif" => Self::Gif,
+            "webp" => Self::Webp,
+            "bmp" | "dib" => Self::Bmp,
+            "tif" | "tiff" => Self::Tiff,
+            "heic" | "heif" | "hif" => Self::Heic,
+            "avif" => Self::Avif,
+            "dng" | "cr2" | "cr3" | "crw" | "nef" | "nrw" | "arw" | "srf" | "sr2" | "raf"
+            | "orf" | "rw2" | "rwl" | "pef" | "srw" | "mrw" | "erf" | "mef" | "3fr" | "fff"
+            | "x3f" => Self::Raw,
+            "jxl" => Self::Jxl,
+            "psd" | "psb" => Self::Psd,
+            "hdr" => Self::Hdr,
+            "tga" => Self::Tga,
+            "ico" => Self::Ico,
+            "qoi" => Self::Qoi,
+            "pbm" | "pgm" | "ppm" | "pam" | "pfm" | "pnm" => Self::Pnm,
+            _ => return None,
+        })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PhotoEntry {
+    /// SHA-256 of the path, first 16 hex digits (A13).
+    pub id: String,
+    pub name: String,
+    /// Path below the opened folder, segments joined with `/`: display, filter and sort only.
+    pub rel: String,
+    /// Upper case extension, the text of the badge (`NEF`).
+    pub ext: String,
+    pub format: PhotoFormat,
+    pub size: u64,
+    pub modified_ms: Option<i64>,
+}
+
+/// Short metadata: status bar and sorting.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct PhotoMeta {
+    /// Upright size in pixels.
+    pub width: Option<u32>,
+    pub height: Option<u32>,
+    /// The clock of the camera without a time zone, as if it were UTC.
+    pub taken_ms: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub camera: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub focal_mm: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub aperture: Option<f64>,
+    /// Ready for display: `1/250`, `2.5`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub exposure: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub iso: Option<u32>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum WhiteBalance {
+    Auto,
+    Manual,
+}
+
+/// Everything the inspector shows.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PhotoInfo {
+    #[serde(flatten)]
+    pub meta: PhotoMeta,
+    /// Desktop: the full path; server: name of the root + `rel`.
+    pub location: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub make: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub lens: Option<String>,
+    #[serde(rename = "focal35Mm", skip_serializing_if = "Option::is_none")]
+    pub focal35_mm: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bias: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub white_balance: Option<WhiteBalance>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub flash: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub orientation: Option<u8>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub color_space: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ScanStats {
+    pub photos: u64,
+    pub dirs: u64,
+    pub unreadable_dirs: u64,
+    pub skipped: u64,
+    /// The scan stopped at the limit (A12).
+    pub truncated: bool,
+    pub duration_ms: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FolderCount {
+    pub path: String,
+    pub photos: u64,
+}
+
+/// Events of `open_folder`; at most 2 000 photos each.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum ScanEvent {
+    Cached {
+        photos: Vec<PhotoEntry>,
+        scanned_at: i64,
+        complete: bool,
+    },
+    CachedMore {
+        photos: Vec<PhotoEntry>,
+        complete: bool,
+    },
+    Started {
+        first_scan: bool,
+    },
+    Batch {
+        photos: Vec<PhotoEntry>,
+    },
+    Progress {
+        photos: u64,
+        dirs: u64,
+    },
+    Diff {
+        added: Vec<PhotoEntry>,
+        removed: Vec<String>,
+        changed: Vec<PhotoEntry>,
+    },
+    /// Numbers for the tree (A9).
+    Counts {
+        items: Vec<FolderCount>,
+    },
+    Done {
+        scanned_at: i64,
+        stats: ScanStats,
+    },
+    Cancelled,
+    Failed {
+        error: FsError,
+        cache_kept: bool,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MetaItem {
+    pub id: String,
+    pub meta: PhotoMeta,
+}
+
+/// Events of `read_metadata`.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum MetaEvent {
+    Progress { done: u64, total: u64 },
+    Items { items: Vec<MetaItem> },
+    Done { cancelled: bool },
+}
+
+/// Data for the About dialog.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AppInfo {
+    pub name: String,
+    pub version: String,
+    pub os: String,
+    pub arch: String,
+}
+
+/// What the image caches hold (settings dialog).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CacheUsage {
+    pub thumb_files: u64,
+    pub thumb_bytes: u64,
+    pub preview_files: u64,
+    pub preview_bytes: u64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum CacheKind {
+    Thumbs,
+    Previews,
+    All,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn events_have_the_shape_the_frontend_expects() {
+        let e = ScanEvent::CachedMore {
+            photos: vec![],
+            complete: true,
+        };
+        assert_eq!(
+            serde_json::to_string(&e).unwrap(),
+            r#"{"kind":"cachedMore","photos":[],"complete":true}"#
+        );
+        let e = ScanEvent::Started { first_scan: true };
+        assert_eq!(
+            serde_json::to_string(&e).unwrap(),
+            r#"{"kind":"started","firstScan":true}"#
+        );
+        assert_eq!(
+            serde_json::to_string(&ScanEvent::Cancelled).unwrap(),
+            r#"{"kind":"cancelled"}"#
+        );
+    }
+
+    #[test]
+    fn info_carries_the_short_metadata_flat() {
+        let info = PhotoInfo {
+            meta: PhotoMeta {
+                width: Some(3),
+                iso: Some(100),
+                ..Default::default()
+            },
+            location: "/a".into(),
+            focal35_mm: Some(35.0),
+            ..Default::default()
+        };
+        assert_eq!(
+            serde_json::to_string(&info).unwrap(),
+            r#"{"width":3,"height":null,"takenMs":null,"iso":100,"location":"/a","focal35Mm":35.0}"#
+        );
+    }
+
+    #[test]
+    fn extensions_decide_what_is_listed() {
+        assert_eq!(PhotoFormat::from_ext("JPG"), Some(PhotoFormat::Jpeg));
+        assert_eq!(PhotoFormat::from_ext("cr3"), Some(PhotoFormat::Raw));
+        assert_eq!(PhotoFormat::from_ext("heif"), Some(PhotoFormat::Heic));
+        assert_eq!(PhotoFormat::from_ext("svg"), None);
+        assert_eq!(PhotoFormat::from_ext("xmp"), None);
+    }
+}
