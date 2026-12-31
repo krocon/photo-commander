@@ -6,6 +6,7 @@ Prettier und das Docker-Image sehen diesen Ordner nicht an.
 | Datei | Inhalt |
 |---|---|
 | `index.html` | alle Texte und Links, im Kopf der Block `release` mit Version und Dateinamen. Ohne JavaScript ist die Seite vollständig |
+| `privacy.html` | Datenschutz der App und des Servers. Die Adresse ist die `PrivacyUrl` des winget-Pakets und muss stabil bleiben |
 | `css/site.css` | das ganze Aussehen; Farben als Variablen oben, dunkel und hell |
 | `js/theme.js` | läuft vor dem ersten Bild: zuletzt gewähltes Farbschema |
 | `js/page.js` | Version und Links aus dem Block `release`, System des Besuchers, Kopieren, Lineal und Abschnittsnamen am rechten Rand |
@@ -48,6 +49,7 @@ Lokal ansehen: `python3 -m http.server 4899 --bind 127.0.0.1 --directory site`, 
   Hand ausprobiert hat: streichen, sobald es nicht mehr stimmt.
 - **Docker:** Der Befehl muss zu `docs/server.md` passen.
 - **Aussagen:** RAW, Formate, 250.000 Fotos, Systemversionen – was hier steht, muss auch in der README stehen.
+- **Datenschutz:** Ändert sich, was App oder Server speichern, löschen oder im Netz tun, `privacy.html` samt Datum mitziehen.
 
 ## Texte ändern
 
@@ -81,9 +83,9 @@ node site/tools/shots.mjs http://127.0.0.1:4898/ site/img        # im zweiten Te
 
 ## Hinweise
 
-- **Datenschutz:** keine Cookies, keine Tracker, keine Anfragen an fremde Server. `js/theme.js` merkt sich nur das gewählte
-  Farbschema im `localStorage`. Die Links zum Teilen sind einfache Links und laden vorher nichts. Impressum und
-  Datenschutzerklärung: Link im Fuß auf `https://krocon.de`.
+- **Datenschutz der Webseite:** keine Cookies, keine Tracker, keine Anfragen an fremde Server. `js/theme.js` merkt sich nur das gewählte
+  Farbschema im `localStorage`. Die Links zum Teilen sind einfache Links und laden vorher nichts. Impressum:
+  Link im Fuß auf `https://krocon.de/#imprint`.
 - **Open-Graph-Bild:** `https://krocon.de/products/photo-commander/img/og.png`. Liegt die Seite woanders, `canonical`, `og:url`
   und `og:image` im Kopf anpassen, ebenso die Adresse in den Links zum Teilen.
 - **Marken:** Der englische Satz zu Unraid® im Fuß bleibt wörtlich, wie er ist.

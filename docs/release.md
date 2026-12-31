@@ -38,6 +38,11 @@ pnpm version:check          # Teil von `pnpm check` und aller Workflows
 | Windows | `.msi`, `-setup.exe` (NSIS) | `windows-latest` |
 | Linux | `.deb`, `.rpm`, `.AppImage` | `ubuntu-22.04` (ältere glibc) |
 
+## winget
+
+Manifeste und Ablauf je Version: [`distribution/winget/`](../distribution/winget/README.md). Erst nach dem Veröffentlichen des
+Releases, weil winget die Pakete von dort lädt.
+
 ## Signierung
 
 | System | Stand |
