@@ -271,6 +271,163 @@
   }
 </section>
 
+<!-- Hair & Line Heal (`A80`, `E50`) -->
+<section class="group">
+  <button
+    type="button"
+    class="group-head"
+    [attr.aria-expanded]="editor.lineHealSectionOpen()"
+    (click)="editor.lineHealSectionOpen.set(!editor.lineHealSectionOpen())"
+  >
+    <app-icon [name]="editor.lineHealSectionOpen() ? 'expanded' : 'collapsed'" [size]="14" />
+    <span>{{ t.sectionLineHeal }}</span>
+  </button>
+  @if (editor.lineHealSectionOpen()) {
+    <div class="group-body">
+      <div class="spot-mode-row">
+        <button
+          type="button"
+          class="btn"
+          [class.primary]="editor.lineHealMode()"
+          [attr.aria-pressed]="editor.lineHealMode()"
+          [disabled]="!editor.writable()"
+          (click)="editor.toggleLineHeal()"
+        >
+          <app-icon name="heal" [size]="14" />
+          <span>{{ editor.lineHealMode() ? t.lineToolDone : t.lineToolStart }}</span>
+        </button>
+        <div class="segmented" role="group" [attr.aria-label]="t.sectionLineHeal">
+          <button
+            type="button"
+            class="btn"
+            [attr.aria-pressed]="editor.lineMode() === 'heal'"
+            [disabled]="!editor.writable()"
+            (click)="editor.setLineMode('heal')"
+          >
+            {{ t.spotModeHeal }}
+          </button>
+          <button
+            type="button"
+            class="btn"
+            [attr.aria-pressed]="editor.lineMode() === 'clone'"
+            [disabled]="!editor.writable()"
+            (click)="editor.setLineMode('clone')"
+          >
+            {{ t.spotModeClone }}
+          </button>
+        </div>
+      </div>
+
+      <div class="slider-row">
+        <div class="slider-meta">
+          <label for="pc-ed-line-width">{{ t.lineWidth }}</label>
+          <span class="val">{{ lineWidthUnits() }}</span>
+        </div>
+        <input
+          id="pc-ed-line-width"
+          type="range"
+          min="1"
+          max="60"
+          step="1"
+          [value]="lineWidthUnits()"
+          [disabled]="!editor.writable()"
+          (pointerdown)="editor.beginGesture()"
+          (pointerup)="editor.commitGesture()"
+          (pointercancel)="editor.commitGesture()"
+          (input)="onLineWidthInput($event)"
+        />
+      </div>
+
+      <div class="slider-row">
+        <div class="slider-meta">
+          <label for="pc-ed-line-feather">{{ t.lineFeather }}</label>
+          <span class="val">{{ t.percentInt(lineFeatherPct()) }}</span>
+        </div>
+        <input
+          id="pc-ed-line-feather"
+          type="range"
+          min="0"
+          max="100"
+          step="1"
+          [value]="lineFeatherPct()"
+          [disabled]="!editor.writable()"
+          (pointerdown)="editor.beginGesture()"
+          (pointerup)="editor.commitGesture()"
+          (pointercancel)="editor.commitGesture()"
+          (input)="onLineFeatherInput($event)"
+        />
+      </div>
+
+      <div class="slider-row">
+        <div class="slider-meta">
+          <label for="pc-ed-line-opacity">{{ t.lineOpacity }}</label>
+          <span class="val">{{ t.percentInt(editor.lineOpacity()) }}</span>
+        </div>
+        <input
+          id="pc-ed-line-opacity"
+          type="range"
+          min="0"
+          max="100"
+          step="1"
+          [value]="editor.lineOpacity()"
+          [disabled]="!editor.writable()"
+          (pointerdown)="editor.beginGesture()"
+          (pointerup)="editor.commitGesture()"
+          (pointercancel)="editor.commitGesture()"
+          (input)="onLineOpacityInput($event)"
+        />
+      </div>
+
+      @if (editor.hasLineStrokes()) {
+        <div class="spot-list-head">
+          <span>{{ t.lineCount(editor.activeLineStrokes().length) }}</span>
+          <button
+            type="button"
+            class="btn quiet"
+            [disabled]="!editor.writable()"
+            (click)="editor.clearAllLineStrokes()"
+          >
+            {{ t.lineClearAll }}
+          </button>
+        </div>
+        <ul class="spot-list">
+          @for (st of editor.activeLineStrokes(); track st.id; let i = $index) {
+            <li [class.selected]="editor.selectedLineStrokeId() === st.id">
+              <button type="button" class="spot-select" (click)="editor.selectLineStroke(st.id)">
+                <span>{{ t.lineItemLabel(i + 1) }}</span>
+                <span class="spot-kind">{{
+                  st.mode === 'clone' ? t.spotModeClone : t.spotModeHeal
+                }}</span>
+              </button>
+              <button
+                type="button"
+                class="btn quiet"
+                [attr.aria-pressed]="st.enabled !== false"
+                [attr.aria-label]="st.enabled !== false ? t.disableStep : t.enableStep"
+                [disabled]="!editor.writable()"
+                (click)="editor.toggleLineStroke(st.id)"
+              >
+                <app-icon [name]="st.enabled !== false ? 'eye' : 'eyeOff'" [size]="14" />
+              </button>
+              <button
+                type="button"
+                class="btn quiet"
+                [attr.aria-label]="t.lineDelete"
+                [disabled]="!editor.writable()"
+                (click)="editor.removeLineStroke(st.id)"
+              >
+                <app-icon name="trash" [size]="14" />
+              </button>
+            </li>
+          }
+        </ul>
+      } @else {
+        <p class="spot-empty">{{ t.lineEmpty }}</p>
+      }
+    </div>
+  }
+</section>
+
 <!-- Masks (E35–E39) -->
 <section class="group">
   <button

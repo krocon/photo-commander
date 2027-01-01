@@ -116,7 +116,17 @@
     },
     "maskRetouchRole": {
       "type": "string",
-      "enum": ["skin", "underEyes", "wrinkles", "iris", "lips", "dodge", "burn"]
+      "enum": [
+        "skin",
+        "underEyes",
+        "wrinkles",
+        "iris",
+        "lips",
+        "dodge",
+        "burn",
+        "glasses",
+        "catchlight"
+      ]
     },
     "maskCombineMode": {
       "type": "string",
@@ -130,6 +140,25 @@
       ],
       "minItems": 2,
       "maxItems": 2
+    },
+    "brushAutoMask": {
+      "type": "object",
+      "required": ["refLab"],
+      "additionalProperties": true,
+      "properties": {
+        "strength": { "type": "number", "minimum": 0, "maximum": 100, "default": 0 },
+        "refLab": {
+          "type": "array",
+          "prefixItems": [
+            { "type": "number", "minimum": 0, "maximum": 1 },
+            { "type": "number", "minimum": -0.5, "maximum": 0.5 },
+            { "type": "number", "minimum": -0.5, "maximum": 0.5 }
+          ],
+          "minItems": 3,
+          "maxItems": 3
+        },
+        "tolerance": { "type": "number", "minimum": 0.04, "maximum": 0.35, "default": 0.14 }
+      }
     },
     "maskShape": {
       "type": "object",
@@ -166,7 +195,10 @@
               "maxItems": 256
             },
             "radius": { "type": "number", "minimum": 0.0005, "maximum": 0.25 },
-            "softness": { "type": "number", "minimum": 0, "maximum": 1, "default": 0.5 }
+            "softness": { "type": "number", "minimum": 0, "maximum": 1, "default": 0.5 },
+            "autoMask": {
+              "oneOf": [{ "$ref": "#/$defs/brushAutoMask" }, { "type": "null" }]
+            }
           },
           "required": ["points", "radius"]
         },
@@ -282,6 +314,58 @@
           "items": { "$ref": "#/$defs/spotHealEntry" },
           "maxItems": 64
         }
+      }
+    },
+    "lineHealStroke": {
+      "type": "object",
+      "required": ["id", "points", "offset", "width"],
+      "additionalProperties": true,
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "enabled": { "type": "boolean", "default": true },
+        "mode": { "$ref": "#/$defs/spotHealMode", "default": "heal" },
+        "points": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/point2d" },
+          "minItems": 2,
+          "maxItems": 64
+        },
+        "offset": {
+          "type": "array",
+          "prefixItems": [
+            { "type": "number", "minimum": -0.5, "maximum": 0.5 },
+            { "type": "number", "minimum": -0.5, "maximum": 0.5 }
+          ],
+          "minItems": 2,
+          "maxItems": 2
+        },
+        "width": { "type": "number", "minimum": 0.001, "maximum": 0.06 },
+        "feather": { "type": "number", "minimum": 0, "maximum": 1, "default": 0.4 },
+        "opacity": { "type": "number", "minimum": 0, "maximum": 100, "default": 100 }
+      }
+    },
+    "lineHealParams": {
+      "type": "object",
+      "required": ["strokes"],
+      "additionalProperties": true,
+      "properties": {
+        "strokes": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/lineHealStroke" },
+          "maxItems": 64
+        }
+      }
+    },
+    "skinToneParams": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "uniformity": { "type": "number", "minimum": 0, "maximum": 100, "default": 0 },
+        "rednessReduce": { "type": "number", "minimum": 0, "maximum": 100, "default": 0 },
+        "targetHueRad": { "type": "number", "minimum": -3.1416, "maximum": 3.1416, "default": 0.78 },
+        "targetChroma": { "type": "number", "minimum": 0, "maximum": 0.25, "default": 0.085 },
+        "hueShift": { "type": "number", "minimum": -30, "maximum": 30, "default": 0 },
+        "protectLips": { "type": "boolean", "default": true }
       }
     },
     "skinSmoothParams": {

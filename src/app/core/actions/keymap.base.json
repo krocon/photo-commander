@@ -125,6 +125,7 @@
     "c": "editor.crop",
     "q": "editor.spotHeal",
     "Shift+q": "editor.spotPins",
+    "u": "editor.lineHeal",
     "m": "editor.masks",
     "o": "editor.maskOverlay",
     "Shift+o": "editor.maskOverlayStyle",

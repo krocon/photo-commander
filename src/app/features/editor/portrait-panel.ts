@@ -18,9 +18,12 @@ interface ProStageDef {
   readonly labelKey:
     | 'portraitStageBlemishes'
     | 'portraitStageSkin'
+    | 'portraitStageSkinTone'
     | 'portraitStageUnderEyes'
     | 'portraitStageWrinkles'
     | 'portraitStageEyes'
+    | 'portraitStageGlasses'
+    | 'portraitStageCatchlight'
     | 'portraitStageTeeth'
     | 'portraitStageLips'
     | 'portraitStageDodgeBurn'
@@ -30,9 +33,12 @@ interface ProStageDef {
 const PRO_STAGES: readonly ProStageDef[] = [
   { key: 'blemishes', target: 'blemishes', labelKey: 'portraitStageBlemishes' },
   { key: 'skin', target: 'skin', labelKey: 'portraitStageSkin' },
+  { key: 'skinTone', target: 'skinTone', labelKey: 'portraitStageSkinTone' },
   { key: 'underEyes', target: 'underEyes', labelKey: 'portraitStageUnderEyes' },
   { key: 'wrinkles', target: 'wrinkles', labelKey: 'portraitStageWrinkles' },
   { key: 'eyes', target: 'eyes', labelKey: 'portraitStageEyes' },
+  { key: 'glasses', target: 'glasses', labelKey: 'portraitStageGlasses' },
+  { key: 'catchlight', target: 'catchlight', labelKey: 'portraitStageCatchlight' },
   { key: 'teeth', target: 'teeth', labelKey: 'portraitStageTeeth' },
   { key: 'lips', target: 'lips', labelKey: 'portraitStageLips' },
   { key: 'dodgeBurn', target: 'dodgeBurn', labelKey: 'portraitStageDodgeBurn' },

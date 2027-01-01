@@ -68,6 +68,24 @@ pub fn scale_op_intensity(op: &EditOp, scale: f32) -> EditOp {
                 }
             }
         }
+        "lineHeal" => {
+            if let Some(arr) = out.params.get_mut("strokes").and_then(Value::as_array_mut) {
+                for stroke in arr {
+                    if let Some(obj) = stroke.as_object_mut() {
+                        let base =
+                            obj.get("opacity").and_then(Value::as_f64).unwrap_or(100.0) as f32;
+                        let next = (base * s.min(1.0)).clamp(0.0, 100.0);
+                        obj.insert("opacity".into(), json!(round2(next)));
+                    }
+                }
+            }
+        }
+        "skinTone" => {
+            if let Some(obj) = out.params.as_object_mut() {
+                scale_field(obj, "uniformity", s, 0.0, 100.0);
+                scale_field(obj, "rednessReduce", s, 0.0, 100.0);
+            }
+        }
         "skinSmooth" => {
             if let Some(obj) = out.params.as_object_mut() {
                 scale_field(obj, "smoothness", s, 0.0, 100.0);

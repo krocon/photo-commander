@@ -67,6 +67,34 @@ export const SPOT_RING_RADIUS_SCALE = 1.05;
 export const DEFAULT_SPOT_FEATHER = 0.35;
 export const DEFAULT_SPOT_OPACITY = 100;
 
+export const LINE_FLANK_PAIRS = 8;
+export const LINE_FLANK_SAMPLES = LINE_FLANK_PAIRS * 2;
+export const LINE_FLANK_DIST_SCALE = 1.25;
+export const LINE_AUTO_OFFSET_SCALE = 2.2;
+export const DEFAULT_LINE_HEAL_FEATHER = 0.4;
+export const DEFAULT_LINE_HEAL_OPACITY = 100;
+
+export const DEFAULT_AUTO_MASK_TOLERANCE = 0.14;
+
+export const DEFAULT_SKIN_TONE_TARGET_HUE_RAD = 0.78;
+export const DEFAULT_SKIN_TONE_TARGET_CHROMA = 0.085;
+export const SKIN_TONE_UNIFORMITY_SCALE = 0.65;
+export const SKIN_TONE_REDNESS_SCALE = 0.6;
+export const SKIN_SECTOR_THETA_LO_0 = 0.05;
+export const SKIN_SECTOR_THETA_LO_1 = 0.2;
+export const SKIN_SECTOR_THETA_HI_0 = 1.3;
+export const SKIN_SECTOR_THETA_HI_1 = 1.5;
+export const SKIN_SECTOR_CHROMA_LO_0 = 0.01;
+export const SKIN_SECTOR_CHROMA_LO_1 = 0.025;
+export const SKIN_SECTOR_CHROMA_HI_0 = 0.18;
+export const SKIN_SECTOR_CHROMA_HI_1 = 0.25;
+export const SKIN_SECTOR_LUMA_LO_0 = 0.08;
+export const SKIN_SECTOR_LUMA_LO_1 = 0.16;
+export const SKIN_SECTOR_LUMA_HI_0 = 0.9;
+export const SKIN_SECTOR_LUMA_HI_1 = 0.97;
+export const SKIN_LIP_PROTECT_LO = 0.09;
+export const SKIN_LIP_PROTECT_HI = 0.16;
+
 export const SKIN_REF_SIDE = 2000;
 export const SKIN_MIN_SIGMA = 0.8;
 export const SKIN_MAX_SIGMA = 24.0;
@@ -199,6 +227,48 @@ export function applyNeutralizePixel(
   const wHi = 1 - smoothstep(NEUTRALIZE_HI_0, NEUTRALIZE_HI_1, okL);
   const lOut = Math.max(okL + liftFactor * wLo * wHi * (1 - Math.min(okL, 1)), 0);
   return oklabToLinearRgb(lOut, aOut, bOut);
+}
+
+export function applySkinTonePixel(
+  r: number,
+  g: number,
+  b: number,
+  uniformityFactor: number,
+  rednessFactor: number,
+  thetaStar: number,
+  aRef: number,
+  protectLips: boolean,
+): [number, number, number] {
+  const [okL, okA, okB] = linearRgbToOklab(r, g, b);
+  const chroma = Math.hypot(okA, okB);
+  if (chroma <= 1e-6) return [r, g, b];
+
+  const theta = Math.atan2(okB, okA);
+  const wTheta =
+    smoothstep(SKIN_SECTOR_THETA_LO_0, SKIN_SECTOR_THETA_LO_1, theta) *
+    (1 - smoothstep(SKIN_SECTOR_THETA_HI_0, SKIN_SECTOR_THETA_HI_1, theta));
+  const wChroma =
+    smoothstep(SKIN_SECTOR_CHROMA_LO_0, SKIN_SECTOR_CHROMA_LO_1, chroma) *
+    (1 - smoothstep(SKIN_SECTOR_CHROMA_HI_0, SKIN_SECTOR_CHROMA_HI_1, chroma));
+  const wLuma =
+    smoothstep(SKIN_SECTOR_LUMA_LO_0, SKIN_SECTOR_LUMA_LO_1, okL) *
+    (1 - smoothstep(SKIN_SECTOR_LUMA_HI_0, SKIN_SECTOR_LUMA_HI_1, okL));
+  const wSkin = wTheta * wChroma * wLuma;
+  if (wSkin <= 0) return [r, g, b];
+
+  const wLip = protectLips ? 1 - smoothstep(SKIN_LIP_PROTECT_LO, SKIN_LIP_PROTECT_HI, okA) : 1;
+  const w = wSkin * wLip;
+  if (w <= 0) return [r, g, b];
+
+  const tau = Math.PI * 2;
+  const rawD = thetaStar - theta;
+  const dTheta = rawD - tau * Math.floor((rawD + Math.PI) / tau);
+  const thetaP = theta + uniformityFactor * w * dTheta;
+  const aP = chroma * Math.cos(thetaP);
+  const bP = chroma * Math.sin(thetaP);
+  const excessA = Math.max(aP - aRef, 0);
+  const aOut = aP - rednessFactor * w * excessA;
+  return oklabToLinearRgb(okL, aOut, bP);
 }
 
 const SRGB_U8_LUT = new Float32Array(256);
@@ -718,11 +788,46 @@ function makePointOp(op: EditOp): PointFn | 'spatial' | null {
         }
       };
     }
+    case 'skinTone': {
+      const uniformity = clamp(num(p, 'uniformity', 0), 0, 100);
+      const rednessReduce = clamp(num(p, 'rednessReduce', 0), 0, 100);
+      if (uniformity === 0 && rednessReduce === 0) return null;
+      const targetHueRad = clamp(
+        num(p, 'targetHueRad', DEFAULT_SKIN_TONE_TARGET_HUE_RAD),
+        -3.1416,
+        3.1416,
+      );
+      const targetChroma = clamp(num(p, 'targetChroma', DEFAULT_SKIN_TONE_TARGET_CHROMA), 0, 0.25);
+      const hueShift = clamp(num(p, 'hueShift', 0), -30, 30);
+      const protectLips = p['protectLips'] !== false;
+      const uniformityFactor = (uniformity / 100) * SKIN_TONE_UNIFORMITY_SCALE;
+      const rednessFactor = (rednessReduce / 100) * SKIN_TONE_REDNESS_SCALE;
+      const thetaStar = targetHueRad + (hueShift * Math.PI) / 180;
+      const aRef = targetChroma * Math.cos(thetaStar);
+      return (data) => {
+        for (let i = 0; i < data.length; i += 3) {
+          const [nr, ng, nb] = applySkinTonePixel(
+            data[i],
+            data[i + 1],
+            data[i + 2],
+            uniformityFactor,
+            rednessFactor,
+            thetaStar,
+            aRef,
+            protectLips,
+          );
+          data[i] = nr;
+          data[i + 1] = ng;
+          data[i + 2] = nb;
+        }
+      };
+    }
     case 'rotate':
     case 'flip':
     case 'crop':
     case 'sharpen':
     case 'spotHeal':
+    case 'lineHeal':
     case 'skinSmooth':
     case 'wrinkleReduce':
     case 'faceContour':
@@ -959,6 +1064,12 @@ export interface ParsedMaskRange {
   readonly b: ParsedMaskRangeBand | null;
 }
 
+export interface ParsedBrushAutoMask {
+  readonly strength: number;
+  readonly refLab: readonly [number, number, number];
+  readonly tolerance: number;
+}
+
 export type ParsedMaskShape =
   | {
       readonly kind: 'polygon';
@@ -974,6 +1085,7 @@ export type ParsedMaskShape =
       readonly points: readonly (readonly [number, number])[];
       readonly radius: number;
       readonly softness: number;
+      readonly autoMask?: ParsedBrushAutoMask | null;
     }
   | {
       readonly kind: 'radial';
@@ -1080,6 +1192,30 @@ export function parseMaskSpec(params: Record<string, unknown>): ParsedMaskSpec |
       const points = parsePointPairs(s['points']);
       const radius = num(s, 'radius', 0);
       if (points.length < 1 || radius <= 0) continue;
+      let autoMask: ParsedBrushAutoMask | null = null;
+      const rawAm = s['autoMask'];
+      if (rawAm && typeof rawAm === 'object' && !Array.isArray(rawAm)) {
+        const amObj = rawAm as Record<string, unknown>;
+        const amStrength = clamp(num(amObj, 'strength', 0), 0, 100);
+        const refLabRaw = amObj['refLab'];
+        if (
+          amStrength > 0 &&
+          Array.isArray(refLabRaw) &&
+          refLabRaw.length === 3 &&
+          typeof refLabRaw[0] === 'number' &&
+          Number.isFinite(refLabRaw[0]) &&
+          typeof refLabRaw[1] === 'number' &&
+          Number.isFinite(refLabRaw[1]) &&
+          typeof refLabRaw[2] === 'number' &&
+          Number.isFinite(refLabRaw[2])
+        ) {
+          autoMask = {
+            strength: amStrength,
+            refLab: [refLabRaw[0], refLabRaw[1], refLabRaw[2]],
+            tolerance: clamp(num(amObj, 'tolerance', DEFAULT_AUTO_MASK_TOLERANCE), 0.04, 0.35),
+          };
+        }
+      }
       shapes.push({
         kind: 'brush',
         mode,
@@ -1087,6 +1223,7 @@ export function parseMaskSpec(params: Record<string, unknown>): ParsedMaskSpec |
         points,
         radius,
         softness: clamp(num(s, 'softness', DEFAULT_BRUSH_SOFTNESS), 0, 1),
+        ...(autoMask ? { autoMask } : {}),
       });
     } else if (kind === 'radial') {
       const rx = num(s, 'rx', 0);
@@ -1124,6 +1261,7 @@ export function parseMaskSpec(params: Record<string, unknown>): ParsedMaskSpec |
       sub.op !== 'rotate' &&
       sub.op !== 'flip' &&
       sub.op !== 'spotHeal' &&
+      sub.op !== 'lineHeal' &&
       sub.op !== 'faceContour' &&
       sub.op !== 'masked',
   );
@@ -1216,6 +1354,7 @@ function evalGeoMaskAt(
   height: number,
   x: number,
   y: number,
+  pixelLab: readonly [number, number, number] | null,
 ): number {
   const longSide = Math.max(width, height);
   const sx = width / longSide;
@@ -1230,6 +1369,15 @@ function evalGeoMaskAt(
       s = evalPolygonSdf(shape.points, sx, sy, shape.feather, px, py);
     } else if (shape.kind === 'brush') {
       s = evalBrushSdf(shape.points, sx, sy, shape.radius, shape.softness, px, py);
+      if (s > 0 && shape.autoMask && shape.autoMask.strength > 0 && pixelLab) {
+        const dl = pixelLab[0] - shape.autoMask.refLab[0];
+        const da = pixelLab[1] - shape.autoMask.refLab[1];
+        const db = pixelLab[2] - shape.autoMask.refLab[2];
+        const tol = shape.autoMask.tolerance;
+        const edgeW = Math.exp(-(dl * dl + da * da + db * db) / (2 * tol * tol));
+        const t = shape.autoMask.strength / 100;
+        s *= 1 + (edgeW - 1) * t;
+      }
     } else if (shape.kind === 'radial') {
       const dx = px - shape.cx * sx;
       const dy = py - shape.cy * sy;
@@ -1292,12 +1440,16 @@ export function evaluateEffectiveMaskPlane(
     return plane;
   }
   const opacityScale = spec.opacity / 100;
+  const hasAutoMask = spec.shapes.some(
+    (s) => s.kind === 'brush' && s.autoMask && s.autoMask.strength > 0,
+  );
   for (let y = 0; y < h; y++) {
     const rowOff = y * w;
     for (let x = 0; x < w; x++) {
-      const m = evalGeoMaskAt(spec, w, h, x, y);
-      if (m <= 0) continue;
       const pi = (rowOff + x) * 3;
+      const pixelLab = hasAutoMask ? linearRgbToOklab(data[pi], data[pi + 1], data[pi + 2]) : null;
+      const m = evalGeoMaskAt(spec, w, h, x, y, pixelLab);
+      if (m <= 0) continue;
       const wRange = spec.range
         ? evalOklabRange(data[pi], data[pi + 1], data[pi + 2], spec.range)
         : 1;
@@ -1617,6 +1769,396 @@ function applySpotHeal(img: WorkingRgb, params: Record<string, unknown>): Workin
         }
 
         const falloff = f <= 1e-6 ? 1 : 1 - smoothstep(rInner, r, dist);
+        const wEff = clamp(falloff * opScale, 0, 1);
+        const invW = 1 - wEff;
+        roi[di] = Math.max(origR * invW + pR * wEff, 0);
+        roi[di + 1] = Math.max(origG * invW + pG * wEff, 0);
+        roi[di + 2] = Math.max(origB * invW + pB * wEff, 0);
+      }
+    }
+
+    for (let dy = 0; dy < bh; dy++) {
+      const dstStart = ((y0 + dy) * w + x0) * 3;
+      const roiStart = dy * bw * 3;
+      data.set(roi.subarray(roiStart, roiStart + bw * 3), dstStart);
+    }
+  }
+
+  return img;
+}
+
+// ---- Strip/Polyline Patch Healing & Cloning (Design 011 §3.1 & §4.2, A80) ------------------
+
+export interface ParsedLineHealStroke {
+  readonly mode: 'heal' | 'clone';
+  readonly points: readonly (readonly [number, number])[];
+  readonly offset: readonly [number, number];
+  readonly width: number;
+  readonly feather: number;
+  readonly opacity: number;
+}
+
+export interface FlankGeometry {
+  readonly flankPts: Float32Array;
+  readonly refCenter: readonly [number, number];
+  readonly invMat: readonly [number, number, number];
+}
+
+/** Parses active strokes from a `lineHeal` op's `params` (shared with WebGL2). */
+export function parseLineHealStrokes(params: Record<string, unknown>): ParsedLineHealStroke[] {
+  const raw = params['strokes'];
+  if (!Array.isArray(raw)) return [];
+  const out: ParsedLineHealStroke[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+    const s = item as Record<string, unknown>;
+    if (s['enabled'] === false) continue;
+    const points = parsePointPairs(s['points']);
+    const offRaw = s['offset'];
+    if (
+      points.length < 2 ||
+      !Array.isArray(offRaw) ||
+      offRaw.length !== 2 ||
+      typeof offRaw[0] !== 'number' ||
+      !Number.isFinite(offRaw[0]) ||
+      typeof offRaw[1] !== 'number' ||
+      !Number.isFinite(offRaw[1])
+    ) {
+      continue;
+    }
+    const width = num(s, 'width', 0);
+    const opacity = clamp(num(s, 'opacity', DEFAULT_LINE_HEAL_OPACITY), 0, 100);
+    if (width <= 0 || opacity <= 0) continue;
+    const mode = s['mode'] === 'clone' ? 'clone' : 'heal';
+    const feather = clamp(num(s, 'feather', DEFAULT_LINE_HEAL_FEATHER), 0, 1);
+    out.push({
+      mode,
+      points,
+      offset: [offRaw[0], offRaw[1]],
+      width,
+      feather,
+      opacity,
+    });
+  }
+  return out;
+}
+
+/** Computes the 16 deterministic flank sample positions in aspect space and 2×2 inverse covariance matrix. */
+export function computeLineFlankGeometry(
+  aspectPts: readonly (readonly [number, number])[],
+  width: number,
+): FlankGeometry {
+  const n = aspectPts.length;
+  const segLens: number[] = [];
+  let totalLen = 0;
+  for (let i = 0; i < n - 1; i++) {
+    const l = Math.hypot(
+      aspectPts[i + 1][0] - aspectPts[i][0],
+      aspectPts[i + 1][1] - aspectPts[i][1],
+    );
+    segLens.push(l);
+    totalLen += l;
+  }
+
+  const flankDist = LINE_FLANK_DIST_SCALE * width;
+  const flankPts = new Float32Array(LINE_FLANK_SAMPLES * 2);
+  let sumX = 0;
+  let sumY = 0;
+
+  for (let j = 0; j < LINE_FLANK_PAIRS; j++) {
+    let cx = aspectPts[0][0];
+    let cy = aspectPts[0][1];
+    let tx = 1;
+    let ty = 0;
+    if (totalLen > 1e-6 && segLens.length > 0) {
+      const targetS = ((j + 0.5) / LINE_FLANK_PAIRS) * totalLen;
+      let acc = 0;
+      let segIdx = segLens.length - 1;
+      for (let i = 0; i < segLens.length; i++) {
+        if (acc + segLens[i] >= targetS || i === segLens.length - 1) {
+          segIdx = i;
+          break;
+        }
+        acc += segLens[i];
+      }
+      const l = segLens[segIdx];
+      const a = aspectPts[segIdx];
+      const b = aspectPts[segIdx + 1];
+      const localT = l > 1e-7 ? clamp((targetS - acc) / l, 0, 1) : 0;
+      cx = a[0] + (b[0] - a[0]) * localT;
+      cy = a[1] + (b[1] - a[1]) * localT;
+      if (l > 1e-7) {
+        tx = (b[0] - a[0]) / l;
+        ty = (b[1] - a[1]) / l;
+      }
+    }
+    const nx = -ty;
+    const ny = tx;
+    const px0 = cx + nx * flankDist;
+    const py0 = cy + ny * flankDist;
+    const px1 = cx - nx * flankDist;
+    const py1 = cy - ny * flankDist;
+    flankPts[j * 4] = px0;
+    flankPts[j * 4 + 1] = py0;
+    flankPts[j * 4 + 2] = px1;
+    flankPts[j * 4 + 3] = py1;
+    sumX += px0 + px1;
+    sumY += py0 + py1;
+  }
+
+  const invN = 1 / LINE_FLANK_SAMPLES;
+  const refX = sumX * invN;
+  const refY = sumY * invN;
+
+  let sXx = 0;
+  let sXy = 0;
+  let sYy = 0;
+  for (let k = 0; k < LINE_FLANK_SAMPLES; k++) {
+    const rx = flankPts[k * 2] - refX;
+    const ry = flankPts[k * 2 + 1] - refY;
+    sXx += rx * rx;
+    sXy += rx * ry;
+    sYy += ry * ry;
+  }
+  const det = sXx * sYy - sXy * sXy;
+  const trace = sXx + sYy;
+  const invMat: [number, number, number] =
+    det > 1e-10 * trace * trace + 1e-12 ? [sYy / det, -sXy / det, sXx / det] : [0, 0, 0];
+
+  return { flankPts, refCenter: [refX, refY], invMat };
+}
+
+function polylineDistAspect(
+  pts: readonly (readonly [number, number])[],
+  px: number,
+  py: number,
+): number {
+  let bestSq = Infinity;
+  for (let i = 0; i < pts.length - 1; i++) {
+    const ax = pts[i][0];
+    const ay = pts[i][1];
+    const ex = pts[i + 1][0] - ax;
+    const ey = pts[i + 1][1] - ay;
+    const wx = px - ax;
+    const wy = py - ay;
+    const denom = ex * ex + ey * ey;
+    const t = denom > 1e-12 ? clamp((wx * ex + wy * ey) / denom, 0, 1) : 0;
+    const dx = wx - ex * t;
+    const dy = wy - ey * t;
+    const dSq = dx * dx + dy * dy;
+    if (dSq < bestSq) bestSq = dSq;
+  }
+  return Math.sqrt(bestSq);
+}
+
+/** Suggests the cleaner perpendicular parallel source offset (`2.2 * width`) for a line-heal polyline. */
+export function suggestLineHealOffset(
+  points: readonly (readonly [number, number])[],
+  width: number,
+  imgW: number,
+  imgH: number,
+  sampleLab?: ((nx: number, ny: number) => readonly [number, number, number] | null) | null,
+): [number, number] {
+  if (points.length < 2 || width <= 0 || imgW <= 0 || imgH <= 0) return [0, 0];
+  const longSide = Math.max(imgW, imgH);
+  const sx = imgW / longSide;
+  const sy = imgH / longSide;
+
+  let tx = 0;
+  let ty = 0;
+  for (let i = 0; i < points.length - 1; i++) {
+    tx += (points[i + 1][0] - points[i][0]) * sx;
+    ty += (points[i + 1][1] - points[i][1]) * sy;
+  }
+  const tLen = Math.hypot(tx, ty);
+  const nx = tLen > 1e-6 ? -ty / tLen : 0;
+  const ny = tLen > 1e-6 ? tx / tLen : 1;
+
+  const dist = LINE_AUTO_OFFSET_SCALE * width;
+  const candPos: [number, number] = [
+    clamp((nx * dist) / sx, -0.5, 0.5),
+    clamp((ny * dist) / sy, -0.5, 0.5),
+  ];
+  const candNeg: [number, number] = [-candPos[0], -candPos[1]];
+
+  const scoreSide = (off: readonly [number, number]): number => {
+    const labs: (readonly [number, number, number])[] = [];
+    let oob = 0;
+    const last = points.length - 1;
+    for (let j = 0; j < LINE_FLANK_PAIRS; j++) {
+      const idx = Math.floor((j * last) / Math.max(1, LINE_FLANK_PAIRS - 1));
+      const u = points[idx][0] + off[0];
+      const v = points[idx][1] + off[1];
+      if (u < 0.02 || u > 0.98 || v < 0.02 || v > 0.98) oob += 1;
+      const lab = sampleLab?.(clamp(u, 0, 1), clamp(v, 0, 1));
+      if (lab) labs.push(lab);
+    }
+    if (labs.length < 2) return oob;
+    const inv = 1 / labs.length;
+    let mL = 0;
+    let ma = 0;
+    let mb = 0;
+    for (const [l, a, b] of labs) {
+      mL += l * inv;
+      ma += a * inv;
+      mb += b * inv;
+    }
+    let vSum = 0;
+    for (const [l, a, b] of labs) {
+      const dl = l - mL;
+      const da = a - ma;
+      const db = b - mb;
+      vSum += dl * dl + da * da + db * db;
+    }
+    return vSum * inv + oob;
+  };
+
+  return scoreSide(candPos) <= scoreSide(candNeg) ? candPos : candNeg;
+}
+
+function applyLineHeal(img: WorkingRgb, params: Record<string, unknown>): WorkingRgb {
+  const strokes = parseLineHealStrokes(params);
+  if (strokes.length === 0 || img.width === 0 || img.height === 0) return img;
+  const { width: w, height: h, data } = img;
+  const longSide = Math.max(w, h);
+  const invLong = 1 / longSide;
+  const sx = w * invLong;
+  const sy = h * invLong;
+  const invSx = 1 / sx;
+  const invSy = 1 / sy;
+
+  for (const stroke of strokes) {
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minY = Infinity;
+    let maxY = -Infinity;
+    const q: [number, number][] = stroke.points.map(([x, y]) => {
+      const ax = x * sx;
+      const ay = y * sy;
+      if (ax < minX) minX = ax;
+      if (ax > maxX) maxX = ax;
+      if (ay < minY) minY = ay;
+      if (ay > maxY) maxY = ay;
+      return [ax, ay];
+    });
+
+    const width = stroke.width;
+    const x0 = Math.max(0, Math.floor((minX - width) * longSide));
+    const y0 = Math.max(0, Math.floor((minY - width) * longSide));
+    const x1 = Math.min(w, Math.ceil((maxX + width) * longSide) + 1);
+    const y1 = Math.min(h, Math.ceil((maxY + width) * longSide) + 1);
+    if (x0 >= x1 || y0 >= y1) continue;
+
+    const offAx = stroke.offset[0] * sx;
+    const offAy = stroke.offset[1] * sy;
+
+    let c0L = 0;
+    let c0a = 0;
+    let c0b = 0;
+    let cxL = 0;
+    let cxa = 0;
+    let cxb = 0;
+    let cyL = 0;
+    let cya = 0;
+    let cyb = 0;
+    let refX = 0;
+    let refY = 0;
+
+    if (stroke.mode === 'heal') {
+      const geom = computeLineFlankGeometry(q, width);
+      [refX, refY] = geom.refCenter;
+      let sumDL = 0;
+      let sumDa = 0;
+      let sumDb = 0;
+      let rhsXL = 0;
+      let rhsXa = 0;
+      let rhsXb = 0;
+      let rhsYL = 0;
+      let rhsYa = 0;
+      let rhsYb = 0;
+      for (let k = 0; k < LINE_FLANK_SAMPLES; k++) {
+        const fx = geom.flankPts[k * 2];
+        const fy = geom.flankPts[k * 2 + 1];
+        const tRgb = sampleLinearBilinearUv(data, w, h, fx * invSx, fy * invSy);
+        const sRgb = sampleLinearBilinearUv(data, w, h, (fx + offAx) * invSx, (fy + offAy) * invSy);
+        const tLab = linearRgbToOklab(tRgb[0], tRgb[1], tRgb[2]);
+        const sLab = linearRgbToOklab(sRgb[0], sRgb[1], sRgb[2]);
+        const rx = fx - refX;
+        const ry = fy - refY;
+        const dL = tLab[0] - sLab[0];
+        const da = tLab[1] - sLab[1];
+        const db = tLab[2] - sLab[2];
+        sumDL += dL;
+        sumDa += da;
+        sumDb += db;
+        rhsXL += dL * rx;
+        rhsXa += da * rx;
+        rhsXb += db * rx;
+        rhsYL += dL * ry;
+        rhsYa += da * ry;
+        rhsYb += db * ry;
+      }
+      const invN = 1 / LINE_FLANK_SAMPLES;
+      const [invXx, invXy, invYy] = geom.invMat;
+      c0L = sumDL * invN;
+      c0a = sumDa * invN;
+      c0b = sumDb * invN;
+      cxL = invXx * rhsXL + invXy * rhsYL;
+      cxa = invXx * rhsXa + invXy * rhsYa;
+      cxb = invXx * rhsXb + invXy * rhsYb;
+      cyL = invXy * rhsXL + invYy * rhsYL;
+      cya = invXy * rhsXa + invYy * rhsYa;
+      cyb = invXy * rhsXb + invYy * rhsYb;
+    }
+
+    const bw = x1 - x0;
+    const bh = y1 - y0;
+    const roi = new Float32Array(bw * bh * 3);
+    const opScale = stroke.opacity / 100;
+    const f = stroke.feather;
+    const wInner = width * (1 - f);
+
+    for (let dy = 0; dy < bh; dy++) {
+      const y = y0 + dy;
+      const py = (y + 0.5) * invLong;
+      for (let dx = 0; dx < bw; dx++) {
+        const x = x0 + dx;
+        const si = (y * w + x) * 3;
+        const di = (dy * bw + dx) * 3;
+        const origR = data[si];
+        const origG = data[si + 1];
+        const origB = data[si + 2];
+
+        const px = (x + 0.5) * invLong;
+        const dist = polylineDistAspect(q, px, py);
+        if (dist >= width) {
+          roi[di] = origR;
+          roi[di + 1] = origG;
+          roi[di + 2] = origB;
+          continue;
+        }
+
+        const srcRgb = sampleLinearBilinearUv(
+          data,
+          w,
+          h,
+          (px + offAx) * invSx,
+          (py + offAy) * invSy,
+        );
+        let pR = srcRgb[0];
+        let pG = srcRgb[1];
+        let pB = srcRgb[2];
+        if (stroke.mode === 'heal') {
+          const sLab = linearRgbToOklab(pR, pG, pB);
+          const rx = px - refX;
+          const ry = py - refY;
+          const lOut = Math.max(sLab[0] + c0L + cxL * rx + cyL * ry, 0);
+          const aOut = sLab[1] + c0a + cxa * rx + cya * ry;
+          const bOut = sLab[2] + c0b + cxb * rx + cyb * ry;
+          [pR, pG, pB] = oklabToLinearRgb(lOut, aOut, bOut);
+        }
+
+        const falloff = f <= 1e-6 ? 1 : 1 - smoothstep(wInner, width, dist);
         const wEff = clamp(falloff * opScale, 0, 1);
         const invW = 1 - wEff;
         roi[di] = Math.max(origR * invW + pR * wEff, 0);
@@ -2509,6 +3051,9 @@ export function applyOps(
         break;
       case 'spotHeal':
         img = applySpotHeal(img, p);
+        break;
+      case 'lineHeal':
+        img = applyLineHeal(img, p);
         break;
       case 'skinSmooth':
         img = applySkinSmooth(img, p);

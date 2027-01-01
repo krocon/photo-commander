@@ -21,6 +21,7 @@ import {
   clamp,
   compileContourFaceKernels,
   computeCropBounds,
+  computeLineFlankGeometry,
   CONTRAST_SCALE,
   CURVE_LUT_LEN,
   DEFAULT_MONO_BLUE,
@@ -30,6 +31,8 @@ import {
   DEFAULT_SKIN_EDGE_PROTECT,
   DEFAULT_SKIN_RADIUS,
   DEFAULT_SKIN_TEXTURE_PRESERVE,
+  DEFAULT_SKIN_TONE_TARGET_CHROMA,
+  DEFAULT_SKIN_TONE_TARGET_HUE_RAD,
   DEFAULT_WRINKLE_COLOR_EVEN,
   DEFAULT_WRINKLE_DEPTH_PROTECT,
   DEFAULT_WRINKLE_RADIUS,
@@ -39,6 +42,7 @@ import {
   HIGHLIGHTS_EV_PER_UNIT,
   HIGHLIGHTS_HI,
   HIGHLIGHTS_LO,
+  LINE_FLANK_SAMPLES,
   LUMA_B,
   LUMA_G,
   LUMA_R,
@@ -52,18 +56,36 @@ import {
   NEUTRALIZE_LO_1,
   NEUTRALIZE_RED_SCALE,
   NEUTRALIZE_YELLOW_SCALE,
+  ParsedLineHealStroke,
   ParsedMaskRange,
   ParsedMaskShape,
   ParsedSpotHealEntry,
+  parseLineHealStrokes,
   parseMaskSpec,
   parseSpotHealEntries,
   SHADOWS_EV_PER_UNIT,
   SHADOWS_HI,
   SHADOWS_LO,
   SHARPEN_MAX_STRENGTH,
+  SKIN_LIP_PROTECT_HI,
+  SKIN_LIP_PROTECT_LO,
+  SKIN_SECTOR_CHROMA_HI_0,
+  SKIN_SECTOR_CHROMA_HI_1,
+  SKIN_SECTOR_CHROMA_LO_0,
+  SKIN_SECTOR_CHROMA_LO_1,
+  SKIN_SECTOR_LUMA_HI_0,
+  SKIN_SECTOR_LUMA_HI_1,
+  SKIN_SECTOR_LUMA_LO_0,
+  SKIN_SECTOR_LUMA_LO_1,
+  SKIN_SECTOR_THETA_HI_0,
+  SKIN_SECTOR_THETA_HI_1,
+  SKIN_SECTOR_THETA_LO_0,
+  SKIN_SECTOR_THETA_LO_1,
   SKIN_SHINE_HI,
   SKIN_SHINE_LO,
   SKIN_SHINE_MAX,
+  SKIN_TONE_REDNESS_SCALE,
+  SKIN_TONE_UNIFORMITY_SCALE,
   SPOT_RING_RADIUS_SCALE,
   SPOT_RING_SAMPLES,
   VIBRANCE_SKIN_EDGE,
@@ -88,6 +110,8 @@ export interface RenderedSize {
 const MAX_MASK_POINTS_PER_PASS = 64;
 const MAX_CACHED_MASKS = 8;
 const MAX_SPOTS_PER_PASS = 16;
+const MAX_LINE_HEAL_SEGMENTS_PER_PASS = 16;
+const MAX_LINE_HEAL_POINTS_PER_PASS = MAX_LINE_HEAL_SEGMENTS_PER_PASS + 1;
 
 /** Formats a JS number as a valid GLSL ES 3.00 float literal (always includes a decimal point). */
 export function glslFloat(n: number): string {
@@ -258,6 +282,34 @@ void main() {
     float wHi = 1.0 - smoothstep(${glslFloat(NEUTRALIZE_HI_0)}, ${glslFloat(NEUTRALIZE_HI_1)}, lab.x);
     float lOut = max(lab.x + uP0.w * wLo * wHi * (1.0 - min(lab.x, 1.0)), 0.0);
     c = oklabToLinearRgb(vec3(lOut, aOut, bOut));
+  } else if (uOp == 14) {
+    // skinTone: uP0 = (uniformityFactor, rednessFactor, thetaStar, aRef), uP1.x = protectLips
+    vec3 lab = linearRgbToOklab(c);
+    float chroma = length(lab.yz);
+    if (chroma > 1e-6) {
+      float theta = atan(lab.z, lab.y);
+      float wTheta = smoothstep(${glslFloat(SKIN_SECTOR_THETA_LO_0)}, ${glslFloat(SKIN_SECTOR_THETA_LO_1)}, theta) *
+                     (1.0 - smoothstep(${glslFloat(SKIN_SECTOR_THETA_HI_0)}, ${glslFloat(SKIN_SECTOR_THETA_HI_1)}, theta));
+      float wChroma = smoothstep(${glslFloat(SKIN_SECTOR_CHROMA_LO_0)}, ${glslFloat(SKIN_SECTOR_CHROMA_LO_1)}, chroma) *
+                      (1.0 - smoothstep(${glslFloat(SKIN_SECTOR_CHROMA_HI_0)}, ${glslFloat(SKIN_SECTOR_CHROMA_HI_1)}, chroma));
+      float wLuma = smoothstep(${glslFloat(SKIN_SECTOR_LUMA_LO_0)}, ${glslFloat(SKIN_SECTOR_LUMA_LO_1)}, lab.x) *
+                    (1.0 - smoothstep(${glslFloat(SKIN_SECTOR_LUMA_HI_0)}, ${glslFloat(SKIN_SECTOR_LUMA_HI_1)}, lab.x));
+      float wSkin = wTheta * wChroma * wLuma;
+      float wLip = uP1.x > 0.5 ? (1.0 - smoothstep(${glslFloat(SKIN_LIP_PROTECT_LO)}, ${glslFloat(SKIN_LIP_PROTECT_HI)}, lab.y)) : 1.0;
+      float w = wSkin * wLip;
+      if (w > 0.0) {
+        float tau = ${glslFloat(Math.PI * 2)};
+        float pi = ${glslFloat(Math.PI)};
+        float rawD = uP0.z - theta;
+        float dTheta = rawD - tau * floor((rawD + pi) / tau);
+        float thetaP = theta + uP0.x * w * dTheta;
+        float aP = chroma * cos(thetaP);
+        float bP = chroma * sin(thetaP);
+        float excessA = max(aP - uP0.w, 0.0);
+        float aOut = aP - uP0.y * w * excessA;
+        c = oklabToLinearRgb(vec3(lab.x, aOut, bP));
+      }
+    }
   }
 
   if (uOutputSrgb == 1) c = linearToSrgb(c);
@@ -370,13 +422,17 @@ void main() {
 }
 `;
 
-// Multi-pass analytical SDF mask accumulation shader (R16F/R8 FBO, <= 64 points per draw call, A67).
+// Multi-pass analytical SDF mask accumulation shader (R16F/R8 FBO, <= 64 points per draw call, A67, A82).
 const MASK_SHAPE_FRAG_SRC = `#version 300 es
 precision highp float;
 in vec2 vUv;
 out vec4 outColor;
 uniform sampler2D uPrevMask;
 uniform sampler2D uShapeTex;
+uniform sampler2D uOrigTex;
+uniform int uOrigSrgb;
+uniform vec4 uAutoMask; // (strengthT, refL, refA, refB)
+uniform float uAutoMaskInv2TolSq;
 uniform vec2 uAspectScale;
 uniform int uShapeKind; // 1=polygon, 2=brush, 3=radial, 4=linear, 5=shapeTex
 uniform int uCombineMode; // 0=add, 1=subtract, 2=intersect, 3=maxRaw
@@ -385,6 +441,7 @@ uniform int uPointCount;
 uniform vec2 uPoints[${MAX_MASK_POINTS_PER_PASS}];
 uniform vec4 uP0;
 uniform vec4 uP1;
+${COMMON_GLSL}
 
 float evalPolygon(vec2 p, float feather) {
   float dSq = 1e20;
@@ -454,6 +511,15 @@ void main() {
     s = 1.0 - smoothstep(0.0, 1.0, t);
   } else if (uShapeKind == 5) {
     s = texture(uShapeTex, vUv).r;
+  }
+
+  if ((uShapeKind == 2 || uShapeKind == 5) && uCombineMode != 3 && uAutoMask.x > 0.0 && s > 0.0) {
+    vec3 origC = texture(uOrigTex, vUv).rgb;
+    if (uOrigSrgb == 1) origC = srgbToLinear(origC);
+    vec3 origLab = linearRgbToOklab(origC);
+    vec3 diffLab = origLab - uAutoMask.yzw;
+    float edgeW = exp(-dot(diffLab, diffLab) * uAutoMaskInv2TolSq);
+    s *= mix(1.0, edgeW, uAutoMask.x);
   }
 
   float m = prev;
@@ -816,6 +882,114 @@ void main() {
 }
 `;
 
+// Strip/polyline patch healing & cloning shader (Design 011 §4.2, A80, <= 16 segments per pass).
+const LINE_HEAL_FRAG_SRC = `#version 300 es
+precision highp float;
+in vec2 vUv;
+out vec4 outColor;
+uniform sampler2D uTex;
+uniform sampler2D uMaskTex;
+uniform vec2 uSize;
+uniform vec2 uAspectScale;
+uniform int uInputSrgb;
+uniform int uOutputSrgb;
+uniform int uPassMode; // 0=chunk falloff max into R FBO, 1=blend using uMaskTex, 2=single-pass <=16 segments
+uniform int uPointCount;
+uniform vec2 uPoints[${MAX_LINE_HEAL_POINTS_PER_PASS}];
+uniform vec2 uFlankPts[${LINE_FLANK_SAMPLES}];
+uniform vec2 uRefCenter;
+uniform vec3 uInvMat;
+uniform vec2 uOffset; // aspect-space offset
+uniform vec4 uParams; // (width, feather, opacityScale, isClone)
+${COMMON_GLSL}
+
+vec3 sampleLinearLine(sampler2D tex, vec2 uv, vec2 size, int isSrgb) {
+  vec2 clamped = clamp(uv, vec2(0.0), vec2(1.0));
+  if (isSrgb == 0) {
+    return max(texture(tex, clamped).rgb, vec3(0.0));
+  }
+  vec2 coord = clamped * size - vec2(0.5);
+  vec2 base = floor(coord);
+  vec2 f = coord - base;
+  ivec2 p0 = ivec2(base);
+  ivec2 maxP = ivec2(size) - ivec2(1);
+  vec3 c00 = srgbToLinear(texelFetch(tex, clamp(p0, ivec2(0), maxP), 0).rgb);
+  vec3 c10 = srgbToLinear(texelFetch(tex, clamp(p0 + ivec2(1, 0), ivec2(0), maxP), 0).rgb);
+  vec3 c01 = srgbToLinear(texelFetch(tex, clamp(p0 + ivec2(0, 1), ivec2(0), maxP), 0).rgb);
+  vec3 c11 = srgbToLinear(texelFetch(tex, clamp(p0 + ivec2(1, 1), ivec2(0), maxP), 0).rgb);
+  return max(mix(mix(c00, c10, f.x), mix(c01, c11, f.x), f.y), vec3(0.0));
+}
+
+float evalPolylineFalloff(vec2 p, float width, float feather) {
+  float dSq = 1e20;
+  for (int i = 0; i < ${MAX_LINE_HEAL_SEGMENTS_PER_PASS}; i++) {
+    if (i >= uPointCount - 1) break;
+    vec2 a = uPoints[i];
+    vec2 b = uPoints[i + 1];
+    vec2 e = b - a;
+    vec2 w = p - a;
+    float denom = dot(e, e);
+    float t = denom > 1e-12 ? clamp(dot(w, e) / denom, 0.0, 1.0) : 0.0;
+    vec2 diff = w - e * t;
+    dSq = min(dSq, dot(diff, diff));
+  }
+  float d = sqrt(dSq);
+  if (d >= width) return 0.0;
+  if (feather <= 1e-6) return 1.0;
+  return 1.0 - smoothstep(width * (1.0 - feather), width, d);
+}
+
+void main() {
+  vec2 p = vUv * uAspectScale;
+  if (uPassMode == 0) {
+    float prev = texture(uMaskTex, vUv).r;
+    float f = evalPolylineFalloff(p, uParams.x, uParams.y);
+    outColor = vec4(max(prev, f), 0.0, 0.0, 1.0);
+    return;
+  }
+
+  vec3 c = sampleLinearLine(uTex, vUv, uSize, uInputSrgb);
+  float falloff = uPassMode == 1
+    ? texture(uMaskTex, vUv).r
+    : evalPolylineFalloff(p, uParams.x, uParams.y);
+
+  float wEff = clamp(falloff * uParams.z, 0.0, 1.0);
+  if (wEff > 0.0) {
+    vec2 invScale = vec2(1.0) / uAspectScale;
+    vec3 srcRgb = sampleLinearLine(uTex, (p + uOffset) * invScale, uSize, uInputSrgb);
+    vec3 patchRgb = srcRgb;
+    if (uParams.w < 0.5) {
+      vec3 sumD = vec3(0.0);
+      vec3 rhsX = vec3(0.0);
+      vec3 rhsY = vec3(0.0);
+      for (int k = 0; k < ${LINE_FLANK_SAMPLES}; k++) {
+        vec2 fp = uFlankPts[k];
+        vec3 tLab = linearRgbToOklab(sampleLinearLine(uTex, fp * invScale, uSize, uInputSrgb));
+        vec3 sLab = linearRgbToOklab(sampleLinearLine(uTex, (fp + uOffset) * invScale, uSize, uInputSrgb));
+        vec3 d = tLab - sLab;
+        vec2 r = fp - uRefCenter;
+        sumD += d;
+        rhsX += d * r.x;
+        rhsY += d * r.y;
+      }
+      vec3 c0 = sumD * ${glslFloat(1 / LINE_FLANK_SAMPLES)};
+      vec3 cx = uInvMat.x * rhsX + uInvMat.y * rhsY;
+      vec3 cy = uInvMat.y * rhsX + uInvMat.z * rhsY;
+      vec3 sLabP = linearRgbToOklab(srcRgb);
+      vec2 rp = p - uRefCenter;
+      vec3 outLab = sLabP + c0 + cx * rp.x + cy * rp.y;
+      outLab.x = max(outLab.x, 0.0);
+      patchRgb = oklabToLinearRgb(outLab);
+    }
+    c = mix(c, patchRgb, wEff);
+  }
+
+  c = max(c, vec3(0.0));
+  if (uOutputSrgb == 1) c = linearToSrgb(c);
+  outColor = vec4(c, 1.0);
+}
+`;
+
 /** Exported for unit-test static validation of GLSL ES 3.00 syntax. */
 export const GLSL_SHADERS = {
   vert: VERT_SRC,
@@ -825,6 +999,7 @@ export const GLSL_SHADERS = {
   maskShape: MASK_SHAPE_FRAG_SRC,
   maskComposite: MASK_COMPOSITE_FRAG_SRC,
   spotHeal: SPOT_HEAL_FRAG_SRC,
+  lineHeal: LINE_HEAL_FRAG_SRC,
   bilateral: BILATERAL_FRAG_SRC,
   contour: CONTOUR_FRAG_SRC,
 } as const;
@@ -860,6 +1035,7 @@ export class GlEditPipeline {
   private readonly maskShapeProg: WebGLProgram;
   private readonly maskCompositeProg: WebGLProgram;
   private readonly spotHealProg: WebGLProgram;
+  private readonly lineHealProg: WebGLProgram;
   private readonly bilateralProg: WebGLProgram;
   private readonly contourProg: WebGLProgram;
   private readonly vao: WebGLVertexArrayObject;
@@ -881,6 +1057,7 @@ export class GlEditPipeline {
   private readonly pointBuf = new Float32Array(MAX_MASK_POINTS_PER_PASS * 2);
   private readonly spotCoordsBuf = new Float32Array(MAX_SPOTS_PER_PASS * 4);
   private readonly spotParamsBuf = new Float32Array(MAX_SPOTS_PER_PASS * 4);
+  private readonly linePtsBuf = new Float32Array(MAX_LINE_HEAL_POINTS_PER_PASS * 2);
   private readonly contourABuf = new Float32Array(MAX_CONTOUR_KERNELS_PER_FACE * 4);
   private readonly contourBBuf = new Float32Array(MAX_CONTOUR_KERNELS_PER_FACE * 4);
   private lost = false;
@@ -903,6 +1080,7 @@ export class GlEditPipeline {
     this.maskShapeProg = compileProgram(gl, VERT_SRC, MASK_SHAPE_FRAG_SRC);
     this.maskCompositeProg = compileProgram(gl, VERT_SRC, MASK_COMPOSITE_FRAG_SRC);
     this.spotHealProg = compileProgram(gl, VERT_SRC, SPOT_HEAL_FRAG_SRC);
+    this.lineHealProg = compileProgram(gl, VERT_SRC, LINE_HEAL_FRAG_SRC);
     this.bilateralProg = compileProgram(gl, VERT_SRC, BILATERAL_FRAG_SRC);
     this.contourProg = compileProgram(gl, VERT_SRC, CONTOUR_FRAG_SRC);
     const vao = gl.createVertexArray();
@@ -1041,7 +1219,9 @@ export class GlEditPipeline {
         const spec = parseMaskSpec(p);
         if (spec && spec.opacity > 0 && (spec.shapes.length > 0 || spec.range)) {
           const geoTex =
-            spec.shapes.length > 0 ? this.getOrBuildGeoMask(op.id, curW, curH, spec.shapes) : null;
+            spec.shapes.length > 0
+              ? this.getOrBuildGeoMask(op.id, curW, curH, spec.shapes, curTex, curIsSrgb)
+              : null;
           const dst = this.ensureMaskSlot(4, curW, curH);
           this.drawMaskComposite(
             curTex,
@@ -1072,7 +1252,9 @@ export class GlEditPipeline {
         if (spec.shapes.length === 0 && !spec.range) continue;
 
         const geoTex =
-          spec.shapes.length > 0 ? this.getOrBuildGeoMask(op.id, curW, curH, spec.shapes) : null;
+          spec.shapes.length > 0
+            ? this.getOrBuildGeoMask(op.id, curW, curH, spec.shapes, curTex, curIsSrgb)
+            : null;
 
         // Run inner sub-ops ping-ponging across the two color slots NOT holding `origTex`.
         const origTex = curTex;
@@ -1351,6 +1533,18 @@ export class GlEditPipeline {
         continue;
       }
 
+      if (op.op === 'lineHeal') {
+        const strokes = parseLineHealStrokes(p);
+        for (const stroke of strokes) {
+          const dst = pickSlotExcluding(curSlot, -1, curW, curH);
+          this.drawLineHeal(curTex, dst.slot.fbo, curW, curH, curIsSrgb, targetIsSrgb, stroke);
+          curTex = dst.slot.tex;
+          curSlot = dst.idx;
+          curIsSrgb = targetIsSrgb;
+        }
+        continue;
+      }
+
       if (op.op === 'skinSmooth') {
         const smoothness = clamp(numParam(p, 'smoothness', 0), 0, 100);
         const colorEvenness = clamp(numParam(p, 'colorEvenness', 0), 0, 100);
@@ -1472,6 +1666,7 @@ export class GlEditPipeline {
     gl.deleteProgram(this.maskShapeProg);
     gl.deleteProgram(this.maskCompositeProg);
     gl.deleteProgram(this.spotHealProg);
+    gl.deleteProgram(this.lineHealProg);
     gl.deleteProgram(this.bilateralProg);
     gl.deleteProgram(this.contourProg);
   }
@@ -1490,9 +1685,14 @@ export class GlEditPipeline {
     width: number,
     height: number,
     shapes: readonly ParsedMaskShape[],
+    origTex: WebGLTexture,
+    origSrgb: boolean,
   ): WebGLTexture {
+    const hasAutoMask = shapes.some(
+      (s) => s.kind === 'brush' && s.autoMask && s.autoMask.strength > 0,
+    );
     const key = maskGeometryCacheKey(width, height, shapes);
-    const existing = this.maskCache.get(opId);
+    const existing = !hasAutoMask ? this.maskCache.get(opId) : undefined;
     if (existing && existing.key === key) {
       return existing.slot.tex;
     }
@@ -1501,6 +1701,7 @@ export class GlEditPipeline {
     const longSide = Math.max(width, height);
     const sx = width / longSide;
     const sy = height / longSide;
+    const noAutoMask: [number, number, number, number] = [0, 0, 0, 0];
 
     // Accumulate active shapes starting from 0.0 into work slots [0, 1].
     let curIdx = 0;
@@ -1512,6 +1713,19 @@ export class GlEditPipeline {
 
     for (const shape of shapes) {
       const combineCode = shape.mode === 'add' ? 0 : shape.mode === 'subtract' ? 1 : 2;
+      const amVec: [number, number, number, number] =
+        shape.kind === 'brush' && shape.autoMask && shape.autoMask.strength > 0
+          ? [
+              shape.autoMask.strength / 100,
+              shape.autoMask.refLab[0],
+              shape.autoMask.refLab[1],
+              shape.autoMask.refLab[2],
+            ]
+          : noAutoMask;
+      const amInv2TolSq =
+        shape.kind === 'brush' && shape.autoMask && shape.autoMask.strength > 0
+          ? 1 / (2 * shape.autoMask.tolerance * shape.autoMask.tolerance)
+          : 0;
 
       if (shape.kind === 'brush' && shape.points.length > MAX_MASK_POINTS_PER_PASS) {
         // Multi-pass chunking (<= 64 points per draw call, step 63 so every segment is covered).
@@ -1536,6 +1750,10 @@ export class GlEditPipeline {
           this.drawMaskShape(
             this.maskSlots[scratchIdx]!.tex,
             this.dummyMaskTex,
+            origTex,
+            origSrgb,
+            noAutoMask,
+            0,
             dstScratch.fbo,
             width,
             height,
@@ -1556,12 +1774,16 @@ export class GlEditPipeline {
         this.drawMaskShape(
           this.maskSlots[curIdx]!.tex,
           this.maskSlots[scratchIdx]!.tex,
+          origTex,
+          origSrgb,
+          amVec,
+          amInv2TolSq,
           dst.fbo,
           width,
           height,
           sx,
           sy,
-          5, // combineFromTex
+          5, // combineFromTex (applies autoMask once on combined geometric SDF)
           combineCode,
           shape.strength,
           0,
@@ -1585,6 +1807,10 @@ export class GlEditPipeline {
         this.drawMaskShape(
           prevTex,
           this.dummyMaskTex,
+          origTex,
+          origSrgb,
+          noAutoMask,
+          0,
           dst.fbo,
           width,
           height,
@@ -1606,6 +1832,10 @@ export class GlEditPipeline {
         this.drawMaskShape(
           prevTex,
           this.dummyMaskTex,
+          origTex,
+          origSrgb,
+          amVec,
+          amInv2TolSq,
           dst.fbo,
           width,
           height,
@@ -1625,6 +1855,10 @@ export class GlEditPipeline {
         this.drawMaskShape(
           prevTex,
           this.dummyMaskTex,
+          origTex,
+          origSrgb,
+          noAutoMask,
+          0,
           dst.fbo,
           width,
           height,
@@ -1644,6 +1878,10 @@ export class GlEditPipeline {
         this.drawMaskShape(
           prevTex,
           this.dummyMaskTex,
+          origTex,
+          origSrgb,
+          noAutoMask,
+          0,
           dst.fbo,
           width,
           height,
@@ -1660,8 +1898,13 @@ export class GlEditPipeline {
       curIdx = nextIdx;
     }
 
-    // Store the resulting FBO in `maskCache` (swapping out any prior cached slot into work pool).
+    // Input-dependent autoMask shapes bypass geometry-only cache so prior tonal edits stay fresh.
     const finalSlot = this.maskSlots[curIdx]!;
+    if (hasAutoMask) {
+      return finalSlot.tex;
+    }
+
+    // Store the resulting FBO in `maskCache` (swapping out any prior cached slot into work pool).
     if (existing) {
       this.maskSlots[curIdx] = existing.slot;
       this.maskCache.set(opId, { key, slot: finalSlot });
@@ -1686,6 +1929,10 @@ export class GlEditPipeline {
   private drawMaskShape(
     prevMaskTex: WebGLTexture,
     shapeTex: WebGLTexture,
+    origTex: WebGLTexture,
+    origSrgb: boolean,
+    autoMask: [number, number, number, number],
+    autoMaskInv2TolSq: number,
     dstFbo: WebGLFramebuffer,
     w: number,
     h: number,
@@ -1708,6 +1955,21 @@ export class GlEditPipeline {
     gl.activeTexture(gl.TEXTURE1);
     gl.bindTexture(gl.TEXTURE_2D, shapeTex);
     gl.uniform1i(gl.getUniformLocation(this.maskShapeProg, 'uShapeTex'), 1);
+    gl.activeTexture(gl.TEXTURE2);
+    gl.bindTexture(gl.TEXTURE_2D, origTex);
+    gl.uniform1i(gl.getUniformLocation(this.maskShapeProg, 'uOrigTex'), 2);
+    gl.uniform1i(gl.getUniformLocation(this.maskShapeProg, 'uOrigSrgb'), origSrgb ? 1 : 0);
+    gl.uniform4f(
+      gl.getUniformLocation(this.maskShapeProg, 'uAutoMask'),
+      autoMask[0],
+      autoMask[1],
+      autoMask[2],
+      autoMask[3],
+    );
+    gl.uniform1f(
+      gl.getUniformLocation(this.maskShapeProg, 'uAutoMaskInv2TolSq'),
+      autoMaskInv2TolSq,
+    );
     gl.uniform2f(gl.getUniformLocation(this.maskShapeProg, 'uAspectScale'), sx, sy);
     gl.uniform1i(gl.getUniformLocation(this.maskShapeProg, 'uShapeKind'), shapeKind);
     gl.uniform1i(gl.getUniformLocation(this.maskShapeProg, 'uCombineMode'), combineMode);
@@ -1835,6 +2097,8 @@ export class GlEditPipeline {
       pointSpec.p0[2],
       pointSpec.p0[3],
     );
+    const p1 = pointSpec.p1 ?? [0, 0, 0, 0];
+    gl.uniform4f(gl.getUniformLocation(this.pointProg, 'uP1'), p1[0], p1[1], p1[2], p1[3]);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
 
@@ -1924,6 +2188,110 @@ export class GlEditPipeline {
     gl.uniform1i(gl.getUniformLocation(this.spotHealProg, 'uSpotCount'), count);
     gl.uniform4fv(gl.getUniformLocation(this.spotHealProg, 'uSpotCoords'), this.spotCoordsBuf);
     gl.uniform4fv(gl.getUniformLocation(this.spotHealProg, 'uSpotParams'), this.spotParamsBuf);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+  }
+
+  private drawLineHeal(
+    srcTex: WebGLTexture,
+    dstFbo: WebGLFramebuffer,
+    w: number,
+    h: number,
+    inputSrgb: boolean,
+    outputSrgb: boolean,
+    stroke: ParsedLineHealStroke,
+  ): void {
+    const gl = this.gl;
+    const longSide = Math.max(w, h);
+    const sx = w / longSide;
+    const sy = h / longSide;
+    const aspectPts: [number, number][] = stroke.points.map(([x, y]) => [x * sx, y * sy]);
+    const geom = computeLineFlankGeometry(aspectPts, stroke.width);
+    const offAx = stroke.offset[0] * sx;
+    const offAy = stroke.offset[1] * sy;
+
+    gl.useProgram(this.lineHealProg);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, srcTex);
+    gl.uniform1i(gl.getUniformLocation(this.lineHealProg, 'uTex'), 0);
+    gl.uniform2f(gl.getUniformLocation(this.lineHealProg, 'uSize'), w, h);
+    gl.uniform2f(gl.getUniformLocation(this.lineHealProg, 'uAspectScale'), sx, sy);
+    gl.uniform1i(gl.getUniformLocation(this.lineHealProg, 'uInputSrgb'), inputSrgb ? 1 : 0);
+    gl.uniform2fv(gl.getUniformLocation(this.lineHealProg, 'uFlankPts'), geom.flankPts);
+    gl.uniform2f(
+      gl.getUniformLocation(this.lineHealProg, 'uRefCenter'),
+      geom.refCenter[0],
+      geom.refCenter[1],
+    );
+    gl.uniform3f(
+      gl.getUniformLocation(this.lineHealProg, 'uInvMat'),
+      geom.invMat[0],
+      geom.invMat[1],
+      geom.invMat[2],
+    );
+    gl.uniform2f(gl.getUniformLocation(this.lineHealProg, 'uOffset'), offAx, offAy);
+    gl.uniform4f(
+      gl.getUniformLocation(this.lineHealProg, 'uParams'),
+      stroke.width,
+      stroke.feather,
+      stroke.opacity / 100,
+      stroke.mode === 'clone' ? 1 : 0,
+    );
+
+    if (aspectPts.length <= MAX_LINE_HEAL_POINTS_PER_PASS) {
+      for (let i = 0; i < aspectPts.length; i++) {
+        this.linePtsBuf[i * 2] = aspectPts[i][0];
+        this.linePtsBuf[i * 2 + 1] = aspectPts[i][1];
+      }
+      gl.activeTexture(gl.TEXTURE1);
+      gl.bindTexture(gl.TEXTURE_2D, this.dummyMaskTex);
+      gl.uniform1i(gl.getUniformLocation(this.lineHealProg, 'uMaskTex'), 1);
+      gl.uniform1i(gl.getUniformLocation(this.lineHealProg, 'uPassMode'), 2);
+      gl.uniform1i(gl.getUniformLocation(this.lineHealProg, 'uPointCount'), aspectPts.length);
+      gl.uniform2fv(gl.getUniformLocation(this.lineHealProg, 'uPoints'), this.linePtsBuf);
+      gl.uniform1i(gl.getUniformLocation(this.lineHealProg, 'uOutputSrgb'), outputSrgb ? 1 : 0);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, dstFbo);
+      gl.viewport(0, 0, w, h);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      return;
+    }
+
+    // Chunked path (> 16 segments): accumulate max falloff in 16-segment chunks into maskSlots[2..3].
+    let scratchIdx = 2;
+    const sInit = this.ensureMaskSlot(2, w, h);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, sInit.fbo);
+    gl.viewport(0, 0, w, h);
+    gl.clearColor(0, 0, 0, 1);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+    gl.uniform1i(gl.getUniformLocation(this.lineHealProg, 'uPassMode'), 0);
+    gl.uniform1i(gl.getUniformLocation(this.lineHealProg, 'uOutputSrgb'), 0);
+
+    for (let start = 0; start < aspectPts.length - 1; start += MAX_LINE_HEAL_SEGMENTS_PER_PASS) {
+      const end = Math.min(aspectPts.length, start + MAX_LINE_HEAL_POINTS_PER_PASS);
+      const count = end - start;
+      for (let i = 0; i < count; i++) {
+        this.linePtsBuf[i * 2] = aspectPts[start + i][0];
+        this.linePtsBuf[i * 2 + 1] = aspectPts[start + i][1];
+      }
+      const nextScratch = scratchIdx === 2 ? 3 : 2;
+      const dstScratch = this.ensureMaskSlot(nextScratch, w, h);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, dstScratch.fbo);
+      gl.viewport(0, 0, w, h);
+      gl.activeTexture(gl.TEXTURE1);
+      gl.bindTexture(gl.TEXTURE_2D, this.maskSlots[scratchIdx]!.tex);
+      gl.uniform1i(gl.getUniformLocation(this.lineHealProg, 'uMaskTex'), 1);
+      gl.uniform1i(gl.getUniformLocation(this.lineHealProg, 'uPointCount'), count);
+      gl.uniform2fv(gl.getUniformLocation(this.lineHealProg, 'uPoints'), this.linePtsBuf);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      scratchIdx = nextScratch;
+    }
+
+    gl.bindFramebuffer(gl.FRAMEBUFFER, dstFbo);
+    gl.viewport(0, 0, w, h);
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, this.maskSlots[scratchIdx]!.tex);
+    gl.uniform1i(gl.getUniformLocation(this.lineHealProg, 'uMaskTex'), 1);
+    gl.uniform1i(gl.getUniformLocation(this.lineHealProg, 'uPassMode'), 1);
+    gl.uniform1i(gl.getUniformLocation(this.lineHealProg, 'uOutputSrgb'), outputSrgb ? 1 : 0);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
 
@@ -2299,6 +2667,7 @@ function create1x1Tex(
 interface PointUniforms {
   code: number;
   p0: [number, number, number, number];
+  p1?: [number, number, number, number];
   curveTex?: Uint8Array;
 }
 
@@ -2377,6 +2746,35 @@ function buildPointUniforms(op: EditOp): PointUniforms | null {
           floorB * (warmthPreserve / 100),
           (lift / 100) * NEUTRALIZE_LIFT_SCALE,
         ],
+      };
+    }
+    case 'skinTone': {
+      const uniformity = clamp(numParam(p, 'uniformity', 0), 0, 100);
+      const rednessReduce = clamp(numParam(p, 'rednessReduce', 0), 0, 100);
+      if (uniformity === 0 && rednessReduce === 0) return null;
+      const targetHueRad = clamp(
+        numParam(p, 'targetHueRad', DEFAULT_SKIN_TONE_TARGET_HUE_RAD),
+        -3.1416,
+        3.1416,
+      );
+      const targetChroma = clamp(
+        numParam(p, 'targetChroma', DEFAULT_SKIN_TONE_TARGET_CHROMA),
+        0,
+        0.25,
+      );
+      const hueShift = clamp(numParam(p, 'hueShift', 0), -30, 30);
+      const protectLips = p['protectLips'] !== false;
+      const thetaStar = targetHueRad + (hueShift * Math.PI) / 180;
+      const aRef = targetChroma * Math.cos(thetaStar);
+      return {
+        code: 14,
+        p0: [
+          (uniformity / 100) * SKIN_TONE_UNIFORMITY_SCALE,
+          (rednessReduce / 100) * SKIN_TONE_REDNESS_SCALE,
+          thetaStar,
+          aRef,
+        ],
+        p1: [protectLips ? 1 : 0, 0, 0, 0],
       };
     }
     default:

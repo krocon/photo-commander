@@ -145,7 +145,7 @@ pub fn list(writable: bool) -> Value {
         ),
         tool_def(
             "detect_portrait_masks",
-            "Locally detect portrait regions (teeth, eyes, iris, blemishes, skin, underEyes, wrinkles, lips, dodgeBurn, faceContour, quickPortrait, beautySuite) and return calibrated masks or retouch ops. Read-only: never modifies files.",
+            "Locally detect portrait regions (teeth, eyes, iris, glasses, catchlight, blemishes, skin, skinTone, underEyes, wrinkles, lips, dodgeBurn, faceContour, quickPortrait, beautySuite) and return calibrated masks or retouch ops. Read-only: never modifies files.",
             json!({
                 "type": "object",
                 "required": ["scanId", "photoId", "target"],
@@ -158,8 +158,11 @@ pub fn list(writable: bool) -> Value {
                             "teeth",
                             "eyes",
                             "iris",
+                            "glasses",
+                            "catchlight",
                             "blemishes",
                             "skin",
+                            "skinTone",
                             "underEyes",
                             "wrinkles",
                             "lips",

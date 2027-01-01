@@ -91,4 +91,29 @@ describe('PortraitPanel (Design 010 M6)', () => {
     expect(api.sidecar.portraitProfileCalls[0].photoIds).toEqual([list[0].id, list[1].id]);
     expect(api.sidecar.portraitProfileCalls[0].style).toBe('studio');
   });
+
+  it('exposes M2 Pro stages for skinTone, glasses glare and catchlights without clobbering skinSmooth (E51)', async () => {
+    const { fixture, el, editor, api } = await setup();
+
+    // Switch to Pro tab
+    const modeTabs = Array.from(el.querySelectorAll<HTMLButtonElement>('.mode-tab'));
+    modeTabs[1].click();
+    fixture.detectChanges();
+
+    const stages = Array.from(el.querySelectorAll<HTMLButtonElement>('.stage-btn'));
+    expect(stages.length).toBe(12);
+
+    // Run skinSmooth, then skinTone, glasses, catchlight -> all coexist canonically
+    await editor.runPortraitStage('skin');
+    await editor.runPortraitStage('skinTone');
+    await editor.runPortraitStage('glasses');
+    await editor.runPortraitStage('catchlight');
+    fixture.detectChanges();
+
+    const targets = api.sidecar.detectMaskCalls.map((c) => c.target);
+    expect(targets).toEqual(['skin', 'skinTone', 'glasses', 'catchlight']);
+    expect(editor.ops().filter((o) => o.op === 'masked')).toHaveLength(4);
+    expect(editor.ops().some((o) => o.params['retouchRole'] === 'glasses')).toBe(true);
+    expect(editor.ops().some((o) => o.params['retouchRole'] === 'catchlight')).toBe(true);
+  });
 });

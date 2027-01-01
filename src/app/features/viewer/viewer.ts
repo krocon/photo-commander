@@ -263,6 +263,11 @@ export class Viewer {
         enabled: () => editor.hasSpots() || editor.spotHealMode(),
         checked: editor.spotPinsVisible,
       },
+      'editor.lineHeal': {
+        run: () => editor.toggleLineHeal(),
+        enabled: () => editor.writable(),
+        checked: editor.lineHealMode,
+      },
       'editor.masks': {
         run: () => editor.openMasksSection(),
         checked: () => editor.active() && editor.maskSectionOpen(),
@@ -278,16 +283,26 @@ export class Viewer {
       },
       'editor.brushSmaller': {
         run: () =>
-          editor.spotHealMode() ? editor.adjustSpotRadius(-1) : editor.adjustBrushRadius(-1),
+          editor.lineHealMode()
+            ? editor.adjustLineWidth(-1)
+            : editor.spotHealMode()
+              ? editor.adjustSpotRadius(-1)
+              : editor.adjustBrushRadius(-1),
         enabled: () =>
+          editor.lineHealMode() ||
           editor.spotHealMode() ||
           editor.maskTool() === 'brushAdd' ||
           editor.maskTool() === 'brushSubtract',
       },
       'editor.brushLarger': {
         run: () =>
-          editor.spotHealMode() ? editor.adjustSpotRadius(1) : editor.adjustBrushRadius(1),
+          editor.lineHealMode()
+            ? editor.adjustLineWidth(1)
+            : editor.spotHealMode()
+              ? editor.adjustSpotRadius(1)
+              : editor.adjustBrushRadius(1),
         enabled: () =>
+          editor.lineHealMode() ||
           editor.spotHealMode() ||
           editor.maskTool() === 'brushAdd' ||
           editor.maskTool() === 'brushSubtract',
@@ -431,8 +446,14 @@ export class Viewer {
 
   private canAltPeek(target: Element | null): boolean {
     if (!this.viewer.open() || !this.editor.active() || this.editor.cropMode()) return false;
-    // Mask brush uses Alt to invert add/subtract; spot heal uses Alt+Scroll for radius.
-    if (this.editor.maskTool() !== 'none' || this.editor.spotHealMode()) return false;
+    // Mask brush uses Alt to invert add/subtract; spot & line heal use Alt+Scroll for size.
+    if (
+      this.editor.maskTool() !== 'none' ||
+      this.editor.spotHealMode() ||
+      this.editor.lineHealMode()
+    ) {
+      return false;
+    }
     if (this.dialogs.open() !== null || this.menus.open() !== null) return false;
     if (target?.closest('[role="menu"],[role="menubar"],[role="listbox"]')) return false;
     if (

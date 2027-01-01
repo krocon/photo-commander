@@ -417,6 +417,7 @@ export class ViewActions {
       host: this.actions.host,
       viewer: this.viewer.open(),
       compare: this.compare.open(),
+      lineHeal: this.editor.lineHealMode(),
       spotHeal: this.editor.spotHealMode(),
       maskTool: this.editor.maskTool() !== 'none',
       crop: this.editor.cropMode(),
@@ -431,6 +432,8 @@ export class ViewActions {
 
   private escape(): void {
     switch (this.nextStep()) {
+      case 'lineHeal':
+        return this.editor.exitLineHeal();
       case 'spotHeal':
         return this.editor.exitSpotHeal();
       case 'maskTool':

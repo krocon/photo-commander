@@ -119,8 +119,15 @@ export class ActionChain {
         const count = Array.isArray(spots) ? spots.length : 0;
         return this.t.spotCount(count);
       }
+      case 'lineHeal': {
+        const strokes = p['strokes'];
+        const count = Array.isArray(strokes) ? strokes.length : 0;
+        return this.t.lineCount(count);
+      }
       case 'skinSmooth':
         return `${this.t.percentInt(num('smoothness'))} · ${this.t.percentInt(num('texturePreserve', 65))}`;
+      case 'skinTone':
+        return `${this.t.percentInt(num('uniformity'))} · ${this.t.percentInt(num('rednessReduce'))}`;
       case 'wrinkleReduce':
         return `${this.t.percentInt(num('strength'))} · ${this.t.percentInt(num('depthProtect', 65))}`;
       case 'faceContour': {
@@ -146,6 +153,8 @@ export class ActionChain {
       this.editor.openCrop();
     } else if (op.op === 'spotHeal') {
       this.editor.openSpotHeal();
+    } else if (op.op === 'lineHeal') {
+      this.editor.openLineHeal();
     } else if (op.op === 'faceContour') {
       this.editor.openContourSection();
     } else if (op.op === 'masked') {

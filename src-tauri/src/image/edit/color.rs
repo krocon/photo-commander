@@ -7,6 +7,7 @@
 use super::curves::PreparedCurves;
 use super::oklab::{PreparedNeutralize, apply_neutralize};
 use super::ops::TypedOp;
+use super::skin_tone::{PreparedSkinTone, apply_skin_tone};
 use super::{linear_to_srgb, srgb_to_linear};
 
 /// Rec.709 / sRGB linear luminance coefficients.
@@ -93,6 +94,7 @@ pub enum PreparedPointOp {
     Vibrance(f32),
     Monochrome([f32; 3]),
     Neutralize(PreparedNeutralize),
+    SkinTone(PreparedSkinTone),
 }
 
 impl PreparedPointOp {
@@ -216,11 +218,30 @@ impl PreparedPointOp {
                 )
                 .map(Self::Neutralize),
             ),
+            TypedOp::SkinTone {
+                uniformity,
+                redness_reduce,
+                target_hue_rad,
+                target_chroma,
+                hue_shift,
+                protect_lips,
+            } => Some(
+                PreparedSkinTone::from_params(
+                    *uniformity,
+                    *redness_reduce,
+                    *target_hue_rad,
+                    *target_chroma,
+                    *hue_shift,
+                    *protect_lips,
+                )
+                .map(Self::SkinTone),
+            ),
             TypedOp::Rotate { .. }
             | TypedOp::Flip { .. }
             | TypedOp::Crop { .. }
             | TypedOp::Sharpen { .. }
             | TypedOp::SpotHeal { .. }
+            | TypedOp::LineHeal { .. }
             | TypedOp::SkinSmooth { .. }
             | TypedOp::WrinkleReduce { .. }
             | TypedOp::FaceContour { .. }
@@ -359,6 +380,7 @@ impl PreparedPointOp {
                 [lin, lin, lin]
             }
             Self::Neutralize(p) => apply_neutralize(c, *p),
+            Self::SkinTone(p) => apply_skin_tone(c, *p),
         }
     }
 }

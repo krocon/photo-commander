@@ -205,6 +205,7 @@ export const ACTIONS: readonly ActionDef[] = [
   editor('editor.crop', 'Crop & straighten'),
   editor('editor.spotHeal', 'Spot heal (remove blemishes)'),
   editor('editor.spotPins', 'Toggle spot pins'),
+  editor('editor.lineHeal', 'Hair & line heal'),
   editor('editor.masks', 'Masks'),
   editor('editor.maskOverlay', 'Toggle mask overlay'),
   editor('editor.maskOverlayStyle', 'Cycle mask overlay color'),

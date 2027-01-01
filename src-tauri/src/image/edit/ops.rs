@@ -8,6 +8,7 @@ pub use super::contour::{
     FaceContourAnchors, FaceContourFace, FaceContourSliders, MAX_CONTOUR_FACES,
 };
 use super::oklab::DEFAULT_NEUTRALIZE_WARMTH_PRESERVE;
+use super::skin_tone::{DEFAULT_SKIN_TONE_TARGET_CHROMA, DEFAULT_SKIN_TONE_TARGET_HUE_RAD};
 use super::smooth::{
     DEFAULT_SKIN_EDGE_PROTECT, DEFAULT_SKIN_RADIUS, DEFAULT_SKIN_TEXTURE_PRESERVE,
 };
@@ -47,6 +48,16 @@ pub const MAX_SPOT_HEAL_SPOTS: usize = 64;
 pub const DEFAULT_SPOT_FEATHER: f32 = 0.35;
 pub const DEFAULT_SPOT_OPACITY: f32 = 100.0;
 
+/// Validation limits for [`TypedOp::LineHeal`] (`A80`, Design 011 §3.1).
+pub const MAX_LINE_HEAL_STROKES: usize = 64;
+pub const MIN_LINE_HEAL_POINTS: usize = 2;
+pub const MAX_LINE_HEAL_POINTS: usize = 64;
+pub const DEFAULT_LINE_HEAL_FEATHER: f32 = 0.4;
+pub const DEFAULT_LINE_HEAL_OPACITY: f32 = 100.0;
+
+/// Default Oklab tolerance for edge-aware [`BrushAutoMask`] (`A82`, Design 011 §3.3).
+pub const DEFAULT_AUTO_MASK_TOLERANCE: f32 = 0.14;
+
 /// Patch reconstruction mode for [`SpotHealEntry`] (`A72`, Design 010 §3.2).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -83,6 +94,28 @@ pub struct SpotHealEntry {
     pub radius: f32,
     pub feather: f32,
     pub opacity: f32,
+}
+
+/// Single polyline healing or cloning stroke inside [`TypedOp::LineHeal`] (`A80`, Design 011 §3.1).
+#[derive(Debug, Clone, PartialEq)]
+pub struct LineHealStroke {
+    pub id: String,
+    pub enabled: bool,
+    pub mode: SpotHealMode,
+    pub points: Vec<[f32; 2]>,
+    pub offset: [f32; 2],
+    pub width: f32,
+    pub feather: f32,
+    pub opacity: f32,
+}
+
+/// Optional Oklab edge-aware auto-mask weighting on [`MaskShapeKind::Brush`] (`A82`, Design 011 §3.3).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BrushAutoMask {
+    pub strength: f32,
+    pub ref_lab: [f32; 3],
+    pub tolerance: f32,
 }
 
 /// Optional UI workflow role attached to a [`TypedOp::Masked`] (`E36`; excluded from `editHash`).
@@ -156,6 +189,8 @@ pub enum MaskShapeKind {
         points: Vec<[f32; 2]>,
         radius: f32,
         softness: f32,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        auto_mask: Option<BrushAutoMask>,
     },
     Radial {
         cx: f32,
@@ -358,6 +393,17 @@ pub enum TypedOp {
     SpotHeal {
         spots: Vec<SpotHealEntry>,
     },
+    LineHeal {
+        strokes: Vec<LineHealStroke>,
+    },
+    SkinTone {
+        uniformity: f32,
+        redness_reduce: f32,
+        target_hue_rad: f32,
+        target_chroma: f32,
+        hue_shift: f32,
+        protect_lips: bool,
+    },
     SkinSmooth {
         smoothness: f32,
         texture_preserve: f32,
@@ -424,6 +470,8 @@ impl TypedOp {
             Self::Crop { .. } => "crop",
             Self::Sharpen { .. } => "sharpen",
             Self::SpotHeal { .. } => "spotHeal",
+            Self::LineHeal { .. } => "lineHeal",
+            Self::SkinTone { .. } => "skinTone",
             Self::SkinSmooth { .. } => "skinSmooth",
             Self::WrinkleReduce { .. } => "wrinkleReduce",
             Self::FaceContour { .. } => "faceContour",
@@ -441,6 +489,7 @@ impl TypedOp {
                 | Self::Flip { .. }
                 | Self::Masked { .. }
                 | Self::SpotHeal { .. }
+                | Self::LineHeal { .. }
                 | Self::FaceContour { .. }
         )
     }
@@ -553,6 +602,54 @@ impl TypedOp {
                     check_range(&format!("{ctx}.feather"), spot.feather, 0.0, 1.0)?;
                     check_range(&format!("{ctx}.opacity"), spot.opacity, 0.0, 100.0)?;
                 }
+            }
+            Self::LineHeal { strokes } => {
+                if strokes.len() > MAX_LINE_HEAL_STROKES {
+                    return Err(invalid(format!(
+                        "lineHeal.strokes may contain at most {MAX_LINE_HEAL_STROKES} entries (got {})",
+                        strokes.len()
+                    )));
+                }
+                for (i, st) in strokes.iter().enumerate() {
+                    let ctx = format!("lineHeal.strokes[{i}]");
+                    if st.id.trim().is_empty() {
+                        return Err(invalid(format!("{ctx}.id must not be empty")));
+                    }
+                    if !(MIN_LINE_HEAL_POINTS..=MAX_LINE_HEAL_POINTS).contains(&st.points.len()) {
+                        return Err(invalid(format!(
+                            "{ctx}.points must have between {MIN_LINE_HEAL_POINTS} and {MAX_LINE_HEAL_POINTS} points (got {})",
+                            st.points.len()
+                        )));
+                    }
+                    for (pi, &[x, y]) in st.points.iter().enumerate() {
+                        check_range(&format!("{ctx}.points[{pi}][0]"), x, -0.25, 1.25)?;
+                        check_range(&format!("{ctx}.points[{pi}][1]"), y, -0.25, 1.25)?;
+                    }
+                    check_range(&format!("{ctx}.offset[0]"), st.offset[0], -0.5, 0.5)?;
+                    check_range(&format!("{ctx}.offset[1]"), st.offset[1], -0.5, 0.5)?;
+                    check_range(&format!("{ctx}.width"), st.width, 0.001, 0.06)?;
+                    check_range(&format!("{ctx}.feather"), st.feather, 0.0, 1.0)?;
+                    check_range(&format!("{ctx}.opacity"), st.opacity, 0.0, 100.0)?;
+                }
+            }
+            Self::SkinTone {
+                uniformity,
+                redness_reduce,
+                target_hue_rad,
+                target_chroma,
+                hue_shift,
+                ..
+            } => {
+                check_range("skinTone.uniformity", *uniformity, 0.0, 100.0)?;
+                check_range("skinTone.rednessReduce", *redness_reduce, 0.0, 100.0)?;
+                check_range(
+                    "skinTone.targetHueRad",
+                    *target_hue_rad,
+                    -std::f32::consts::PI - 1e-4,
+                    std::f32::consts::PI + 1e-4,
+                )?;
+                check_range("skinTone.targetChroma", *target_chroma, 0.0, 0.25)?;
+                check_range("skinTone.hueShift", *hue_shift, -30.0, 30.0)?;
             }
             Self::SkinSmooth {
                 smoothness,
@@ -810,6 +907,54 @@ impl TypedOp {
                     "params": { "spots": active }
                 })
             }
+            Self::LineHeal { strokes } => {
+                let active: Vec<Value> = strokes
+                    .iter()
+                    .filter(|s| s.enabled && s.opacity > 0.0 && s.points.len() >= 2)
+                    .map(|s| {
+                        let pts: Vec<[f32; 2]> =
+                            s.points.iter().map(|&[x, y]| [z(x), z(y)]).collect();
+                        serde_json::json!({
+                            "mode": s.mode.as_str(),
+                            "points": pts,
+                            "offset": [z(s.offset[0]), z(s.offset[1])],
+                            "width": z(s.width),
+                            "feather": z(s.feather),
+                            "opacity": z(s.opacity),
+                        })
+                    })
+                    .collect();
+                if active.is_empty() {
+                    return None;
+                }
+                serde_json::json!({
+                    "op": "lineHeal",
+                    "params": { "strokes": active }
+                })
+            }
+            Self::SkinTone {
+                uniformity,
+                redness_reduce,
+                target_hue_rad,
+                target_chroma,
+                hue_shift,
+                protect_lips,
+            } => {
+                if *uniformity == 0.0 && *redness_reduce == 0.0 {
+                    return None;
+                }
+                serde_json::json!({
+                    "op": "skinTone",
+                    "params": {
+                        "uniformity": z(*uniformity),
+                        "rednessReduce": z(*redness_reduce),
+                        "targetHueRad": z(*target_hue_rad),
+                        "targetChroma": z(*target_chroma),
+                        "hueShift": z(*hue_shift),
+                        "protectLips": protect_lips,
+                    }
+                })
+            }
             Self::SkinSmooth {
                 smoothness,
                 texture_preserve,
@@ -964,6 +1109,8 @@ pub fn is_known_op(name: &str) -> bool {
             | "crop"
             | "sharpen"
             | "spotHeal"
+            | "lineHeal"
+            | "skinTone"
             | "skinSmooth"
             | "wrinkleReduce"
             | "faceContour"
@@ -1070,6 +1217,25 @@ pub fn parse_op(raw: &sidecar::EditOp) -> Result<ParsedOp, FsError> {
             radius: req_f32(obj, "sharpen", "radius")?,
         },
         "spotHeal" => parse_spot_heal_params(obj)?,
+        "lineHeal" => parse_line_heal_params(obj)?,
+        "skinTone" => TypedOp::SkinTone {
+            uniformity: opt_f32(obj, "skinTone", "uniformity", 0.0)?,
+            redness_reduce: opt_f32(obj, "skinTone", "rednessReduce", 0.0)?,
+            target_hue_rad: opt_f32(
+                obj,
+                "skinTone",
+                "targetHueRad",
+                DEFAULT_SKIN_TONE_TARGET_HUE_RAD,
+            )?,
+            target_chroma: opt_f32(
+                obj,
+                "skinTone",
+                "targetChroma",
+                DEFAULT_SKIN_TONE_TARGET_CHROMA,
+            )?,
+            hue_shift: opt_f32(obj, "skinTone", "hueShift", 0.0)?,
+            protect_lips: opt_bool(obj, "skinTone", "protectLips", true)?,
+        },
         "skinSmooth" => TypedOp::SkinSmooth {
             smoothness: opt_f32(obj, "skinSmooth", "smoothness", 0.0)?,
             texture_preserve: opt_f32(
@@ -1472,6 +1638,7 @@ fn parse_mask_shape(val: &Value, index: usize) -> Result<MaskShape, FsError> {
             points: parse_points_array(obj, &ctx, "points")?,
             radius: req_f32(obj, &ctx, "radius")?,
             softness: opt_f32(obj, &ctx, "softness", DEFAULT_BRUSH_SOFTNESS)?,
+            auto_mask: parse_brush_auto_mask(obj, &ctx)?,
         },
         "radial" => MaskShapeKind::Radial {
             cx: req_f32(obj, &ctx, "cx")?,
@@ -1602,6 +1769,87 @@ fn parse_spot_heal_params(obj: &Map<String, Value>) -> Result<TypedOp, FsError> 
     Ok(TypedOp::SpotHeal { spots })
 }
 
+fn parse_brush_auto_mask(
+    obj: &Map<String, Value>,
+    ctx: &str,
+) -> Result<Option<BrushAutoMask>, FsError> {
+    let Some(val) = obj.get("autoMask") else {
+        return Ok(None);
+    };
+    if val.is_null() {
+        return Ok(None);
+    }
+    let am_ctx = format!("{ctx}.autoMask");
+    let am_obj = val
+        .as_object()
+        .ok_or_else(|| invalid(format!("{am_ctx} must be an object or null")))?;
+    let strength = opt_f32(am_obj, &am_ctx, "strength", 0.0)?;
+    let lab_arr = am_obj
+        .get("refLab")
+        .and_then(Value::as_array)
+        .filter(|a| a.len() == 3)
+        .ok_or_else(|| invalid(format!("{am_ctx}.refLab must be a [L, a, b] array")))?;
+    let ref_lab = [
+        value_as_f32(&lab_arr[0], &am_ctx, "refLab[0]")?,
+        value_as_f32(&lab_arr[1], &am_ctx, "refLab[1]")?,
+        value_as_f32(&lab_arr[2], &am_ctx, "refLab[2]")?,
+    ];
+    let tolerance = opt_f32(am_obj, &am_ctx, "tolerance", DEFAULT_AUTO_MASK_TOLERANCE)?;
+    Ok(Some(BrushAutoMask {
+        strength,
+        ref_lab,
+        tolerance,
+    }))
+}
+
+fn parse_line_heal_params(obj: &Map<String, Value>) -> Result<TypedOp, FsError> {
+    let arr = obj
+        .get("strokes")
+        .and_then(Value::as_array)
+        .ok_or_else(|| invalid("lineHeal.strokes must be an array"))?;
+    if arr.len() > MAX_LINE_HEAL_STROKES {
+        return Err(invalid(format!(
+            "lineHeal.strokes may contain at most {MAX_LINE_HEAL_STROKES} entries (got {})",
+            arr.len()
+        )));
+    }
+    let mut strokes = Vec::with_capacity(arr.len());
+    for (i, item) in arr.iter().enumerate() {
+        let ctx = format!("lineHeal.strokes[{i}]");
+        let s = item
+            .as_object()
+            .ok_or_else(|| invalid(format!("{ctx} must be an object")))?;
+        let id = s
+            .get("id")
+            .and_then(Value::as_str)
+            .ok_or_else(|| invalid(format!("{ctx}.id is required")))?
+            .to_owned();
+        let enabled = opt_bool(s, &ctx, "enabled", true)?;
+        let mode = match s.get("mode") {
+            None | Some(Value::Null) => SpotHealMode::Heal,
+            Some(Value::String(m)) => SpotHealMode::parse(m)
+                .ok_or_else(|| invalid(format!("{ctx}.mode has unknown value {m:?}")))?,
+            Some(_) => return Err(invalid(format!("{ctx}.mode must be a string"))),
+        };
+        let points = parse_points_array(s, &ctx, "points")?;
+        let offset = parse_point2(s, &ctx, "offset")?;
+        let width = req_f32(s, &ctx, "width")?;
+        let feather = opt_f32(s, &ctx, "feather", DEFAULT_LINE_HEAL_FEATHER)?;
+        let opacity = opt_f32(s, &ctx, "opacity", DEFAULT_LINE_HEAL_OPACITY)?;
+        strokes.push(LineHealStroke {
+            id,
+            enabled,
+            mode,
+            points,
+            offset,
+            width,
+            feather,
+            opacity,
+        });
+    }
+    Ok(TypedOp::LineHeal { strokes })
+}
+
 fn parse_masked_params(obj: &Map<String, Value>) -> Result<TypedOp, FsError> {
     let role = opt_mask_role(obj)?;
     let retouch_role = opt_retouch_role(obj)?;
@@ -1693,6 +1941,7 @@ fn validate_mask_definition(mask: &MaskDefinition) -> Result<(), FsError> {
                 points,
                 radius,
                 softness,
+                auto_mask,
             } => {
                 if !(MIN_BRUSH_POINTS..=MAX_BRUSH_POINTS).contains(&points.len()) {
                     return Err(invalid(format!(
@@ -1706,6 +1955,33 @@ fn validate_mask_definition(mask: &MaskDefinition) -> Result<(), FsError> {
                 }
                 check_range(&format!("{ctx}.radius"), *radius, 0.0005, 0.25)?;
                 check_range(&format!("{ctx}.softness"), *softness, 0.0, 1.0)?;
+                if let Some(am) = auto_mask {
+                    check_range(&format!("{ctx}.autoMask.strength"), am.strength, 0.0, 100.0)?;
+                    check_range(
+                        &format!("{ctx}.autoMask.refLab[0]"),
+                        am.ref_lab[0],
+                        0.0,
+                        1.0,
+                    )?;
+                    check_range(
+                        &format!("{ctx}.autoMask.refLab[1]"),
+                        am.ref_lab[1],
+                        -0.5,
+                        0.5,
+                    )?;
+                    check_range(
+                        &format!("{ctx}.autoMask.refLab[2]"),
+                        am.ref_lab[2],
+                        -0.5,
+                        0.5,
+                    )?;
+                    check_range(
+                        &format!("{ctx}.autoMask.tolerance"),
+                        am.tolerance,
+                        0.04,
+                        0.35,
+                    )?;
+                }
             }
             MaskShapeKind::Radial {
                 cx,
@@ -1795,6 +2071,7 @@ fn canonical_shape_value(shape: &MaskShape, z: fn(f32) -> f32) -> Value {
             points,
             radius,
             softness,
+            auto_mask,
         } => {
             let pts: Vec<[f32; 2]> = points.iter().map(|&[x, y]| [z(x), z(y)]).collect();
             m.insert("kind".into(), Value::String("brush".into()));
@@ -1810,6 +2087,18 @@ fn canonical_shape_value(shape: &MaskShape, z: fn(f32) -> f32) -> Value {
                 "softness".into(),
                 serde_json::to_value(z(*softness)).unwrap_or(Value::Null),
             );
+            if let Some(am) = auto_mask
+                && am.strength > 0.0
+            {
+                m.insert(
+                    "autoMask".into(),
+                    serde_json::json!({
+                        "strength": z(am.strength),
+                        "refLab": [z(am.ref_lab[0]), z(am.ref_lab[1]), z(am.ref_lab[2])],
+                        "tolerance": z(am.tolerance),
+                    }),
+                );
+            }
         }
         MaskShapeKind::Radial {
             cx,
@@ -2656,6 +2945,155 @@ mod tests {
             ))
             .unwrap_err()
             .code,
+            FsErrorCode::InvalidSidecar
+        );
+    }
+
+    #[test]
+    fn parses_validates_and_hashes_line_heal_skin_tone_and_brush_auto_mask() {
+        // lineHeal valid, top-level only, UI-id excluded from hash
+        let lh = raw_op(
+            "lh_1",
+            "lineHeal",
+            true,
+            json!({
+                "strokes": [{
+                    "id": "st_1",
+                    "points": [[0.2, 0.2], [0.6, 0.5], [0.8, 0.7]],
+                    "offset": [0.0, -0.08],
+                    "width": 0.015
+                }]
+            }),
+        );
+        let parsed_lh = parse_op(&lh).expect("valid lineHeal");
+        assert!(parsed_lh.kind.is_known());
+        assert!(!parsed_lh.kind.is_allowed_in_mask());
+        let h_lh = known_edit_hash(std::slice::from_ref(&lh)).expect("active lineHeal hashes");
+        let lh_renamed = raw_op(
+            "lh_other",
+            "lineHeal",
+            true,
+            json!({
+                "strokes": [{
+                    "id": "different_st",
+                    "mode": "heal",
+                    "points": [[0.2, 0.2], [0.6, 0.5], [0.8, 0.7]],
+                    "offset": [0.0, -0.08],
+                    "width": 0.015,
+                    "feather": 0.4,
+                    "opacity": 100
+                }]
+            }),
+        );
+        assert_eq!(known_edit_hash(&[lh_renamed]).unwrap(), h_lh);
+        assert_eq!(
+            known_edit_hash(&[raw_op("lh0", "lineHeal", true, json!({"strokes": []}))]),
+            None
+        );
+
+        // lineHeal forbidden inside masked.ops
+        let lh_in_mask = raw_op(
+            "m_lh",
+            "masked",
+            true,
+            json!({
+                "mask": { "shapes": [{ "id": "s1", "kind": "radial", "cx": 0.5, "cy": 0.5, "rx": 0.2, "ry": 0.2 }] },
+                "ops": [{ "id": "sub1", "op": "lineHeal", "enabled": true, "params": { "strokes": [] } }]
+            }),
+        );
+        assert_eq!(
+            parse_op(&lh_in_mask).unwrap_err().code,
+            FsErrorCode::InvalidSidecar
+        );
+
+        // lineHeal rejects invalid point counts, width, offset
+        for bad in [
+            json!({"strokes": [{"id": "s1", "points": [[0.5, 0.5]], "offset": [0.0, 0.1], "width": 0.01}]}),
+            json!({"strokes": [{"id": "s1", "points": [[0.2, 0.2], [0.5, 0.5]], "offset": [0.8, 0.0], "width": 0.01}]}),
+            json!({"strokes": [{"id": "s1", "points": [[0.2, 0.2], [0.5, 0.5]], "offset": [0.0, 0.1], "width": 0.12}]}),
+        ] {
+            assert_eq!(
+                parse_op(&raw_op("bad_lh", "lineHeal", true, bad))
+                    .unwrap_err()
+                    .code,
+                FsErrorCode::InvalidSidecar
+            );
+        }
+
+        // skinTone valid top-level and inside masked.ops; neutral skips hash
+        let st = raw_op(
+            "st_1",
+            "skinTone",
+            true,
+            json!({ "uniformity": 40, "rednessReduce": 35, "hueShift": -5, "protectLips": true }),
+        );
+        let parsed_st = parse_op(&st).expect("valid skinTone");
+        assert!(parsed_st.kind.is_known());
+        assert!(parsed_st.kind.is_allowed_in_mask());
+        assert!(known_edit_hash(std::slice::from_ref(&st)).is_some());
+        assert_eq!(
+            known_edit_hash(&[raw_op("st_0", "skinTone", true, json!({}))]),
+            None
+        );
+
+        let masked_st = raw_op(
+            "m_st",
+            "masked",
+            true,
+            json!({
+                "role": "custom",
+                "retouchRole": "skin",
+                "mask": {
+                    "shapes": [{
+                        "id": "b1",
+                        "kind": "brush",
+                        "points": [[0.3, 0.3], [0.7, 0.7]],
+                        "radius": 0.08,
+                        "softness": 0.5,
+                        "autoMask": { "strength": 75, "refLab": [0.68, 0.055, 0.072], "tolerance": 0.14 }
+                    }]
+                },
+                "ops": [{ "id": "sub1", "op": "skinTone", "enabled": true, "params": { "uniformity": 35, "rednessReduce": 30 } }]
+            }),
+        );
+        assert!(parse_op(&masked_st).is_ok());
+
+        // Brush with strength=0 autoMask hashes identically to Brush without autoMask (v2.0.0 compat)
+        let b_plain = raw_op(
+            "m_b0",
+            "masked",
+            true,
+            json!({
+                "mask": { "shapes": [{ "id": "b1", "kind": "brush", "points": [[0.5, 0.5]], "radius": 0.05 }] },
+                "ops": [{ "id": "sub1", "op": "exposure", "enabled": true, "params": { "ev": 0.5 } }]
+            }),
+        );
+        let b_zero_am = raw_op(
+            "m_b1",
+            "masked",
+            true,
+            json!({
+                "mask": { "shapes": [{ "id": "b1", "kind": "brush", "points": [[0.5, 0.5]], "radius": 0.05, "autoMask": { "strength": 0, "refLab": [0.5, 0.0, 0.0], "tolerance": 0.14 } }] },
+                "ops": [{ "id": "sub1", "op": "exposure", "enabled": true, "params": { "ev": 0.5 } }]
+            }),
+        );
+        assert_eq!(
+            known_edit_hash(&[b_plain]).unwrap(),
+            known_edit_hash(&[b_zero_am]).unwrap()
+        );
+
+        // Invalid autoMask tolerance rejected
+        let bad_am = raw_op(
+            "m_bad_am",
+            "masked",
+            true,
+            json!({
+                "mask": { "shapes": [{ "id": "b1", "kind": "brush", "points": [[0.5, 0.5]], "radius": 0.05, "autoMask": { "strength": 80, "refLab": [0.5, 0.0, 0.0], "tolerance": 0.01 } }] },
+                "ops": []
+            }),
+        );
+        assert_eq!(
+            parse_op(&bad_am).unwrap_err().code,
             FsErrorCode::InvalidSidecar
         );
     }

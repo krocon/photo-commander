@@ -18,8 +18,10 @@ import {
 import { ImagesApi } from '../../core/photos/images-api';
 import { createLiveEditPipeline, LiveEditPipeline } from '../editor/canvas-pipeline';
 import { CropOverlay } from '../editor/crop-overlay';
+import { clamp, linearRgbToOklab, srgbToLinear } from '../editor/edit-math';
 import { EDITOR_TEXTS } from '../editor/editor-texts';
 import { EditorStore } from '../editor/editor.store';
+import { LineHealOverlay } from '../editor/line-heal-overlay';
 import { MaskOverlay } from '../editor/mask-overlay';
 import { SpotOverlay } from '../editor/spot-overlay';
 import { countPixels } from '../inspector/histogram-math';
@@ -53,7 +55,7 @@ interface Press {
  */
 @Component({
   selector: 'app-viewer-stage',
-  imports: [CropOverlay, MaskOverlay, SpotOverlay],
+  imports: [CropOverlay, LineHealOverlay, MaskOverlay, SpotOverlay],
   template: `
     <div #stageBox class="stage-box">
       <div
@@ -110,6 +112,13 @@ interface Press {
                 (cancel)="editor.cancelCrop()"
               />
             </div>
+          } @else if (editor.effectiveCompareMode() !== 'original' && editor.lineHealMode()) {
+            <div class="line-host interactive" [style]="cropBoxStyle()">
+              <app-line-heal-overlay
+                [imageSize]="cropImageSize()"
+                [sampleLabAt]="sampleSourceLabAt"
+              />
+            </div>
           } @else if (
             editor.effectiveCompareMode() !== 'original' &&
             (editor.spotHealMode() || (editor.spotPinsVisible() && editor.hasSpots()))
@@ -130,7 +139,7 @@ interface Press {
               [class.interactive]="editor.maskTool() !== 'none'"
               [style]="cropBoxStyle()"
             >
-              <app-mask-overlay [imageSize]="cropImageSize()" />
+              <app-mask-overlay [imageSize]="cropImageSize()" [sampleLabAt]="sampleSourceLabAt" />
             </div>
           }
         }
@@ -265,8 +274,43 @@ export class ViewerStage {
   private pipelineCanvas: HTMLCanvasElement | null = null;
   private loadedSourceImg: HTMLImageElement | null = null;
   private loadedSourceKey: string | null = null;
+  private sampleCanvas: HTMLCanvasElement | null = null;
+  private sampleCtx: CanvasRenderingContext2D | null = null;
   private histTimer: ReturnType<typeof setTimeout> | undefined;
   private lastHistAt = 0;
+
+  /** Samples Oklab `(L, a, b)` at normalized `(nx, ny)` from the loaded working photo (`A82`, `E50`). */
+  protected readonly sampleSourceLabAt = (
+    nx: number,
+    ny: number,
+  ): readonly [number, number, number] | null => {
+    const img = this.loadedSourceImg;
+    if (!img) return null;
+    const w = img.naturalWidth || img.width;
+    const h = img.naturalHeight || img.height;
+    if (w <= 0 || h <= 0) return null;
+    try {
+      if (!this.sampleCanvas) {
+        this.sampleCanvas = this.doc.createElement('canvas');
+        this.sampleCanvas.width = 1;
+        this.sampleCanvas.height = 1;
+        this.sampleCtx = this.sampleCanvas.getContext('2d', { willReadFrequently: true });
+      }
+      const ctx = this.sampleCtx;
+      if (!ctx) return null;
+      const sx = Math.min(w - 1, Math.max(0, Math.floor(clamp(nx, 0, 1) * w)));
+      const sy = Math.min(h - 1, Math.max(0, Math.floor(clamp(ny, 0, 1) * h)));
+      ctx.drawImage(img, sx, sy, 1, 1, 0, 0, 1, 1);
+      const px = ctx.getImageData(0, 0, 1, 1).data;
+      return linearRgbToOklab(
+        srgbToLinear(px[0] / 255),
+        srgbToLinear(px[1] / 255),
+        srgbToLinear(px[2] / 255),
+      );
+    } catch {
+      return null;
+    }
+  };
 
   protected readonly message = computed(() => {
     const problem = this.images.problem();
@@ -526,7 +570,12 @@ export class ViewerStage {
   // ---- pointers ---------------------------------------------------------------------------
 
   protected down(e: PointerEvent): void {
-    if (this.editor.cropMode() || this.editor.maskTool() !== 'none' || this.editor.spotHealMode()) {
+    if (
+      this.editor.cropMode() ||
+      this.editor.maskTool() !== 'none' ||
+      this.editor.spotHealMode() ||
+      this.editor.lineHealMode()
+    ) {
       return;
     }
     if (e.isPrimary) this.fingers.clear();
@@ -611,7 +660,14 @@ export class ViewerStage {
 
   protected wheel(e: WheelEvent): void {
     if (this.editor.cropMode()) return;
-    if ((this.editor.maskTool() !== 'none' || this.editor.spotHealMode()) && e.altKey) return;
+    if (
+      (this.editor.maskTool() !== 'none' ||
+        this.editor.spotHealMode() ||
+        this.editor.lineHealMode()) &&
+      e.altKey
+    ) {
+      return;
+    }
     // the browser would zoom the whole page
     e.preventDefault();
     this.viewer.zoomBy(wheelFactor(e.deltaY, e.deltaMode, e.ctrlKey), this.point(e));

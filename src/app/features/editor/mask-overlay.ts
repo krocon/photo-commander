@@ -65,6 +65,10 @@ export class MaskOverlay {
   private readonly doc = inject(DOCUMENT);
 
   readonly imageSize = input.required<ImageDimensions>();
+  /** Optional live source Oklab sampler at normalized `(nx, ny)` for Brush Auto-Mask (`A82`, `E52`). */
+  readonly sampleLabAt = input<
+    ((nx: number, ny: number) => readonly [number, number, number] | null) | null
+  >(null);
 
   private readonly surface = viewChild<ElementRef<SVGSVGElement>>('svg');
 
@@ -79,6 +83,7 @@ export class MaskOverlay {
 
   private paintingPointerId: number | null = null;
   private paintingSubtract = false;
+  private paintingAutoMaskLab: readonly [number, number, number] | null = null;
   private dragHandle: { pointerId: number; drag: HandleDragKind } | null = null;
 
   protected readonly safeW = computed(() => Math.max(1, this.imageSize().width));
@@ -245,6 +250,9 @@ export class MaskOverlay {
       const pt = this.clientToNorm(e.clientX, e.clientY);
       this.paintingPointerId = e.pointerId;
       this.paintingSubtract = (tool === 'brushSubtract') !== e.altKey;
+      this.paintingAutoMaskLab = this.editor.brushAutoMask()
+        ? (this.sampleLabAt()?.(pt[0], pt[1]) ?? null)
+        : null;
       this.cursorNorm.set(pt);
       this.draftPoints.set([pt]);
       this.host.setPointerCapture?.(e.pointerId);
@@ -291,6 +299,8 @@ export class MaskOverlay {
     if (this.paintingPointerId !== e.pointerId) return;
     e.stopPropagation();
     this.paintingPointerId = null;
+    const sampledLab = this.paintingAutoMaskLab;
+    this.paintingAutoMaskLab = null;
     const pts = this.draftPoints();
     this.draftPoints.set([]);
     const mask = this.editor.activeMask();
@@ -299,6 +309,18 @@ export class MaskOverlay {
     const cleanPoints: [number, number][] = pts
       .slice(0, MAX_BRUSH_STROKE_POINTS)
       .map(([x, y]) => [round4(clamp(x, -0.25, 1.25)), round4(clamp(y, -0.25, 1.25))]);
+    const autoMask =
+      this.editor.brushAutoMask() && sampledLab
+        ? {
+            strength: this.editor.brushAutoMaskStrength(),
+            refLab: [round4(sampledLab[0]), round4(sampledLab[1]), round4(sampledLab[2])] as [
+              number,
+              number,
+              number,
+            ],
+            tolerance: this.editor.brushAutoMaskTolerance(),
+          }
+        : undefined;
     const shape: MaskBrushShape = {
       id: nextMaskShapeId(readMaskShapes(mask)),
       kind: 'brush',
@@ -308,6 +330,7 @@ export class MaskOverlay {
       radius: this.editor.brushRadius(),
       softness: this.editor.brushSoftness(),
       points: cleanPoints,
+      ...(autoMask ? { autoMask } : {}),
     };
     this.editor.appendShapeToMask(mask.id, shape);
   }

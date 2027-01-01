@@ -978,6 +978,184 @@ export class FakeSidecarApi extends SidecarApi {
       });
     }
 
+    if (request.target === 'glasses') {
+      const range = { l: { min: 0.72, feather: 0.08 } };
+      const regions = seeds.map((s, idx) => {
+        const rx = 0.065;
+        const ry = 0.04;
+        const shape = {
+          id: `sh_glasses_${idx + 1}`,
+          kind: 'polygon',
+          mode: 'add',
+          enabled: true,
+          strength: 1,
+          feather: 0.008,
+          points: [
+            [Math.max(0, s.x - rx), Math.max(0, s.y - ry)],
+            [Math.min(1, s.x + rx), Math.max(0, s.y - ry)],
+            [Math.min(1, s.x + rx), Math.min(1, s.y + ry)],
+            [Math.max(0, s.x - rx), Math.min(1, s.y + ry)],
+          ],
+        };
+        return {
+          id: `glasses_${idx + 1}`,
+          label: `Glasses ${idx + 1}`,
+          confidence: 0.85,
+          bounds: {
+            x: Math.max(0, s.x - rx),
+            y: Math.max(0, s.y - ry),
+            width: rx * 2,
+            height: ry * 2,
+          },
+          shape,
+          range,
+          floorB: 0,
+        };
+      });
+      const suggestedOp: EditOp = {
+        id: 'op_glasses_1',
+        op: 'masked',
+        enabled: true,
+        label: 'Glasses glare reduction',
+        params: {
+          role: 'custom',
+          retouchRole: 'glasses',
+          opacity: 90,
+          invert: false,
+          mask: { shapes: regions.map((r) => r.shape), range },
+          ops: [
+            { id: 'sub_1', op: 'highlights', enabled: true, params: { value: -45 } },
+            {
+              id: 'sub_2',
+              op: 'neutralize',
+              enabled: true,
+              params: {
+                yellowReduce: 35,
+                redReduce: 40,
+                floorB: 0,
+                warmthPreserve: 30,
+                lift: 0,
+              },
+            },
+            { id: 'sub_3', op: 'contrast', enabled: true, params: { value: -10 } },
+          ],
+        },
+      };
+      return Promise.resolve({ method, regions, suggestedOp, suggestedOps: [suggestedOp] });
+    }
+
+    if (request.target === 'catchlight') {
+      const regions = seeds.map((s, idx) => {
+        const r = 0.004;
+        const shape = {
+          id: `sh_catchlight_${idx + 1}`,
+          kind: 'radial',
+          mode: 'add',
+          enabled: true,
+          strength: 1,
+          cx: s.x,
+          cy: s.y,
+          rx: r,
+          ry: r,
+          angle: 0,
+          feather: 0.75,
+        };
+        return {
+          id: `catchlight_${idx + 1}`,
+          label: `Catchlight ${idx + 1}`,
+          confidence: 0.9,
+          bounds: { x: Math.max(0, s.x - r), y: Math.max(0, s.y - r), width: r * 2, height: r * 2 },
+          shape,
+          range: {},
+          floorB: 0,
+        };
+      });
+      const suggestedOp: EditOp = {
+        id: 'op_catchlight_1',
+        op: 'masked',
+        enabled: true,
+        label: 'Eye catchlights',
+        params: {
+          role: 'eyes',
+          retouchRole: 'catchlight',
+          opacity: 55,
+          invert: false,
+          mask: { shapes: regions.map((r) => r.shape) },
+          ops: [
+            { id: 'sub_1', op: 'exposure', enabled: true, params: { ev: 0.55 } },
+            { id: 'sub_2', op: 'whites', enabled: true, params: { value: 25 } },
+          ],
+        },
+      };
+      return Promise.resolve({ method, regions, suggestedOp, suggestedOps: [suggestedOp] });
+    }
+
+    if (request.target === 'skinTone') {
+      const range = {
+        l: { min: 0.16, max: 0.92, feather: 0.08 },
+        a: { min: -0.02, max: 0.18, feather: 0.035 },
+        b: { min: -0.02, max: 0.2, feather: 0.04 },
+      };
+      const regions = seeds.map((s, idx) => {
+        const shape = {
+          id: `sh_skintone_${idx + 1}`,
+          kind: 'radial',
+          mode: 'add',
+          enabled: true,
+          strength: 1,
+          cx: s.x,
+          cy: s.y,
+          rx: 0.14,
+          ry: 0.18,
+          angle: 0,
+          feather: 0.45,
+        };
+        return {
+          id: `skin_tone_${idx + 1}`,
+          label: `Skin tone ${idx + 1}`,
+          confidence: 0.88,
+          bounds: {
+            x: Math.max(0, s.x - 0.14),
+            y: Math.max(0, s.y - 0.18),
+            width: 0.28,
+            height: 0.36,
+          },
+          shape,
+          range,
+          floorB: 0,
+        };
+      });
+      const suggestedOp: EditOp = {
+        id: 'op_skin_tone_1',
+        op: 'masked',
+        enabled: true,
+        label: 'Skin tone balance',
+        params: {
+          role: 'custom',
+          retouchRole: 'skin',
+          opacity: 100,
+          invert: false,
+          mask: { shapes: regions.map((r) => r.shape), range },
+          ops: [
+            {
+              id: 'sub_1',
+              op: 'skinTone',
+              enabled: true,
+              params: {
+                uniformity: 35,
+                rednessReduce: 30,
+                targetHueRad: 0.78,
+                targetChroma: 0.085,
+                hueShift: 0,
+                protectLips: true,
+              },
+            },
+          ],
+        },
+      };
+      return Promise.resolve({ method, regions, suggestedOp, suggestedOps: [suggestedOp] });
+    }
+
     if (request.target === 'eyes' || request.target === 'iris') {
       const isIris = request.target === 'iris';
       const regions = seeds.map((s, idx) => {

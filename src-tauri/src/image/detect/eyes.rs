@@ -24,6 +24,17 @@ pub const DEFAULT_EYES_WARMTH_PRESERVE: f32 = 45.0;
 pub const DEFAULT_EYES_SHARPEN_AMOUNT: f32 = 25.0;
 pub const DEFAULT_EYES_SHARPEN_RADIUS: f32 = 0.7;
 
+/// Default glasses glare suppression values (Design 011 M2, `E51`).
+pub const DEFAULT_GLASSES_HIGHLIGHTS: f32 = -45.0;
+pub const DEFAULT_GLASSES_YELLOW_REDUCE: f32 = 25.0;
+pub const DEFAULT_GLASSES_RED_REDUCE: f32 = 25.0;
+pub const DEFAULT_GLASSES_CONTRAST: f32 = -10.0;
+
+/// Default subtle eye catchlight values (Design 011 M2, `E51`).
+pub const DEFAULT_CATCHLIGHT_EXPOSURE: f32 = 0.55;
+pub const DEFAULT_CATCHLIGHT_WHITES: f32 = 25.0;
+pub const DEFAULT_CATCHLIGHT_OPACITY: f32 = 55.0;
+
 /// Default subtle iris clarity/vibrance slider values (`target: "iris"`).
 pub const DEFAULT_IRIS_SHARPEN_AMOUNT: f32 = 30.0;
 pub const DEFAULT_IRIS_SHARPEN_RADIUS: f32 = 0.7;
@@ -118,6 +129,415 @@ pub(crate) fn build_iris_for_faces(
         suggested_op,
         suggested_ops,
     }
+}
+
+#[cfg(feature = "face-detect")]
+pub fn detect_glasses_auto(
+    img: &WorkingImage,
+) -> Result<crate::model::DetectMasksResponse, crate::error::FsError> {
+    let faces = super::faces::extract_faces(img)?;
+    Ok(build_glasses_for_faces(img, &faces))
+}
+
+#[cfg(feature = "face-detect")]
+pub(crate) fn build_glasses_for_faces(
+    img: &WorkingImage,
+    faces: &[super::faces::DetectedFace],
+) -> crate::model::DetectMasksResponse {
+    use super::faces::{LEFT_EYE, RIGHT_EYE};
+    use crate::model::{DetectMasksMethod, DetectMasksResponse};
+
+    let w = img.width as usize;
+    let h = img.height as usize;
+    let wf = w.max(1) as f32;
+    let hf = h.max(1) as f32;
+    let long_side = wf.max(hf);
+    let mut regions = Vec::new();
+
+    for (face_idx, face) in faces.iter().enumerate() {
+        let cos_r = face.roll_rad.cos();
+        let sin_r = face.roll_rad.sin();
+        let ex = [cos_r, sin_r];
+        let ey = [-sin_r, cos_r];
+
+        for (side_name, indices, sign_out) in [
+            ("Right lens", RIGHT_EYE, -1.0f32),
+            ("Left lens", LEFT_EYE, 1.0f32),
+        ] {
+            let contour: [[f32; 2]; 16] = indices.map(|i| face.landmarks[i]);
+            let eye_w = (contour[8][0] - contour[0][0]).hypot(contour[8][1] - contour[0][1]);
+            if eye_w < 8.0 {
+                continue;
+            }
+            let (ecx, ecy) = polygon_centroid(&contour);
+            // Center slightly below pupil and shifted outward from nose bridge.
+            let lcx = ecx + ex[0] * (sign_out * 0.08 * eye_w) + ey[0] * (0.14 * eye_w);
+            let lcy = ecy + ex[1] * (sign_out * 0.08 * eye_w) + ey[1] * (0.14 * eye_w);
+            let rx_px = 0.98 * eye_w;
+            let ry_px = 0.72 * eye_w;
+
+            // 12-point rounded rectangular lens contour (superellipse n=2.6).
+            let mut poly_px = Vec::with_capacity(12);
+            for k in 0..12 {
+                let theta = (k as f32) * std::f32::consts::TAU / 12.0;
+                let ct = theta.cos();
+                let st = theta.sin();
+                let lx = ct.signum() * ct.abs().powf(0.78) * rx_px;
+                let ly = st.signum() * st.abs().powf(0.78) * ry_px;
+                poly_px.push([lcx + ex[0] * lx + ey[0] * ly, lcy + ex[1] * lx + ey[1] * ly]);
+            }
+
+            let Some((min_x, min_y, max_x, max_y)) = polygon_bounds(&poly_px, w, h) else {
+                continue;
+            };
+            let norm_pts: Vec<[f32; 2]> = poly_px
+                .iter()
+                .map(|&[x, y]| {
+                    [
+                        round4((x / wf).clamp(-0.2, 1.2)),
+                        round4((y / hf).clamp(-0.2, 1.2)),
+                    ]
+                })
+                .collect();
+            let feather = round4((0.06 * eye_w / long_side).clamp(0.003, 0.015));
+            let idx = regions.len();
+            let label = if faces.len() == 1 {
+                side_name.to_owned()
+            } else {
+                format!("{side_name} {}", face_idx + 1)
+            };
+            let shape = json!({
+                "id": format!("sh_glasses_{}", idx + 1),
+                "kind": "polygon",
+                "mode": "add",
+                "enabled": true,
+                "strength": 1.0,
+                "feather": feather,
+                "points": norm_pts,
+            });
+            let range = json!({
+                "l": { "min": 0.72, "max": 1.0, "feather": 0.08 }
+            });
+            regions.push(DetectedMaskRegion {
+                id: format!("glasses_{}", idx + 1),
+                label,
+                confidence: round4(face.score.clamp(0.65, 0.94)),
+                bounds: DetectedMaskBounds {
+                    x: round4(min_x as f32 / wf),
+                    y: round4(min_y as f32 / hf),
+                    width: round4(((max_x + 1 - min_x) as f32 / wf).clamp(0.002, 1.0)),
+                    height: round4(((max_y + 1 - min_y) as f32 / hf).clamp(0.002, 1.0)),
+                },
+                shape,
+                range,
+                floor_b: 0.02,
+            });
+        }
+    }
+
+    let suggested_op = build_suggested_glasses_op(&regions);
+    let suggested_ops = suggested_op.clone().into_iter().collect();
+    DetectMasksResponse {
+        method: DetectMasksMethod::AutoFace,
+        regions,
+        suggested_op,
+        suggested_ops,
+    }
+}
+
+#[cfg(feature = "face-detect")]
+pub fn detect_catchlight_auto(
+    img: &WorkingImage,
+) -> Result<crate::model::DetectMasksResponse, crate::error::FsError> {
+    let faces = super::faces::extract_faces(img)?;
+    Ok(build_catchlight_for_faces(img, &faces))
+}
+
+#[cfg(feature = "face-detect")]
+pub(crate) fn build_catchlight_for_faces(
+    img: &WorkingImage,
+    faces: &[super::faces::DetectedFace],
+) -> crate::model::DetectMasksResponse {
+    use super::faces::{LEFT_EYE, RIGHT_EYE};
+    use crate::model::{DetectMasksMethod, DetectMasksResponse};
+
+    let wf = img.width.max(1) as f32;
+    let hf = img.height.max(1) as f32;
+    let mut regions = Vec::new();
+
+    for (face_idx, face) in faces.iter().enumerate() {
+        let cos_r = face.roll_rad.cos();
+        let sin_r = face.roll_rad.sin();
+        let ex = [cos_r, sin_r];
+        let ey = [-sin_r, cos_r];
+
+        for (side_name, indices) in [("Right eye", RIGHT_EYE), ("Left eye", LEFT_EYE)] {
+            let contour: [[f32; 2]; 16] = indices.map(|i| face.landmarks[i]);
+            let Some(iris) =
+                iris_region_from_eye_contour(img, &contour, face.sclera_ref, 0, side_name)
+            else {
+                continue;
+            };
+            let icx = iris.shape["cx"].as_f64().unwrap_or(0.5) as f32 * wf;
+            let icy = iris.shape["cy"].as_f64().unwrap_or(0.5) as f32 * hf;
+            let r_px = (iris.shape["rx"].as_f64().unwrap_or(0.01) as f32 * wf).max(2.0);
+
+            // Two tiny soft radial catchlights in the upper quadrant (10:30 primary & 1:30 fill).
+            for (tag, ox_f, oy_f, r_scale, strength, feather) in [
+                ("1030", -0.36f32, -0.36f32, 0.26f32, 1.0f32, 0.75f32),
+                ("0130", 0.34f32, -0.34f32, 0.18f32, 0.55f32, 0.80f32),
+            ] {
+                let cx = icx + ex[0] * (ox_f * r_px) + ey[0] * (oy_f * r_px);
+                let cy = icy + ex[1] * (ox_f * r_px) + ey[1] * (oy_f * r_px);
+                let cl_r = (r_scale * r_px).max(1.2);
+                let cx_n = round4((cx / wf).clamp(0.0, 1.0));
+                let cy_n = round4((cy / hf).clamp(0.0, 1.0));
+                let rx = round4((cl_r / wf).clamp(0.001, 0.10));
+                let ry = round4((cl_r / hf).clamp(0.001, 0.10));
+                let idx = regions.len();
+                let label = if faces.len() == 1 {
+                    format!("{side_name} catchlight ({tag})")
+                } else {
+                    format!("{side_name} {} catchlight ({tag})", face_idx + 1)
+                };
+                let shape = json!({
+                    "id": format!("sh_catchlight_{}", idx + 1),
+                    "kind": "radial",
+                    "mode": "add",
+                    "enabled": true,
+                    "strength": strength,
+                    "cx": cx_n,
+                    "cy": cy_n,
+                    "rx": rx,
+                    "ry": ry,
+                    "angle": 0.0,
+                    "feather": feather,
+                });
+                regions.push(DetectedMaskRegion {
+                    id: format!("catchlight_{}", idx + 1),
+                    label,
+                    confidence: iris.confidence,
+                    bounds: DetectedMaskBounds {
+                        x: round4((cx_n - rx).clamp(0.0, 1.0)),
+                        y: round4((cy_n - ry).clamp(0.0, 1.0)),
+                        width: round4((rx * 2.0).min(1.0)),
+                        height: round4((ry * 2.0).min(1.0)),
+                    },
+                    shape,
+                    range: json!({}),
+                    floor_b: 0.0,
+                });
+            }
+        }
+    }
+
+    let suggested_op = build_suggested_catchlight_op(&regions);
+    let suggested_ops = suggested_op.clone().into_iter().collect();
+    DetectMasksResponse {
+        method: DetectMasksMethod::AutoFace,
+        regions,
+        suggested_op,
+        suggested_ops,
+    }
+}
+
+/// Pure-Rust Stage B seed glasses-glare detector (manual click fallback).
+pub fn detect_glasses_from_seed(
+    img: &WorkingImage,
+    seed_norm: (f32, f32),
+    index: usize,
+) -> Option<DetectedMaskRegion> {
+    if img.width < 8 || img.height < 8 || img.data.is_empty() {
+        return None;
+    }
+    let sx = seed_norm.0.clamp(0.0, 1.0);
+    let sy = seed_norm.1.clamp(0.0, 1.0);
+    let rx = 0.075f32;
+    let ry = 0.055f32;
+    let shape = json!({
+        "id": format!("sh_glasses_{}", index + 1),
+        "kind": "radial",
+        "mode": "add",
+        "enabled": true,
+        "strength": 1.0,
+        "cx": round4(sx),
+        "cy": round4(sy),
+        "rx": rx,
+        "ry": ry,
+        "angle": 0.0,
+        "feather": 0.35,
+    });
+    let range = json!({
+        "l": { "min": 0.72, "max": 1.0, "feather": 0.08 }
+    });
+    Some(DetectedMaskRegion {
+        id: format!("glasses_{}", index + 1),
+        label: format!("Lens {}", index + 1),
+        confidence: 0.80,
+        bounds: DetectedMaskBounds {
+            x: round4((sx - rx).clamp(0.0, 1.0)),
+            y: round4((sy - ry).clamp(0.0, 1.0)),
+            width: round4((rx * 2.0).min(1.0)),
+            height: round4((ry * 2.0).min(1.0)),
+        },
+        shape,
+        range,
+        floor_b: 0.02,
+    })
+}
+
+/// Pure-Rust Stage B seed catchlight detector (places 10:30 + 1:30 catchlights on clicked eye).
+pub fn detect_catchlight_from_seed(
+    img: &WorkingImage,
+    seed_norm: (f32, f32),
+    index: usize,
+) -> Vec<DetectedMaskRegion> {
+    let Some(fit) = fit_eye_around_seed(img, seed_norm) else {
+        return Vec::new();
+    };
+    let wf = img.width.max(1) as f32;
+    let hf = img.height.max(1) as f32;
+    let r_px = (0.85 * fit.hy).clamp(0.32 * fit.hx, 0.56 * fit.hx).max(2.0);
+    let mut out = Vec::with_capacity(2);
+    for (sub_i, (ox_f, oy_f, r_scale, strength, feather)) in [
+        (-0.36f32, -0.36f32, 0.26f32, 1.0f32, 0.75f32),
+        (0.34f32, -0.34f32, 0.18f32, 0.55f32, 0.80f32),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let cl_r = (r_scale * r_px).max(1.2);
+        let cx_n = round4(((fit.cx + ox_f * r_px) / wf).clamp(0.0, 1.0));
+        let cy_n = round4(((fit.cy + oy_f * r_px) / hf).clamp(0.0, 1.0));
+        let rx = round4((cl_r / wf).clamp(0.001, 0.10));
+        let ry = round4((cl_r / hf).clamp(0.001, 0.10));
+        let seq = index * 2 + sub_i + 1;
+        let shape = json!({
+            "id": format!("sh_catchlight_{seq}"),
+            "kind": "radial",
+            "mode": "add",
+            "enabled": true,
+            "strength": strength,
+            "cx": cx_n,
+            "cy": cy_n,
+            "rx": rx,
+            "ry": ry,
+            "angle": 0.0,
+            "feather": feather,
+        });
+        out.push(DetectedMaskRegion {
+            id: format!("catchlight_{seq}"),
+            label: format!("Catchlight {seq}"),
+            confidence: round4(fit.confidence),
+            bounds: DetectedMaskBounds {
+                x: round4((cx_n - rx).clamp(0.0, 1.0)),
+                y: round4((cy_n - ry).clamp(0.0, 1.0)),
+                width: round4((rx * 2.0).min(1.0)),
+                height: round4((ry * 2.0).min(1.0)),
+            },
+            shape,
+            range: json!({}),
+            floor_b: 0.0,
+        });
+    }
+    out
+}
+
+/// Builds a validated glasses-glare reduction `masked` [`EditOp`] (`role: "custom"`,
+/// `retouchRole: "glasses"`, `A77`, `E51`).
+pub fn build_suggested_glasses_op(regions: &[DetectedMaskRegion]) -> Option<EditOp> {
+    if regions.is_empty() {
+        return None;
+    }
+    let shapes: Vec<Value> = regions.iter().map(|r| r.shape.clone()).collect();
+    let op = EditOp {
+        id: "op_glasses_1".into(),
+        op: "masked".into(),
+        enabled: true,
+        label: Some("Glasses glare".into()),
+        params: json!({
+            "role": "custom",
+            "retouchRole": "glasses",
+            "opacity": 85,
+            "invert": false,
+            "mask": {
+                "shapes": shapes,
+                "range": {
+                    "l": { "min": 0.72, "max": 1.0, "feather": 0.08 }
+                }
+            },
+            "ops": [
+                {
+                    "id": "sub_1",
+                    "op": "highlights",
+                    "enabled": true,
+                    "params": { "value": DEFAULT_GLASSES_HIGHLIGHTS }
+                },
+                {
+                    "id": "sub_2",
+                    "op": "neutralize",
+                    "enabled": true,
+                    "params": {
+                        "yellowReduce": DEFAULT_GLASSES_YELLOW_REDUCE,
+                        "redReduce": DEFAULT_GLASSES_RED_REDUCE,
+                        "floorB": 0.02,
+                        "warmthPreserve": 30,
+                        "lift": 0
+                    }
+                },
+                {
+                    "id": "sub_3",
+                    "op": "contrast",
+                    "enabled": true,
+                    "params": { "value": DEFAULT_GLASSES_CONTRAST }
+                }
+            ]
+        }),
+        extra: BTreeMap::new(),
+    };
+    crate::image::edit::ops::parse_op(&op).ok()?;
+    Some(op)
+}
+
+/// Builds a validated eye-catchlight `masked` [`EditOp`] (`role: "eyes"`,
+/// `retouchRole: "catchlight"`, `A77`, `E51`).
+pub fn build_suggested_catchlight_op(regions: &[DetectedMaskRegion]) -> Option<EditOp> {
+    if regions.is_empty() {
+        return None;
+    }
+    let shapes: Vec<Value> = regions.iter().map(|r| r.shape.clone()).collect();
+    let op = EditOp {
+        id: "op_catchlight_1".into(),
+        op: "masked".into(),
+        enabled: true,
+        label: Some("Eye catchlights".into()),
+        params: json!({
+            "role": "eyes",
+            "retouchRole": "catchlight",
+            "opacity": DEFAULT_CATCHLIGHT_OPACITY,
+            "invert": false,
+            "mask": {
+                "shapes": shapes
+            },
+            "ops": [
+                {
+                    "id": "sub_1",
+                    "op": "exposure",
+                    "enabled": true,
+                    "params": { "ev": DEFAULT_CATCHLIGHT_EXPOSURE }
+                },
+                {
+                    "id": "sub_2",
+                    "op": "whites",
+                    "enabled": true,
+                    "params": { "value": DEFAULT_CATCHLIGHT_WHITES }
+                }
+            ]
+        }),
+        extra: BTreeMap::new(),
+    };
+    crate::image::edit::ops::parse_op(&op).ok()?;
+    Some(op)
 }
 
 /// Builds a calibrated eye polygon region from a 16-point eye contour (MediaPipe topology).
@@ -882,6 +1302,22 @@ mod tests {
         assert_eq!(iris_op.params["retouchRole"], "iris");
         assert_eq!(iris_op.params["mask"]["shapes"][0]["kind"], "radial");
         parse_op(&iris_op).expect("suggested iris op validates");
+
+        let glasses_resp = detect_portrait_masks(&img, MaskTarget::Glasses, Some(&seeds))
+            .expect("glasses seed detection succeeds");
+        let glasses_op = glasses_resp.suggested_op.expect("suggested glasses op");
+        assert_eq!(glasses_op.params["role"], "custom");
+        assert_eq!(glasses_op.params["retouchRole"], "glasses");
+        parse_op(&glasses_op).expect("suggested glasses op validates");
+
+        let cl_resp = detect_portrait_masks(&img, MaskTarget::Catchlight, Some(&seeds))
+            .expect("catchlight seed detection succeeds");
+        assert_eq!(cl_resp.regions.len(), 2);
+        let cl_op = cl_resp.suggested_op.expect("suggested catchlight op");
+        assert_eq!(cl_op.params["role"], "eyes");
+        assert_eq!(cl_op.params["retouchRole"], "catchlight");
+        assert_eq!(cl_op.params["opacity"], DEFAULT_CATCHLIGHT_OPACITY);
+        parse_op(&cl_op).expect("suggested catchlight op validates");
     }
 
     #[cfg(feature = "face-detect")]

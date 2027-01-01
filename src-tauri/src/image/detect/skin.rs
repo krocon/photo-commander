@@ -28,6 +28,10 @@ pub const DEFAULT_SKIN_SHINE_REDUCE: f32 = 18.0;
 pub const DEFAULT_SKIN_RADIUS: f32 = 1.5;
 pub const DEFAULT_SKIN_EDGE_PROTECT: f32 = 65.0;
 
+/// Default subtle skin-tone equalization values (`A81`, Design 011 M2).
+pub const DEFAULT_SKIN_TONE_UNIFORMITY: f32 = 35.0;
+pub const DEFAULT_SKIN_TONE_REDNESS_REDUCE: f32 = 30.0;
+
 /// Default subtle under-eye reduction values (Design 010 M3).
 pub const DEFAULT_UNDER_EYE_SMOOTHNESS: f32 = 24.0;
 pub const DEFAULT_UNDER_EYE_TEXTURE_PRESERVE: f32 = 75.0;
@@ -425,6 +429,131 @@ pub fn detect_under_eye_from_seed(
     })
 }
 
+/// Automatic cheek-calibrated skin-tone equalization detector (`MaskTarget::SkinTone`, `A81`).
+#[cfg(feature = "face-detect")]
+pub fn detect_skin_tone_auto(
+    img: &WorkingImage,
+) -> Result<crate::model::DetectMasksResponse, crate::error::FsError> {
+    use super::faces::extract_faces;
+    use crate::model::{DetectMasksMethod, DetectMasksResponse};
+
+    let faces = extract_faces(img)?;
+    let (regions, shapes, range) = build_skin_for_faces(img, &faces);
+    let mut sum_a = 0.0f32;
+    let mut sum_b = 0.0f32;
+    let mut count = 0usize;
+    for f in &faces {
+        if let Some([_, a, b]) = f.skin_ref {
+            sum_a += a;
+            sum_b += b;
+            count += 1;
+        }
+    }
+    let (target_hue_rad, target_chroma) = if count > 0 {
+        let avg_a = sum_a / count as f32;
+        let avg_b = sum_b / count as f32;
+        (
+            round4(
+                avg_b
+                    .atan2(avg_a)
+                    .clamp(-std::f32::consts::PI, std::f32::consts::PI),
+            ),
+            round4(avg_a.hypot(avg_b).clamp(0.0, 0.25)),
+        )
+    } else {
+        (
+            crate::image::edit::skin_tone::DEFAULT_SKIN_TONE_TARGET_HUE_RAD,
+            crate::image::edit::skin_tone::DEFAULT_SKIN_TONE_TARGET_CHROMA,
+        )
+    };
+    let suggested_op =
+        build_suggested_skin_tone_op_from_parts(&shapes, &range, target_hue_rad, target_chroma);
+    let suggested_ops = suggested_op.clone().into_iter().collect();
+    Ok(DetectMasksResponse {
+        method: DetectMasksMethod::AutoFace,
+        regions,
+        suggested_op,
+        suggested_ops,
+    })
+}
+
+/// Pure-Rust seed skin-tone detector calibrated from the clicked cheek/skin point (`A81`).
+pub fn detect_skin_tone_from_seed(
+    img: &WorkingImage,
+    seed_norm: (f32, f32),
+    index: usize,
+) -> Option<(DetectedMaskRegion, f32, f32)> {
+    let region = detect_skin_from_seed(img, seed_norm, index)?;
+    let sx = seed_norm.0.clamp(0.0, 1.0);
+    let sy = seed_norm.1.clamp(0.0, 1.0);
+    let [_, a, b] = sample_seed_oklab(img, sx, sy, 6);
+    let target_hue_rad = round4(
+        b.atan2(a)
+            .clamp(-std::f32::consts::PI, std::f32::consts::PI),
+    );
+    let target_chroma = round4(a.hypot(b).clamp(0.0, 0.25));
+    Some((region, target_hue_rad, target_chroma))
+}
+
+/// Builds a validated `masked` (`role: "custom"`, `retouchRole: "skin"`) op containing `skinTone`.
+pub fn build_suggested_skin_tone_op(
+    regions: &[DetectedMaskRegion],
+    target_hue_rad: f32,
+    target_chroma: f32,
+) -> Option<EditOp> {
+    if regions.is_empty() {
+        return None;
+    }
+    let shapes: Vec<Value> = regions.iter().map(|r| r.shape.clone()).collect();
+    let range = regions[0].range.clone();
+    build_suggested_skin_tone_op_from_parts(&shapes, &range, target_hue_rad, target_chroma)
+}
+
+pub(crate) fn build_suggested_skin_tone_op_from_parts(
+    shapes: &[Value],
+    range: &Value,
+    target_hue_rad: f32,
+    target_chroma: f32,
+) -> Option<EditOp> {
+    if shapes.is_empty() {
+        return None;
+    }
+    let op = EditOp {
+        id: "op_skin_tone_1".into(),
+        op: "masked".into(),
+        enabled: true,
+        label: Some("Skin tone".into()),
+        params: json!({
+            "role": "custom",
+            "retouchRole": "skin",
+            "opacity": 100,
+            "invert": false,
+            "mask": {
+                "shapes": shapes,
+                "range": range,
+            },
+            "ops": [
+                {
+                    "id": "sub_1",
+                    "op": "skinTone",
+                    "enabled": true,
+                    "params": {
+                        "uniformity": DEFAULT_SKIN_TONE_UNIFORMITY,
+                        "rednessReduce": DEFAULT_SKIN_TONE_REDNESS_REDUCE,
+                        "targetHueRad": round4(target_hue_rad.clamp(-std::f32::consts::PI, std::f32::consts::PI)),
+                        "targetChroma": round4(target_chroma.clamp(0.0, 0.25)),
+                        "hueShift": 0,
+                        "protectLips": true
+                    }
+                }
+            ]
+        }),
+        extra: BTreeMap::new(),
+    };
+    crate::image::edit::ops::parse_op(&op).ok()?;
+    Some(op)
+}
+
 /// Builds a validated `masked` (`role: "custom"`, `retouchRole: "skin"`) op from seed regions.
 pub fn build_suggested_skin_op(regions: &[DetectedMaskRegion]) -> Option<EditOp> {
     if regions.is_empty() {
@@ -690,6 +819,14 @@ mod tests {
             assert_eq!(ue_op.params["role"], "custom");
             assert_eq!(ue_op.params["retouchRole"], "underEyes");
             parse_op(&ue_op).expect("under-eye op validates");
+
+            let st = detect_portrait_masks(&img, MaskTarget::SkinTone, Some(&seeds))
+                .expect("skinTone seed detection");
+            let st_op = st.suggested_op.expect("suggested skinTone op");
+            assert_eq!(st_op.params["role"], "custom");
+            assert_eq!(st_op.params["retouchRole"], "skin");
+            assert_eq!(st_op.params["ops"][0]["op"], "skinTone");
+            parse_op(&st_op).expect("skinTone op validates");
         }
     }
 }

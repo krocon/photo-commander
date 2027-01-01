@@ -46,6 +46,33 @@
     <app-icon name="sparkle" [size]="14" />
     <span>{{ t.maskAutoWrinkles }}</span>
   </button>
+  <button
+    type="button"
+    class="btn primary auto-btn auto-skintone-btn"
+    [disabled]="!editor.writable() || editor.maskDetecting()"
+    (click)="editor.detectSkinToneAuto()"
+  >
+    <app-icon name="sparkle" [size]="14" />
+    <span>{{ t.maskAutoSkinTone }}</span>
+  </button>
+  <button
+    type="button"
+    class="btn primary auto-btn auto-glasses-btn"
+    [disabled]="!editor.writable() || editor.maskDetecting()"
+    (click)="editor.detectGlassesAuto()"
+  >
+    <app-icon name="eye" [size]="14" />
+    <span>{{ t.maskAutoGlasses }}</span>
+  </button>
+  <button
+    type="button"
+    class="btn primary auto-btn auto-catchlight-btn"
+    [disabled]="!editor.writable() || editor.maskDetecting()"
+    (click)="editor.detectCatchlightAuto()"
+  >
+    <app-icon name="sparkle" [size]="14" />
+    <span>{{ t.maskAutoCatchlight }}</span>
+  </button>
 </div>
 
 <!-- Quick-start creation buttons (E35, E42) -->
@@ -311,6 +338,46 @@
               (input)="onBrushSoftnessInput($event)"
             />
           </div>
+          <label class="toggle-row">
+            <input
+              type="checkbox"
+              [checked]="editor.brushAutoMask()"
+              (change)="editor.setBrushAutoMask($any($event.target).checked)"
+            />
+            <span>{{ t.maskBrushAutoMask }}</span>
+          </label>
+          @if (editor.brushAutoMask()) {
+            <div class="slider-row">
+              <div class="slider-meta">
+                <label for="pc-mask-automask-tol">{{ t.maskBrushAutoMaskTolerance }}</label>
+                <span class="val">{{ t.decimal3(editor.brushAutoMaskTolerance()) }}</span>
+              </div>
+              <input
+                id="pc-mask-automask-tol"
+                type="range"
+                min="0.04"
+                max="0.35"
+                step="0.005"
+                [value]="editor.brushAutoMaskTolerance()"
+                (input)="onAutoMaskToleranceInput($event)"
+              />
+            </div>
+            <div class="slider-row">
+              <div class="slider-meta">
+                <label for="pc-mask-automask-str">{{ t.maskBrushAutoMaskStrength }}</label>
+                <span class="val">{{ t.percentInt(editor.brushAutoMaskStrength()) }}</span>
+              </div>
+              <input
+                id="pc-mask-automask-str"
+                type="range"
+                min="0"
+                max="100"
+                step="1"
+                [value]="editor.brushAutoMaskStrength()"
+                (input)="onAutoMaskStrengthInput($event)"
+              />
+            </div>
+          }
         </div>
       }
 
@@ -1003,6 +1070,235 @@
               (pointercancel)="editor.commitGesture()"
               (input)="onWrinkleReduceInput('radius', $event)"
               (dblclick)="resetWrinkleReduce('radius', 1.8)"
+            />
+          </div>
+        </div>
+      }
+
+      <!-- Specialized Skin Tone UX (`A81`, `E51`) -->
+      @if (isSkinToneMask() || hasSkinToneSub()) {
+        @let stp = skinToneParams();
+        <div class="teeth-sliders">
+          <div class="slider-row">
+            <div class="slider-meta">
+              <label
+                for="pc-mask-st-unif"
+                [title]="t.doubleClickReset"
+                (dblclick)="resetSkinTone('uniformity', 35)"
+              >
+                {{ t.maskSkinToneUniformity }}
+              </label>
+              <span class="val" (dblclick)="resetSkinTone('uniformity', 35)">
+                {{ t.percentInt(stp.uniformity) }}
+              </span>
+            </div>
+            <input
+              id="pc-mask-st-unif"
+              type="range"
+              min="0"
+              max="100"
+              step="1"
+              [value]="stp.uniformity"
+              [disabled]="!editor.writable()"
+              (pointerdown)="editor.beginGesture()"
+              (pointerup)="editor.commitGesture()"
+              (pointercancel)="editor.commitGesture()"
+              (input)="onSkinToneInput('uniformity', $event)"
+              (dblclick)="resetSkinTone('uniformity', 35)"
+            />
+          </div>
+
+          <div class="slider-row">
+            <div class="slider-meta">
+              <label
+                for="pc-mask-st-red"
+                [title]="t.doubleClickReset"
+                (dblclick)="resetSkinTone('rednessReduce', 30)"
+              >
+                {{ t.maskSkinToneRedness }}
+              </label>
+              <span class="val" (dblclick)="resetSkinTone('rednessReduce', 30)">
+                {{ t.percentInt(stp.rednessReduce) }}
+              </span>
+            </div>
+            <input
+              id="pc-mask-st-red"
+              type="range"
+              min="0"
+              max="100"
+              step="1"
+              [value]="stp.rednessReduce"
+              [disabled]="!editor.writable()"
+              (pointerdown)="editor.beginGesture()"
+              (pointerup)="editor.commitGesture()"
+              (pointercancel)="editor.commitGesture()"
+              (input)="onSkinToneInput('rednessReduce', $event)"
+              (dblclick)="resetSkinTone('rednessReduce', 30)"
+            />
+          </div>
+
+          <div class="slider-row">
+            <div class="slider-meta">
+              <label
+                for="pc-mask-st-hue"
+                [title]="t.doubleClickReset"
+                (dblclick)="resetSkinTone('hueShift', 0)"
+              >
+                {{ t.maskSkinToneHueShift }}
+              </label>
+              <span class="val" (dblclick)="resetSkinTone('hueShift', 0)">
+                {{ t.degValue(stp.hueShift) }}
+              </span>
+            </div>
+            <input
+              id="pc-mask-st-hue"
+              type="range"
+              min="-30"
+              max="30"
+              step="1"
+              [value]="stp.hueShift"
+              [disabled]="!editor.writable()"
+              (pointerdown)="editor.beginGesture()"
+              (pointerup)="editor.commitGesture()"
+              (pointercancel)="editor.commitGesture()"
+              (input)="onSkinToneInput('hueShift', $event)"
+              (dblclick)="resetSkinTone('hueShift', 0)"
+            />
+          </div>
+
+          <label class="toggle-row">
+            <input
+              type="checkbox"
+              [checked]="stp.protectLips"
+              [disabled]="!editor.writable()"
+              (change)="toggleSkinToneProtectLips()"
+            />
+            <span>{{ t.maskSkinToneProtectLips }}</span>
+          </label>
+        </div>
+      }
+
+      <!-- Specialized Glasses Glare UX (`E51`) -->
+      @if (isGlassesMask()) {
+        @let glHi = glassesHighlights();
+        @let np = neutralizeParams();
+        <div class="teeth-sliders">
+          <div class="slider-row">
+            <div class="slider-meta">
+              <label
+                for="pc-mask-gl-hi"
+                [title]="t.doubleClickReset"
+                (dblclick)="resetGlassesGlare()"
+              >
+                {{ t.maskGlassesGlareReduce }}
+              </label>
+              <span class="val" (dblclick)="resetGlassesGlare()">{{ t.signedInt(glHi) }}</span>
+            </div>
+            <input
+              id="pc-mask-gl-hi"
+              type="range"
+              min="-100"
+              max="0"
+              step="1"
+              [value]="glHi"
+              [disabled]="!editor.writable()"
+              (pointerdown)="editor.beginGesture()"
+              (pointerup)="editor.commitGesture()"
+              (pointercancel)="editor.commitGesture()"
+              (input)="onGlassesGlareInput($event)"
+              (dblclick)="resetGlassesGlare()"
+            />
+          </div>
+
+          <div class="slider-row">
+            <div class="slider-meta">
+              <label
+                for="pc-mask-gl-tint"
+                [title]="t.doubleClickReset"
+                (dblclick)="resetGlassesTint()"
+              >
+                {{ t.maskGlassesTintReduce }}
+              </label>
+              <span class="val" (dblclick)="resetGlassesTint()">
+                {{ t.percentInt(np.redReduce) }}
+              </span>
+            </div>
+            <input
+              id="pc-mask-gl-tint"
+              type="range"
+              min="0"
+              max="100"
+              step="1"
+              [value]="np.redReduce"
+              [disabled]="!editor.writable()"
+              (pointerdown)="editor.beginGesture()"
+              (pointerup)="editor.commitGesture()"
+              (pointercancel)="editor.commitGesture()"
+              (input)="onGlassesTintInput($event)"
+              (dblclick)="resetGlassesTint()"
+            />
+          </div>
+        </div>
+      }
+
+      <!-- Specialized Catchlights UX (`E51`) -->
+      @if (isCatchlightMask()) {
+        @let clEv = catchlightExposure();
+        @let clWh = catchlightWhites();
+        <div class="teeth-sliders">
+          <div class="slider-row">
+            <div class="slider-meta">
+              <label
+                for="pc-mask-cl-ev"
+                [title]="t.doubleClickReset"
+                (dblclick)="resetCatchlightBoost()"
+              >
+                {{ t.maskCatchlightBoost }}
+              </label>
+              <span class="val" (dblclick)="resetCatchlightBoost()">{{ t.evValue(clEv) }}</span>
+            </div>
+            <input
+              id="pc-mask-cl-ev"
+              type="range"
+              min="0"
+              max="2"
+              step="0.05"
+              [value]="clEv"
+              [disabled]="!editor.writable()"
+              (pointerdown)="editor.beginGesture()"
+              (pointerup)="editor.commitGesture()"
+              (pointercancel)="editor.commitGesture()"
+              (input)="onCatchlightBoostInput($event)"
+              (dblclick)="resetCatchlightBoost()"
+            />
+          </div>
+
+          <div class="slider-row">
+            <div class="slider-meta">
+              <label
+                for="pc-mask-cl-wh"
+                [title]="t.doubleClickReset"
+                (dblclick)="resetCatchlightWhites()"
+              >
+                {{ t.whites }}
+              </label>
+              <span class="val" (dblclick)="resetCatchlightWhites()">
+                {{ t.signedInt(clWh) }}
+              </span>
+            </div>
+            <input
+              id="pc-mask-cl-wh"
+              type="range"
+              min="0"
+              max="100"
+              step="1"
+              [value]="clWh"
+              [disabled]="!editor.writable()"
+              (pointerdown)="editor.beginGesture()"
+              (pointerup)="editor.commitGesture()"
+              (pointercancel)="editor.commitGesture()"
+              (input)="onCatchlightWhitesInput($event)"
+              (dblclick)="resetCatchlightWhites()"
             />
           </div>
         </div>

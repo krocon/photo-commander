@@ -122,6 +122,35 @@ pub fn detect_portrait_masks_with_options(
                     .collect();
                 (regions, ops)
             }
+            MaskTarget::Glasses => {
+                let mut regions = Vec::with_capacity(pts.len());
+                for (idx, seed) in pts.iter().enumerate() {
+                    if let Some(region) = eyes::detect_glasses_from_seed(img, (seed.x, seed.y), idx)
+                    {
+                        regions.push(region);
+                    }
+                }
+                let ops: Vec<EditOp> = eyes::build_suggested_glasses_op(&regions)
+                    .into_iter()
+                    .map(|o| beauty::scale_op_intensity(&o, scale))
+                    .collect();
+                (regions, ops)
+            }
+            MaskTarget::Catchlight => {
+                let mut regions = Vec::with_capacity(pts.len() * 2);
+                for (idx, seed) in pts.iter().enumerate() {
+                    regions.extend(eyes::detect_catchlight_from_seed(
+                        img,
+                        (seed.x, seed.y),
+                        idx,
+                    ));
+                }
+                let ops: Vec<EditOp> = eyes::build_suggested_catchlight_op(&regions)
+                    .into_iter()
+                    .map(|o| beauty::scale_op_intensity(&o, scale))
+                    .collect();
+                (regions, ops)
+            }
             MaskTarget::Blemishes => {
                 let mut regions = Vec::with_capacity(pts.len());
                 for (idx, seed) in pts.iter().enumerate() {
@@ -146,6 +175,27 @@ pub fn detect_portrait_masks_with_options(
                 let ops = skin::build_suggested_skin_op(&regions)
                     .into_iter()
                     .collect();
+                (regions, ops)
+            }
+            MaskTarget::SkinTone => {
+                let mut regions = Vec::with_capacity(pts.len());
+                let mut sum_hue = 0.0f32;
+                let mut sum_chroma = 0.0f32;
+                for (idx, seed) in pts.iter().enumerate() {
+                    if let Some((region, hue, chroma)) =
+                        skin::detect_skin_tone_from_seed(img, (seed.x, seed.y), idx)
+                    {
+                        regions.push(region);
+                        sum_hue += hue;
+                        sum_chroma += chroma;
+                    }
+                }
+                let n = regions.len().max(1) as f32;
+                let ops: Vec<EditOp> =
+                    skin::build_suggested_skin_tone_op(&regions, sum_hue / n, sum_chroma / n)
+                        .into_iter()
+                        .map(|o| beauty::scale_op_intensity(&o, scale))
+                        .collect();
                 (regions, ops)
             }
             MaskTarget::UnderEyes => {
@@ -231,8 +281,11 @@ pub fn detect_portrait_masks_with_options(
             MaskTarget::Teeth => faces::detect_teeth_auto(img),
             MaskTarget::Eyes => eyes::detect_eyes_auto(img),
             MaskTarget::Iris => eyes::detect_iris_auto(img),
+            MaskTarget::Glasses => eyes::detect_glasses_auto(img),
+            MaskTarget::Catchlight => eyes::detect_catchlight_auto(img),
             MaskTarget::Blemishes => blemish::detect_blemishes_auto(img),
             MaskTarget::Skin => skin::detect_skin_auto(img),
+            MaskTarget::SkinTone => skin::detect_skin_tone_auto(img),
             MaskTarget::UnderEyes => skin::detect_under_eyes_auto(img),
             MaskTarget::Wrinkles => wrinkles::detect_wrinkles_auto(img),
             MaskTarget::FaceContour => contour::detect_face_contour_auto(img),

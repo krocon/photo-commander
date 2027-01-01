@@ -20,6 +20,7 @@ describe('gl-pipeline GLSL ES 3.00 safety & fallback', () => {
         'maskShape',
         'maskComposite',
         'spotHeal',
+        'lineHeal',
         'bilateral',
         'contour',
       ]),

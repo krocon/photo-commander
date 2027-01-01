@@ -23,6 +23,8 @@ import {
   DEFAULT_SKIN_EDGE_PROTECT,
   DEFAULT_SKIN_RADIUS,
   DEFAULT_SKIN_TEXTURE_PRESERVE,
+  DEFAULT_SKIN_TONE_TARGET_CHROMA,
+  DEFAULT_SKIN_TONE_TARGET_HUE_RAD,
   DEFAULT_WRINKLE_COLOR_EVEN,
   DEFAULT_WRINKLE_DEPTH_PROTECT,
   DEFAULT_WRINKLE_RADIUS,
@@ -163,19 +165,77 @@ export class MaskPanel {
 
   protected readonly isTeethMask = computed(() => this.activeRole() === 'teeth');
   protected readonly isEyesMask = computed(
-    () => this.activeRole() === 'eyes' && this.activeRetouchRole() !== 'iris',
+    () =>
+      this.activeRole() === 'eyes' &&
+      this.activeRetouchRole() !== 'iris' &&
+      this.activeRetouchRole() !== 'catchlight',
   );
-  protected readonly isSkinMask = computed(() => this.activeRetouchRole() === 'skin');
+  protected readonly hasSkinSmoothSub = computed(() => {
+    const m = this.activeMask();
+    return m ? readMaskSubOps(m).some((s) => s.op === 'skinSmooth') : false;
+  });
+  protected readonly hasSkinToneSub = computed(() => {
+    const m = this.activeMask();
+    return m ? readMaskSubOps(m).some((s) => s.op === 'skinTone') : false;
+  });
+  protected readonly isSkinToneMask = computed(
+    () => this.hasSkinToneSub() && !this.hasSkinSmoothSub(),
+  );
+  protected readonly isSkinMask = computed(
+    () => this.activeRetouchRole() === 'skin' && !this.isSkinToneMask(),
+  );
   protected readonly isUnderEyesMask = computed(() => this.activeRetouchRole() === 'underEyes');
   protected readonly isWrinklesMask = computed(() => this.activeRetouchRole() === 'wrinkles');
+  protected readonly isGlassesMask = computed(() => this.activeRetouchRole() === 'glasses');
+  protected readonly isCatchlightMask = computed(() => this.activeRetouchRole() === 'catchlight');
   protected readonly isSpecializedMask = computed(
     () =>
       this.isTeethMask() ||
       this.isEyesMask() ||
       this.isSkinMask() ||
+      this.isSkinToneMask() ||
       this.isUnderEyesMask() ||
-      this.isWrinklesMask(),
+      this.isWrinklesMask() ||
+      this.isGlassesMask() ||
+      this.isCatchlightMask(),
   );
+
+  protected readonly skinToneParams = computed(() => {
+    const m = this.activeMask();
+    const sub = m ? readMaskSubOps(m).find((s) => s.op === 'skinTone') : undefined;
+    const p = sub?.params ?? {};
+    const n = (k: string, d: number) =>
+      typeof p[k] === 'number' && Number.isFinite(p[k]) ? p[k] : d;
+    return {
+      uniformity: n('uniformity', 0),
+      rednessReduce: n('rednessReduce', 0),
+      targetHueRad: n('targetHueRad', DEFAULT_SKIN_TONE_TARGET_HUE_RAD),
+      targetChroma: n('targetChroma', DEFAULT_SKIN_TONE_TARGET_CHROMA),
+      hueShift: n('hueShift', 0),
+      protectLips: p['protectLips'] !== false,
+    };
+  });
+
+  protected readonly glassesHighlights = computed(() => {
+    const m = this.activeMask();
+    const sub = m ? readMaskSubOps(m).find((s) => s.op === 'highlights') : undefined;
+    const v = sub?.params['value'];
+    return typeof v === 'number' && Number.isFinite(v) ? v : 0;
+  });
+
+  protected readonly catchlightExposure = computed(() => {
+    const m = this.activeMask();
+    const sub = m ? readMaskSubOps(m).find((s) => s.op === 'exposure') : undefined;
+    const v = sub?.params['ev'];
+    return typeof v === 'number' && Number.isFinite(v) ? v : 0;
+  });
+
+  protected readonly catchlightWhites = computed(() => {
+    const m = this.activeMask();
+    const sub = m ? readMaskSubOps(m).find((s) => s.op === 'whites') : undefined;
+    const v = sub?.params['value'];
+    return typeof v === 'number' && Number.isFinite(v) ? v : 0;
+  });
 
   protected readonly wrinkleReduceParams = computed(() => {
     const m = this.activeMask();
@@ -313,13 +373,21 @@ export class MaskPanel {
     if (op.label?.trim()) return op.label;
     if (op.params['role'] === 'teeth') return this.t.maskDefaultTeethLabel;
     if (op.params['role'] === 'eyes') {
-      return op.params['retouchRole'] === 'iris'
-        ? this.t.maskDefaultIrisLabel
-        : this.t.maskDefaultEyesLabel;
+      if (op.params['retouchRole'] === 'iris') return this.t.maskDefaultIrisLabel;
+      if (op.params['retouchRole'] === 'catchlight') return this.t.maskDefaultCatchlightLabel;
+      return this.t.maskDefaultEyesLabel;
     }
-    if (op.params['retouchRole'] === 'skin') return this.t.maskDefaultSkinLabel;
+    if (op.params['retouchRole'] === 'skin') {
+      const subs = readMaskSubOps(op);
+      if (subs.some((s) => s.op === 'skinTone') && !subs.some((s) => s.op === 'skinSmooth')) {
+        return this.t.maskDefaultSkinToneLabel;
+      }
+      return this.t.maskDefaultSkinLabel;
+    }
     if (op.params['retouchRole'] === 'underEyes') return this.t.maskDefaultUnderEyesLabel;
     if (op.params['retouchRole'] === 'wrinkles') return this.t.maskDefaultWrinklesLabel;
+    if (op.params['retouchRole'] === 'glasses') return this.t.maskDefaultGlassesLabel;
+    if (op.params['retouchRole'] === 'catchlight') return this.t.maskDefaultCatchlightLabel;
     if (op.params['retouchRole'] === 'lips') return this.t.maskDefaultLipsLabel;
     if (op.params['retouchRole'] === 'dodge') return this.t.maskDefaultDodgeLabel;
     if (op.params['retouchRole'] === 'burn') return this.t.maskDefaultBurnLabel;
@@ -608,6 +676,96 @@ export class MaskPanel {
   protected onBrushSoftnessInput(event: Event): void {
     const raw = Number((event.target as HTMLInputElement).value);
     if (Number.isFinite(raw)) this.editor.setBrushSoftness(raw / 100);
+  }
+
+  protected onAutoMaskToleranceInput(event: Event): void {
+    const raw = Number((event.target as HTMLInputElement).value);
+    if (Number.isFinite(raw)) this.editor.setBrushAutoMaskTolerance(raw);
+  }
+
+  protected onAutoMaskStrengthInput(event: Event): void {
+    const raw = Number((event.target as HTMLInputElement).value);
+    if (Number.isFinite(raw)) this.editor.setBrushAutoMaskStrength(raw);
+  }
+
+  protected onSkinToneInput(key: 'uniformity' | 'rednessReduce' | 'hueShift', event: Event): void {
+    const m = this.activeMask();
+    const raw = Number((event.target as HTMLInputElement).value);
+    if (!m || !Number.isFinite(raw)) return;
+    const cur = this.skinToneParams();
+    this.editor.updateMaskSubOp(m.id, 'skinTone', { ...cur, [key]: raw });
+  }
+
+  protected resetSkinTone(
+    key: 'uniformity' | 'rednessReduce' | 'hueShift',
+    fallback: number,
+  ): void {
+    const m = this.activeMask();
+    if (!m || !this.editor.writable()) return;
+    const cur = this.skinToneParams();
+    this.editor.updateMaskSubOp(m.id, 'skinTone', { ...cur, [key]: fallback });
+  }
+
+  protected toggleSkinToneProtectLips(): void {
+    const m = this.activeMask();
+    if (!m || !this.editor.writable()) return;
+    const cur = this.skinToneParams();
+    this.editor.updateMaskSubOp(m.id, 'skinTone', { ...cur, protectLips: !cur.protectLips });
+  }
+
+  protected onGlassesGlareInput(event: Event): void {
+    const m = this.activeMask();
+    const raw = Number((event.target as HTMLInputElement).value);
+    if (!m || !Number.isFinite(raw)) return;
+    this.editor.updateMaskSubOp(m.id, 'highlights', { value: clamp(Math.round(raw), -100, 0) });
+  }
+
+  protected resetGlassesGlare(): void {
+    const m = this.activeMask();
+    if (!m || !this.editor.writable()) return;
+    this.editor.updateMaskSubOp(m.id, 'highlights', { value: -45 });
+  }
+
+  protected onGlassesTintInput(event: Event): void {
+    const m = this.activeMask();
+    const raw = Number((event.target as HTMLInputElement).value);
+    if (!m || !Number.isFinite(raw)) return;
+    const cur = this.neutralizeParams();
+    const v = clamp(Math.round(raw), 0, 100);
+    this.editor.updateMaskSubOp(m.id, 'neutralize', { ...cur, redReduce: v, yellowReduce: v });
+  }
+
+  protected resetGlassesTint(): void {
+    const m = this.activeMask();
+    if (!m || !this.editor.writable()) return;
+    const cur = this.neutralizeParams();
+    this.editor.updateMaskSubOp(m.id, 'neutralize', { ...cur, redReduce: 40, yellowReduce: 35 });
+  }
+
+  protected onCatchlightBoostInput(event: Event): void {
+    const m = this.activeMask();
+    const raw = Number((event.target as HTMLInputElement).value);
+    if (!m || !Number.isFinite(raw)) return;
+    this.editor.updateMaskSubOp(m.id, 'exposure', { ev: clamp(raw, 0, 2) });
+  }
+
+  protected resetCatchlightBoost(): void {
+    const m = this.activeMask();
+    if (!m || !this.editor.writable()) return;
+    this.editor.updateMaskSubOp(m.id, 'exposure', { ev: 0.55 });
+  }
+
+  protected onCatchlightWhitesInput(event: Event): void {
+    const m = this.activeMask();
+    const raw = Number((event.target as HTMLInputElement).value);
+    if (!m || !Number.isFinite(raw)) return;
+    this.editor.updateMaskSubOp(m.id, 'whites', { value: clamp(Math.round(raw), 0, 100) });
+  }
+
+  protected resetCatchlightWhites(): void {
+    const m = this.activeMask();
+    if (!m || !this.editor.writable()) return;
+    this.editor.updateMaskSubOp(m.id, 'whites', { value: 25 });
   }
 }
 

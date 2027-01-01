@@ -1,0 +1,64 @@
+<svg #svg class="line-svg" [attr.viewBox]="viewBox()" preserveAspectRatio="none" aria-hidden="true">
+  @for (item of renderedStrokes(); track item.stroke.id) {
+    <line
+      class="line-link"
+      [class.selected]="item.selected"
+      [class.disabled]="item.disabled"
+      [attr.x1]="item.midSourceX"
+      [attr.y1]="item.midSourceY"
+      [attr.x2]="item.midTargetX"
+      [attr.y2]="item.midTargetY"
+    />
+    <polyline
+      class="line-source-path"
+      [class.selected]="item.selected"
+      [class.disabled]="item.disabled"
+      [attr.points]="item.sourcePointsSvg"
+    />
+    <polyline
+      class="line-target-ribbon"
+      [class.selected]="item.selected"
+      [class.disabled]="item.disabled"
+      [attr.points]="item.targetPointsSvg"
+      [attr.stroke-width]="item.strokeWidthSvg"
+    />
+    <polyline
+      class="line-target-path"
+      [class.selected]="item.selected"
+      [class.disabled]="item.disabled"
+      [attr.points]="item.targetPointsSvg"
+    />
+  }
+
+  @if (draftPoints().length >= 2) {
+    <polyline
+      class="line-draft-ribbon"
+      [attr.points]="draftPolylineSvg()"
+      [attr.stroke-width]="draftStrokeWidthSvg()"
+    />
+    <polyline class="line-draft-path" [attr.points]="draftPolylineSvg()" />
+  }
+
+  @if (cursorSvg(); as c) {
+    <circle class="line-cursor" [attr.cx]="c.cx" [attr.cy]="c.cy" [attr.r]="c.r" />
+  }
+</svg>
+
+@if (interactive()) {
+  @for (item of renderedStrokes(); track item.stroke.id) {
+    <button
+      type="button"
+      class="line-handle source"
+      [class.selected]="item.selected"
+      [style.left.%]="item.handleLeftPct"
+      [style.top.%]="item.handleTopPct"
+      [attr.aria-label]="t.lineHandleSource(item.index)"
+      (pointerdown)="startOffsetDrag($event, item.stroke)"
+      (keydown)="onHandleKey($event, item.stroke)"
+    ></button>
+  }
+
+  <p class="tool-hint" role="status" aria-live="polite">
+    {{ t.lineHint }}
+  </p>
+}

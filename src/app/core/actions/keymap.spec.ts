@@ -149,6 +149,7 @@ describe('keymap', () => {
       expect(k.byContext.viewer.get('c')).toBe('editor.crop');
       expect(k.byContext.viewer.get('q')).toBe('editor.spotHeal');
       expect(k.byContext.viewer.get('Shift+q')).toBe('editor.spotPins');
+      expect(k.byContext.viewer.get('u')).toBe('editor.lineHeal');
       expect(k.byContext.viewer.get('m')).toBe('editor.masks');
       expect(k.byContext.viewer.get('o')).toBe('editor.maskOverlay');
       expect(k.byContext.viewer.get('Shift+o')).toBe('editor.maskOverlayStyle');

@@ -12,10 +12,12 @@ pub mod contour;
 pub mod curves;
 pub mod geometry;
 pub mod heal;
+pub mod line_heal;
 pub mod mask;
 pub mod oklab;
 pub mod ops;
 pub mod sharpen;
+pub mod skin_tone;
 pub mod smooth;
 pub mod wrinkle;
 
@@ -27,9 +29,10 @@ use ops::{ParsedOp, TypedOp, active_known_ops, parse_ops};
 use std::sync::Mutex;
 
 pub use ops::{
-    CropAspect, FaceContourAnchors, FaceContourFace, FaceContourSliders, MaskCombineMode,
-    MaskDefinition, MaskRole, MaskShape, MaskShapeKind, OklabRange, OklabRangeBand, SpotHealEntry,
-    SpotHealMode, is_known_op, known_edit_hash, parse_op,
+    BrushAutoMask, CropAspect, FaceContourAnchors, FaceContourFace, FaceContourSliders,
+    LineHealStroke, MaskCombineMode, MaskDefinition, MaskRole, MaskShape, MaskShapeKind,
+    OklabRange, OklabRangeBand, SpotHealEntry, SpotHealMode, is_known_op, known_edit_hash,
+    parse_op,
 };
 
 /// Pixel threshold above which strips are processed across worker threads via `std::thread::scope`.
@@ -278,6 +281,7 @@ pub fn apply_ops(mut img: WorkingImage, ops: &[TypedOp], quality: RenderQuality)
             } => geometry::crop(img, *x, *y, *width, *height, *angle, quality),
             TypedOp::Sharpen { amount, radius } => sharpen::sharpen(img, *amount, *radius),
             TypedOp::SpotHeal { spots } => heal::apply_spot_heal(img, spots),
+            TypedOp::LineHeal { strokes } => line_heal::apply_line_heal(img, strokes),
             TypedOp::SkinSmooth {
                 smoothness,
                 texture_preserve,
@@ -494,6 +498,15 @@ mod tests {
                 lift: 0.0,
             },
             TypedOp::SpotHeal { spots: vec![] },
+            TypedOp::LineHeal { strokes: vec![] },
+            TypedOp::SkinTone {
+                uniformity: 0.0,
+                redness_reduce: 0.0,
+                target_hue_rad: 0.78,
+                target_chroma: 0.085,
+                hue_shift: 12.0,
+                protect_lips: true,
+            },
             TypedOp::SkinSmooth {
                 smoothness: 0.0,
                 texture_preserve: 65.0,

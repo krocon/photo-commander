@@ -316,6 +316,8 @@ export class EditorPanel {
 
   protected readonly spotSizeUnits = computed(() => Math.round(this.editor.spotRadius() * 1000));
   protected readonly spotFeatherPct = computed(() => Math.round(this.editor.spotFeather() * 100));
+  protected readonly lineWidthUnits = computed(() => Math.round(this.editor.lineWidth() * 1000));
+  protected readonly lineFeatherPct = computed(() => Math.round(this.editor.lineFeather() * 100));
 
   protected onSpotSizeInput(event: Event): void {
     const raw = Number((event.target as HTMLInputElement).value);
@@ -330,6 +332,21 @@ export class EditorPanel {
   protected onSpotOpacityInput(event: Event): void {
     const raw = Number((event.target as HTMLInputElement).value);
     if (Number.isFinite(raw)) this.editor.setSpotOpacity(raw);
+  }
+
+  protected onLineWidthInput(event: Event): void {
+    const raw = Number((event.target as HTMLInputElement).value);
+    if (Number.isFinite(raw)) this.editor.setLineWidth(raw / 1000);
+  }
+
+  protected onLineFeatherInput(event: Event): void {
+    const raw = Number((event.target as HTMLInputElement).value);
+    if (Number.isFinite(raw)) this.editor.setLineFeather(raw / 100);
+  }
+
+  protected onLineOpacityInput(event: Event): void {
+    const raw = Number((event.target as HTMLInputElement).value);
+    if (Number.isFinite(raw)) this.editor.setLineOpacity(raw);
   }
 
   protected onCurvesChange(params: Record<string, unknown>): void {

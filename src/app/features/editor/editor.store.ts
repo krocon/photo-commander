@@ -6,6 +6,7 @@ import type {
   EditOp,
   FaceContourFace,
   FaceContourSliderKey,
+  LineHealStroke,
   MaskShape,
   MaskTarget,
   OklabRange,
@@ -25,6 +26,7 @@ import {
   activeSliderParams,
   addOp,
   addRotateStep,
+  appendLineStrokeToChain,
   appendMaskShape,
   appendSpotToChain,
   cloneOps,
@@ -36,13 +38,16 @@ import {
   KnownOpType,
   mergePortraitOpsCanonical,
   moveOp,
+  nextLineStrokeId,
   nextMaskShapeId,
   nextOpId,
   nextSpotId,
   opsEqual,
   readContourFaces,
+  readLineStrokes,
   readMaskShapes,
   readSpots,
+  removeLineStrokeFromOp,
   removeMaskShape,
   removeOp,
   removeSpotFromOp,
@@ -51,6 +56,7 @@ import {
   toggleFlipAxis,
   toggleMaskShape,
   toggleOp,
+  updateLineStrokeInOp,
   updateMaskedOp,
   updateMaskShape,
   updateSpotInOp,
@@ -59,6 +65,9 @@ import {
 } from './action-chain.logic';
 import {
   clamp,
+  DEFAULT_AUTO_MASK_TOLERANCE,
+  DEFAULT_LINE_HEAL_FEATHER,
+  DEFAULT_LINE_HEAL_OPACITY,
   DEFAULT_SPOT_FEATHER,
   DEFAULT_SPOT_OPACITY,
   MaskOverlayOptions,
@@ -73,8 +82,12 @@ export type MaskToolMode =
 
 const MIN_BRUSH_RADIUS = 0.002;
 const MAX_BRUSH_RADIUS = 0.15;
+const MIN_AUTO_MASK_TOLERANCE = 0.04;
+const MAX_AUTO_MASK_TOLERANCE = 0.35;
 const MIN_SPOT_RADIUS = 0.002;
 const MAX_SPOT_RADIUS = 0.15;
+const MIN_LINE_WIDTH = 0.001;
+const MAX_LINE_WIDTH = 0.06;
 const OVERLAY_STYLES: readonly MaskOverlayStyle[] = ['red', 'cyan', 'alpha'];
 
 export interface CropParams {
@@ -146,6 +159,9 @@ export class EditorStore {
   readonly eyesSeedTargetMaskId = signal<string | null>(null);
   readonly brushRadius = signal(0.025);
   readonly brushSoftness = signal(0.6);
+  readonly brushAutoMask = signal(false);
+  readonly brushAutoMaskStrength = signal(70);
+  readonly brushAutoMaskTolerance = signal(DEFAULT_AUTO_MASK_TOLERANCE);
   readonly maskOverlayVisible = signal(false);
   readonly maskOverlayStyle = signal<MaskOverlayStyle>('red');
   readonly maskDetecting = signal(false);
@@ -161,6 +177,15 @@ export class EditorStore {
   readonly spotFeather = signal(DEFAULT_SPOT_FEATHER);
   readonly spotOpacity = signal(DEFAULT_SPOT_OPACITY);
   readonly spotDetecting = signal(false);
+
+  // Hair & Line Heal UI & stage tool state (`A80`, `E50`)
+  readonly lineHealSectionOpen = signal(false);
+  readonly lineHealMode = signal(false);
+  readonly selectedLineStrokeId = signal<string | null>(null);
+  readonly lineMode = signal<SpotHealMode>('heal');
+  readonly lineWidth = signal(0.008);
+  readonly lineFeather = signal(DEFAULT_LINE_HEAL_FEATHER);
+  readonly lineOpacity = signal(DEFAULT_LINE_HEAL_OPACITY);
 
   // Face Contour UI state (A75, Design 010 M5)
   readonly contourSectionOpen = signal(false);
@@ -216,6 +241,24 @@ export class EditorStore {
     const id = this.selectedSpotId();
     const spots = this.activeSpots();
     return (id ? spots.find((s) => s.id === id) : undefined) ?? null;
+  });
+  readonly activeLineHealOp = computed<EditOp | null>(() => {
+    const sel = this.selectedOpId();
+    const list = this.ops();
+    if (sel) {
+      const found = list.find((o) => o.id === sel && o.op === 'lineHeal');
+      if (found) return found;
+    }
+    return list.find((o) => o.op === 'lineHeal') ?? null;
+  });
+  readonly activeLineStrokes = computed<readonly LineHealStroke[]>(() =>
+    readLineStrokes(this.activeLineHealOp()),
+  );
+  readonly hasLineStrokes = computed(() => this.activeLineStrokes().length > 0);
+  readonly selectedLineStroke = computed<LineHealStroke | null>(() => {
+    const id = this.selectedLineStrokeId();
+    const strokes = this.activeLineStrokes();
+    return (id ? strokes.find((s) => s.id === id) : undefined) ?? null;
   });
   readonly activeContourOp = computed<EditOp | null>(() => {
     const sel = this.selectedOpId();
@@ -301,6 +344,7 @@ export class EditorStore {
         if (nextPhotoId !== this.loadedPhotoId || scanId !== this.loadedScanId) {
           // Flush any pending unsaved edits for the previous photo right away.
           void this.flushSave();
+          const switchingPhoto = this.loadedPhotoId !== null;
           this.cropMode.set(false);
           this.cropInitial.set(DEFAULT_CROP_PARAMS);
           this.cropPreview.set(null);
@@ -308,7 +352,7 @@ export class EditorStore {
           this.compareMode.set('off');
           this.peekOriginal.set(false);
           this.selectedOpId.set(null);
-          this.resetMaskUiState();
+          if (switchingPhoto) this.resetMaskUiState();
           this.liveHistogramBins.set(null);
           this.history.reset();
           this.bumpHistory();
@@ -411,6 +455,7 @@ export class EditorStore {
     if (!this.active()) this.openEditor('edit');
     this.exitMaskTool();
     this.exitSpotHeal();
+    this.exitLineHeal();
     this.viewer.fit();
     this.compareMode.set('off');
     this.peekOriginal.set(false);
@@ -616,6 +661,7 @@ export class EditorStore {
       if (!this.writable()) return;
       this.cancelCrop();
       this.exitSpotHeal();
+      this.exitLineHeal();
       this.compareMode.set('off');
     } else {
       this.teethSeedTargetMaskId.set(null);
@@ -669,6 +715,22 @@ export class EditorStore {
   setBrushSoftness(softness: number): void {
     if (!Number.isFinite(softness)) return;
     this.brushSoftness.set(round2(clamp(softness, 0, 1)));
+  }
+
+  setBrushAutoMask(enabled: boolean): void {
+    this.brushAutoMask.set(enabled);
+  }
+
+  setBrushAutoMaskStrength(strength: number): void {
+    if (!Number.isFinite(strength)) return;
+    this.brushAutoMaskStrength.set(Math.round(clamp(strength, 0, 100)));
+  }
+
+  setBrushAutoMaskTolerance(tolerance: number): void {
+    if (!Number.isFinite(tolerance)) return;
+    this.brushAutoMaskTolerance.set(
+      round4(clamp(tolerance, MIN_AUTO_MASK_TOLERANCE, MAX_AUTO_MASK_TOLERANCE)),
+    );
   }
 
   startTeethSeed(appendToMaskId: string | null = null): void {
@@ -788,8 +850,21 @@ export class EditorStore {
     await this.detectTargetAuto('wrinkles');
   }
 
+  async detectSkinToneAuto(): Promise<void> {
+    await this.detectTargetAuto('skinTone');
+  }
+
+  async detectGlassesAuto(): Promise<void> {
+    await this.detectTargetAuto('glasses');
+  }
+
+  async detectCatchlightAuto(): Promise<void> {
+    await this.detectTargetAuto('catchlight');
+  }
+
   private async detectTargetAuto(
-    target: 'teeth' | 'eyes' | 'skin' | 'underEyes' | 'wrinkles',
+    target:
+      'teeth' | 'eyes' | 'skin' | 'skinTone' | 'underEyes' | 'wrinkles' | 'glasses' | 'catchlight',
   ): Promise<void> {
     if (!this.writable() || this.maskDetecting()) return;
     const scanId = this.loadedScanId ?? this.photos.opened()?.scanId ?? null;
@@ -806,34 +881,34 @@ export class EditorStore {
         opsBefore: before,
       });
       if (resp.regions.length === 0 || !resp.suggestedOp) {
-        const msg =
-          target === 'teeth'
-            ? EDITOR_TEXTS.maskAutoNoneFound
-            : target === 'eyes'
-              ? EDITOR_TEXTS.maskAutoEyesNoneFound
-              : target === 'skin'
-                ? EDITOR_TEXTS.maskAutoSkinNoneFound
-                : target === 'underEyes'
-                  ? EDITOR_TEXTS.maskAutoUnderEyesNoneFound
-                  : EDITOR_TEXTS.maskAutoWrinklesNoneFound;
-        this.notices.show(msg, 'info');
+        const msgMap: Record<typeof target, string> = {
+          teeth: EDITOR_TEXTS.maskAutoNoneFound,
+          eyes: EDITOR_TEXTS.maskAutoEyesNoneFound,
+          skin: EDITOR_TEXTS.maskAutoSkinNoneFound,
+          skinTone: EDITOR_TEXTS.maskAutoSkinToneNoneFound,
+          underEyes: EDITOR_TEXTS.maskAutoUnderEyesNoneFound,
+          wrinkles: EDITOR_TEXTS.maskAutoWrinklesNoneFound,
+          glasses: EDITOR_TEXTS.maskAutoGlassesNoneFound,
+          catchlight: EDITOR_TEXTS.maskAutoCatchlightNoneFound,
+        };
+        this.notices.show(msgMap[target], 'info');
         return;
       }
       const current = this.ops();
-      const label =
-        target === 'teeth'
-          ? EDITOR_TEXTS.maskDefaultTeethLabel
-          : target === 'eyes'
-            ? EDITOR_TEXTS.maskDefaultEyesLabel
-            : target === 'skin'
-              ? EDITOR_TEXTS.maskDefaultSkinLabel
-              : target === 'underEyes'
-                ? EDITOR_TEXTS.maskDefaultUnderEyesLabel
-                : EDITOR_TEXTS.maskDefaultWrinklesLabel;
+      const labelMap: Record<typeof target, string> = {
+        teeth: EDITOR_TEXTS.maskDefaultTeethLabel,
+        eyes: EDITOR_TEXTS.maskDefaultEyesLabel,
+        skin: EDITOR_TEXTS.maskDefaultSkinLabel,
+        skinTone: EDITOR_TEXTS.maskDefaultSkinToneLabel,
+        underEyes: EDITOR_TEXTS.maskDefaultUnderEyesLabel,
+        wrinkles: EDITOR_TEXTS.maskDefaultWrinklesLabel,
+        glasses: EDITOR_TEXTS.maskDefaultGlassesLabel,
+        catchlight: EDITOR_TEXTS.maskDefaultCatchlightLabel,
+      };
       const created: EditOp = {
         ...structuredClone(resp.suggestedOp),
         id: nextOpId(current),
-        label,
+        label: labelMap[target],
       };
       const next = insertCanonicalRetouchOp(current, created);
       this.applyDiscreteMutation(current, next, created.id);
@@ -1017,6 +1092,7 @@ export class EditorStore {
     if (!this.active() || this.dockTab() !== 'edit') this.openEditor('edit');
     this.cancelCrop();
     this.exitMaskTool();
+    this.exitLineHeal();
     this.compareMode.set('off');
     this.spotSectionOpen.set(true);
     this.spotHealMode.set(true);
@@ -1247,6 +1323,145 @@ export class EditorStore {
     const op = this.activeSpotOp();
     if (!op || !this.writable()) return;
     this.selectedSpotId.set(null);
+    this.removeStep(op.id);
+  }
+
+  // ---- Hair & Line Heal CRUD & interactive tool (`A80`, `E50`) ------------------------------
+
+  openLineHeal(): void {
+    if (!this.viewer.open() || !this.writable()) return;
+    if (!this.active() || this.dockTab() !== 'edit') this.openEditor('edit');
+    this.cancelCrop();
+    this.exitMaskTool();
+    this.exitSpotHeal();
+    this.compareMode.set('off');
+    this.lineHealSectionOpen.set(true);
+    this.lineHealMode.set(true);
+    const existing = this.activeLineHealOp();
+    if (existing) {
+      this.selectedOpId.set(existing.id);
+      if (!this.selectedLineStrokeId()) {
+        const last = readLineStrokes(existing).at(-1);
+        if (last) this.selectedLineStrokeId.set(last.id);
+      }
+    }
+  }
+
+  exitLineHeal(): void {
+    this.lineHealMode.set(false);
+  }
+
+  toggleLineHeal(): void {
+    if (this.lineHealMode()) this.exitLineHeal();
+    else this.openLineHeal();
+  }
+
+  selectLineStroke(strokeId: string | null): void {
+    this.selectedLineStrokeId.set(strokeId);
+    const st = strokeId ? this.activeLineStrokes().find((s) => s.id === strokeId) : null;
+    if (st) {
+      this.lineMode.set(st.mode ?? 'heal');
+      this.lineWidth.set(st.width);
+      this.lineFeather.set(st.feather ?? DEFAULT_LINE_HEAL_FEATHER);
+      this.lineOpacity.set(st.opacity ?? DEFAULT_LINE_HEAL_OPACITY);
+    }
+  }
+
+  adjustLineWidth(direction: -1 | 1): void {
+    const factor = direction > 0 ? 1.25 : 0.8;
+    const next = round4(clamp(this.lineWidth() * factor, MIN_LINE_WIDTH, MAX_LINE_WIDTH));
+    this.setLineWidth(next);
+  }
+
+  setLineWidth(width: number): void {
+    if (!Number.isFinite(width)) return;
+    const clamped = round4(clamp(width, MIN_LINE_WIDTH, MAX_LINE_WIDTH));
+    this.lineWidth.set(clamped);
+    const sel = this.selectedLineStrokeId();
+    if (sel && this.writable()) this.updateLineStroke(sel, { width: clamped });
+  }
+
+  setLineMode(mode: SpotHealMode): void {
+    this.lineMode.set(mode);
+    const sel = this.selectedLineStrokeId();
+    if (sel && this.writable()) this.updateLineStroke(sel, { mode });
+  }
+
+  setLineFeather(feather: number): void {
+    if (!Number.isFinite(feather)) return;
+    const clamped = round2(clamp(feather, 0, 1));
+    this.lineFeather.set(clamped);
+    const sel = this.selectedLineStrokeId();
+    if (sel && this.writable()) this.updateLineStroke(sel, { feather: clamped });
+  }
+
+  setLineOpacity(opacity: number): void {
+    if (!Number.isFinite(opacity)) return;
+    const clamped = Math.round(clamp(opacity, 0, 100));
+    this.lineOpacity.set(clamped);
+    const sel = this.selectedLineStrokeId();
+    if (sel && this.writable()) this.updateLineStroke(sel, { opacity: clamped });
+  }
+
+  addLineStroke(
+    points: readonly (readonly [number, number])[],
+    offset: readonly [number, number],
+  ): void {
+    if (!this.writable() || points.length < 2) return;
+    const cleanPts: [number, number][] = points
+      .slice(0, 64)
+      .map(([x, y]) => [round4(clamp(x, -0.25, 1.25)), round4(clamp(y, -0.25, 1.25))]);
+    const cleanOff: [number, number] = [
+      round4(clamp(offset[0], -0.5, 0.5)),
+      round4(clamp(offset[1], -0.5, 0.5)),
+    ];
+    const current = this.ops();
+    const stroke: LineHealStroke = {
+      id: nextLineStrokeId(this.activeLineStrokes()),
+      enabled: true,
+      mode: this.lineMode(),
+      points: cleanPts,
+      offset: cleanOff,
+      width: this.lineWidth(),
+      feather: this.lineFeather(),
+      opacity: this.lineOpacity(),
+    };
+    const res = appendLineStrokeToChain(current, stroke, EDITOR_TEXTS.lineDefaultOpLabel);
+    this.applyDiscreteMutation(current, res.ops, res.opId);
+    this.selectedLineStrokeId.set(res.strokeId);
+  }
+
+  updateLineStroke(strokeId: string, patch: Partial<LineHealStroke>): void {
+    const op = this.activeLineHealOp();
+    if (!op || !this.writable()) return;
+    const before = this.ops();
+    const next = updateLineStrokeInOp(before, op.id, strokeId, patch);
+    this.applyLiveOrDiscreteMutation(before, next, op.id);
+  }
+
+  toggleLineStroke(strokeId: string): void {
+    const st = this.activeLineStrokes().find((s) => s.id === strokeId);
+    if (!st) return;
+    this.updateLineStroke(strokeId, { enabled: st.enabled === false });
+  }
+
+  removeLineStroke(strokeId: string): void {
+    const op = this.activeLineHealOp();
+    if (!op || !this.writable()) return;
+    const before = this.ops();
+    const next = removeLineStrokeFromOp(before, op.id, strokeId);
+    if (this.selectedLineStrokeId() === strokeId) {
+      const nextOp = next.find((o) => o.id === op.id);
+      this.selectedLineStrokeId.set(readLineStrokes(nextOp).at(-1)?.id ?? null);
+    }
+    const nextSel = next.some((o) => o.id === op.id) ? op.id : null;
+    this.applyDiscreteMutation(before, next, nextSel);
+  }
+
+  clearAllLineStrokes(): void {
+    const op = this.activeLineHealOp();
+    if (!op || !this.writable()) return;
+    this.selectedLineStrokeId.set(null);
     this.removeStep(op.id);
   }
 
@@ -1746,6 +1961,8 @@ export class EditorStore {
     this.spotHealMode.set(false);
     this.selectedSpotId.set(null);
     this.spotDetecting.set(false);
+    this.lineHealMode.set(false);
+    this.selectedLineStrokeId.set(null);
   }
 
   private syncActiveMaskAfterHistory(ops: readonly EditOp[]): void {
@@ -1760,6 +1977,13 @@ export class EditorStore {
       !ops.some((o) => o.op === 'spotHeal' && readSpots(o).some((s) => s.id === selSpot))
     ) {
       this.selectedSpotId.set(null);
+    }
+    const selLine = this.selectedLineStrokeId();
+    if (
+      selLine &&
+      !ops.some((o) => o.op === 'lineHeal' && readLineStrokes(o).some((s) => s.id === selLine))
+    ) {
+      this.selectedLineStrokeId.set(null);
     }
   }
 

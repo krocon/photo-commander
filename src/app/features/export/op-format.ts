@@ -16,6 +16,7 @@ const GEOMETRY_OPS = new Set<string>([
   'flip',
   'masked',
   'spotHeal',
+  'lineHeal',
   'faceContour',
 ]);
 
@@ -95,8 +96,15 @@ export function opDisplaySummary(op: Pick<EditOpTemplate, 'op' | 'params'>): str
       const count = Array.isArray(spots) ? spots.length : 0;
       return EDITOR_TEXTS.spotCount(count);
     }
+    case 'lineHeal': {
+      const strokes = p['strokes'];
+      const count = Array.isArray(strokes) ? strokes.length : 0;
+      return EDITOR_TEXTS.lineCount(count);
+    }
     case 'skinSmooth':
       return `${EDITOR_TEXTS.percentInt(num('smoothness'))} · ${EDITOR_TEXTS.percentInt(num('texturePreserve', 65))}`;
+    case 'skinTone':
+      return `${EDITOR_TEXTS.percentInt(num('uniformity'))} · ${EDITOR_TEXTS.percentInt(num('rednessReduce'))}`;
     case 'wrinkleReduce':
       return `${EDITOR_TEXTS.percentInt(num('strength'))} · ${EDITOR_TEXTS.percentInt(num('depthProtect', 65))}`;
     case 'faceContour': {

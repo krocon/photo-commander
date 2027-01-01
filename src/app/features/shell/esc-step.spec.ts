@@ -29,9 +29,10 @@ function steps(state: Partial<EscState>): string[] {
 }
 
 describe('escStep', () => {
-  it('goes back one step per press: spotHeal, maskTool, crop, zoom, full screen, large view, selection, filter', () => {
+  it('goes back one step per press: lineHeal, spotHeal, maskTool, crop, zoom, full screen, large view, selection, filter', () => {
     const all = {
       viewer: true,
+      lineHeal: true,
       spotHeal: true,
       maskTool: true,
       crop: true,
@@ -41,6 +42,7 @@ describe('escStep', () => {
       filtered: true,
     };
     expect(steps(all)).toEqual([
+      'lineHeal',
       'spotHeal',
       'maskTool',
       'crop',
@@ -52,6 +54,7 @@ describe('escStep', () => {
     ]);
     // a browser leaves its full screen first (E8), except retouch/crop tools cancel first inside the page
     expect(steps({ ...all, host: 'web' })).toEqual([
+      'lineHeal',
       'spotHeal',
       'maskTool',
       'crop',

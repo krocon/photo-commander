@@ -8,6 +8,7 @@
 import type {
   EditOp,
   FaceContourFace,
+  LineHealStroke,
   MaskDefinition,
   MaskRetouchRole,
   MaskRole,
@@ -23,6 +24,8 @@ import {
   DEFAULT_SKIN_EDGE_PROTECT,
   DEFAULT_SKIN_RADIUS,
   DEFAULT_SKIN_TEXTURE_PRESERVE,
+  DEFAULT_SKIN_TONE_TARGET_CHROMA,
+  DEFAULT_SKIN_TONE_TARGET_HUE_RAD,
   DEFAULT_WRINKLE_COLOR_EVEN,
   DEFAULT_WRINKLE_DEPTH_PROTECT,
   DEFAULT_WRINKLE_RADIUS,
@@ -50,6 +53,8 @@ export const KNOWN_OPS = [
   'crop',
   'sharpen',
   'spotHeal',
+  'lineHeal',
+  'skinTone',
   'skinSmooth',
   'wrinkleReduce',
   'faceContour',
@@ -123,6 +128,17 @@ export function defaultParams(op: KnownOpType): Record<string, unknown> {
       return { amount: 0, radius: 1.0 };
     case 'spotHeal':
       return { spots: [] };
+    case 'lineHeal':
+      return { strokes: [] };
+    case 'skinTone':
+      return {
+        uniformity: 0,
+        rednessReduce: 0,
+        targetHueRad: DEFAULT_SKIN_TONE_TARGET_HUE_RAD,
+        targetChroma: DEFAULT_SKIN_TONE_TARGET_CHROMA,
+        hueShift: 0,
+        protectLips: true,
+      };
     case 'skinSmooth':
       return {
         smoothness: 0,
@@ -193,6 +209,10 @@ export function isNeutralParams(op: string, params: Record<string, unknown>): bo
       return n('yellowReduce') === 0 && n('redReduce') === 0 && n('lift') === 0;
     case 'spotHeal':
       return !Array.isArray(params['spots']) || params['spots'].length === 0;
+    case 'lineHeal':
+      return !Array.isArray(params['strokes']) || params['strokes'].length === 0;
+    case 'skinTone':
+      return n('uniformity') === 0 && n('rednessReduce') === 0;
     case 'skinSmooth':
       return n('smoothness') === 0 && n('colorEvenness') === 0 && n('shineReduce') === 0;
     case 'wrinkleReduce':
@@ -666,7 +686,8 @@ export function upsertMaskSubOp(
     const neutral = isNeutralParams(subOpType, params);
     const keepNeutralTeeth =
       (op.params['role'] === 'teeth' && subOpType === 'neutralize') ||
-      (op.params['retouchRole'] === 'skin' && subOpType === 'skinSmooth') ||
+      (op.params['retouchRole'] === 'skin' &&
+        (subOpType === 'skinSmooth' || subOpType === 'skinTone')) ||
       (op.params['retouchRole'] === 'wrinkles' && subOpType === 'wrinkleReduce') ||
       (op.params['retouchRole'] === 'underEyes' &&
         (subOpType === 'skinSmooth' || subOpType === 'neutralize'));
@@ -737,10 +758,19 @@ export function readContourFaces(op: EditOp | null | undefined): readonly FaceCo
  */
 export function portraitSlotKey(op: EditOp): string | null {
   if (op.op === 'spotHeal') return 'spotHeal';
+  if (op.op === 'lineHeal') return 'lineHeal';
   if (op.op === 'faceContour') return 'faceContour';
   if (op.op === 'masked') {
     const rr = op.params['retouchRole'];
-    if (typeof rr === 'string' && rr.length > 0) return `masked:rr:${rr}`;
+    if (typeof rr === 'string' && rr.length > 0) {
+      if (rr === 'skin') {
+        const subs = readMaskSubOps(op);
+        if (subs.some((s) => s.op === 'skinTone') && !subs.some((s) => s.op === 'skinSmooth')) {
+          return 'masked:rr:skinTone';
+        }
+      }
+      return `masked:rr:${rr}`;
+    }
     const role = op.params['role'];
     if (role === 'teeth' || role === 'eyes') return `masked:role:${role}`;
   }
@@ -783,6 +813,11 @@ export function mergePortraitOpsCanonical(
 export function insertCanonicalRetouchOp(ops: readonly EditOp[], created: EditOp): EditOp[] {
   let insertAt = ops.length;
   if (created.op === 'spotHeal') {
+    const firstLater = ops.findIndex(
+      (o) => o.op === 'lineHeal' || o.op === 'masked' || o.op === 'faceContour' || o.op === 'crop',
+    );
+    if (firstLater >= 0) insertAt = firstLater;
+  } else if (created.op === 'lineHeal') {
     const firstLater = ops.findIndex(
       (o) => o.op === 'masked' || o.op === 'faceContour' || o.op === 'crop',
     );
@@ -867,6 +902,106 @@ export function removeSpotFromOp(ops: readonly EditOp[], opId: string, spotId: s
     const remaining = readSpots(o).filter((s) => s.id !== spotId);
     if (remaining.length > 0) {
       out.push({ ...o, params: { ...o.params, spots: remaining } });
+    }
+  }
+  return out;
+}
+
+// ---- Line Heal immutable helpers (`A80`, `E50`) --------------------------------------------
+
+let lineStrokeIdCounter = 0;
+
+/** Generates a unique stroke ID (`lh_<base36>`) inside a `lineHeal` op's `strokes` array. */
+export function nextLineStrokeId(existing: readonly LineHealStroke[] = []): string {
+  const used = new Set(existing.map((s) => s.id));
+  for (let i = 0; i < 10_000; i++) {
+    lineStrokeIdCounter += 1;
+    const candidate = `lh_${lineStrokeIdCounter.toString(36)}`;
+    if (!used.has(candidate)) return candidate;
+  }
+  return `lh_${Date.now().toString(36)}`;
+}
+
+export function readLineStrokes(op: EditOp | null | undefined): readonly LineHealStroke[] {
+  if (!op || op.op !== 'lineHeal') return [];
+  const raw = op.params['strokes'];
+  return Array.isArray(raw) ? (raw as LineHealStroke[]) : [];
+}
+
+export function appendLineStrokeToChain(
+  ops: readonly EditOp[],
+  stroke: LineHealStroke,
+  label?: string,
+): { readonly ops: EditOp[]; readonly opId: string; readonly strokeId: string } {
+  const idx = ops.findIndex((o) => o.op === 'lineHeal');
+  if (idx >= 0) {
+    const existing = ops[idx];
+    const current = readLineStrokes(existing);
+    if (current.length >= 64) {
+      return { ops: [...ops], opId: existing.id, strokeId: current.at(-1)?.id ?? stroke.id };
+    }
+    const id =
+      stroke.id && !current.some((s) => s.id === stroke.id) ? stroke.id : nextLineStrokeId(current);
+    const nextStroke: LineHealStroke = { ...structuredClone(stroke), id };
+    const updated: EditOp = {
+      ...existing,
+      enabled: true,
+      params: { ...existing.params, strokes: [...current, nextStroke] },
+    };
+    return {
+      ops: ops.map((o, i) => (i === idx ? updated : o)),
+      opId: existing.id,
+      strokeId: id,
+    };
+  }
+  const strokeId = stroke.id || nextLineStrokeId();
+  const created: EditOp = {
+    id: nextOpId(ops),
+    op: 'lineHeal',
+    enabled: true,
+    ...(label ? { label } : {}),
+    params: { strokes: [{ ...structuredClone(stroke), id: strokeId }] },
+  };
+  return {
+    ops: insertCanonicalRetouchOp(ops, created),
+    opId: created.id,
+    strokeId,
+  };
+}
+
+export function updateLineStrokeInOp(
+  ops: readonly EditOp[],
+  opId: string,
+  strokeId: string,
+  patch: Partial<LineHealStroke>,
+): EditOp[] {
+  return ops.map((o) => {
+    if (o.id !== opId || o.op !== 'lineHeal') return o;
+    const strokes = readLineStrokes(o);
+    return {
+      ...o,
+      params: {
+        ...o.params,
+        strokes: strokes.map((s) => (s.id === strokeId ? { ...s, ...structuredClone(patch) } : s)),
+      },
+    };
+  });
+}
+
+export function removeLineStrokeFromOp(
+  ops: readonly EditOp[],
+  opId: string,
+  strokeId: string,
+): EditOp[] {
+  const out: EditOp[] = [];
+  for (const o of ops) {
+    if (o.id !== opId || o.op !== 'lineHeal') {
+      out.push(o);
+      continue;
+    }
+    const remaining = readLineStrokes(o).filter((s) => s.id !== strokeId);
+    if (remaining.length > 0) {
+      out.push({ ...o, params: { ...o.params, strokes: remaining } });
     }
   }
   return out;

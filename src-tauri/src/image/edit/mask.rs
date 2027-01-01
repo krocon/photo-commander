@@ -66,6 +66,13 @@ impl PixelBounds {
     }
 }
 
+#[derive(Debug, Clone, Copy)]
+struct PreparedAutoMask {
+    strength_t: f32,
+    ref_lab: [f32; 3],
+    inv_2_tol_sq: f32,
+}
+
 enum PreparedShapeKind {
     Polygon {
         points: Vec<[f32; 2]>,
@@ -75,6 +82,7 @@ enum PreparedShapeKind {
         points: Vec<[f32; 2]>,
         radius: f32,
         r_in: f32,
+        auto_mask: Option<PreparedAutoMask>,
     },
     Radial {
         center: [f32; 2],
@@ -136,6 +144,7 @@ impl PreparedShape {
                 points,
                 radius,
                 softness,
+                auto_mask,
             } => {
                 let mut min_x = f32::INFINITY;
                 let mut max_x = f32::NEG_INFINITY;
@@ -154,11 +163,23 @@ impl PreparedShape {
                     })
                     .collect();
                 let pad = *radius + 1e-5;
+                let prepared_am = auto_mask.and_then(|am| {
+                    if am.strength > 0.0 {
+                        Some(PreparedAutoMask {
+                            strength_t: (am.strength / 100.0).clamp(0.0, 1.0),
+                            ref_lab: am.ref_lab,
+                            inv_2_tol_sq: 1.0 / (2.0 * am.tolerance * am.tolerance),
+                        })
+                    } else {
+                        None
+                    }
+                });
                 (
                     PreparedShapeKind::Brush {
                         points: scaled,
                         radius: *radius,
                         r_in: *radius * (1.0 - *softness),
+                        auto_mask: prepared_am,
                     },
                     Some(AspectBox {
                         min_x: min_x - pad,
@@ -223,7 +244,7 @@ impl PreparedShape {
     }
 
     #[inline]
-    fn eval(&self, px: f32, py: f32) -> f32 {
+    fn eval(&self, px: f32, py: f32, pixel_lab: Option<[f32; 3]>) -> f32 {
         if let Some(b) = self.bounds
             && !b.contains(px, py)
         {
@@ -237,7 +258,21 @@ impl PreparedShape {
                 points,
                 radius,
                 r_in,
-            } => eval_brush_sdf(points, *radius, *r_in, px, py),
+                auto_mask,
+            } => {
+                let mut s = eval_brush_sdf(points, *radius, *r_in, px, py);
+                if s > 0.0
+                    && let (Some(am), Some(lab)) = (auto_mask, pixel_lab)
+                {
+                    let dl = lab[0] - am.ref_lab[0];
+                    let da = lab[1] - am.ref_lab[1];
+                    let db = lab[2] - am.ref_lab[2];
+                    let dist_sq = dl * dl + da * da + db * db;
+                    let edge_w = (-dist_sq * am.inv_2_tol_sq).exp();
+                    s *= 1.0 + (edge_w - 1.0) * am.strength_t;
+                }
+                s
+            }
             PreparedShapeKind::Radial {
                 center,
                 inv_ax,
@@ -277,6 +312,7 @@ pub struct PreparedMask {
     height: usize,
     inv_long_side: f32,
     shapes: Vec<PreparedShape>,
+    has_auto_mask: bool,
     invert: bool,
     opacity_scale: f32,
     range: Option<OklabRange>,
@@ -319,11 +355,22 @@ impl PreparedMask {
             return None;
         }
 
+        let has_auto_mask = shapes.iter().any(|s| {
+            matches!(
+                s.kind,
+                PreparedShapeKind::Brush {
+                    auto_mask: Some(_),
+                    ..
+                }
+            )
+        });
+
         Some(Self {
             width: w,
             height: h,
             inv_long_side: 1.0 / long_side,
             shapes,
+            has_auto_mask,
             invert,
             opacity_scale: (opacity / 100.0).clamp(0.0, 1.0),
             range: active_range,
@@ -338,11 +385,16 @@ impl PreparedMask {
     /// Evaluates the geometric mask `m` at pixel `(x, y)` in `[0.0, 1.0]`.
     #[inline]
     pub fn eval_geo(&self, x: usize, y: usize) -> f32 {
+        self.eval_geo_with_lab(x, y, None)
+    }
+
+    #[inline]
+    fn eval_geo_with_lab(&self, x: usize, y: usize, pixel_lab: Option<[f32; 3]>) -> f32 {
         let px = (x as f32 + 0.5) * self.inv_long_side;
         let py = (y as f32 + 0.5) * self.inv_long_side;
         let mut m: f32 = if self.shapes.is_empty() { 1.0 } else { 0.0 };
         for shape in &self.shapes {
-            let s = shape.eval(px, py);
+            let s = shape.eval(px, py, pixel_lab);
             let v = (s * shape.strength).clamp(0.0, 1.0);
             match shape.mode {
                 MaskCombineMode::Add => m = m.max(v),
@@ -354,15 +406,20 @@ impl PreparedMask {
     }
 
     /// Evaluates the effective mask weight `w_eff = m * w_range * (opacity / 100)` at pixel
-    /// `(x, y)` with input linear RGB pixel `c_in` (Design 009 §4.3).
+    /// `(x, y)` with input linear RGB pixel `c_in` (Design 009 §4.3, Design 011 §3.3).
     #[inline]
     pub fn eval_weight(&self, x: usize, y: usize, c_in: [f32; 3]) -> f32 {
-        let m = self.eval_geo(x, y);
+        let lab = if self.has_auto_mask {
+            Some(linear_rgb_to_oklab(c_in))
+        } else {
+            None
+        };
+        let m = self.eval_geo_with_lab(x, y, lab);
         if m <= 0.0 {
             return 0.0;
         }
         let w_range = match &self.range {
-            Some(r) => eval_oklab_range(c_in, r),
+            Some(r) => eval_oklab_range_lab(lab.unwrap_or_else(|| linear_rgb_to_oklab(c_in)), r),
             None => 1.0,
         };
         m * w_range * self.opacity_scale
@@ -372,7 +429,12 @@ impl PreparedMask {
 /// Evaluates `OklabRange` gating weight `w_range` in `[0.0, 1.0]` for input linear RGB `c_in`.
 #[inline]
 pub fn eval_oklab_range(c_in: [f32; 3], range: &OklabRange) -> f32 {
-    let [ok_l, ok_a, ok_b] = linear_rgb_to_oklab(c_in);
+    eval_oklab_range_lab(linear_rgb_to_oklab(c_in), range)
+}
+
+#[inline]
+fn eval_oklab_range_lab(lab: [f32; 3], range: &OklabRange) -> f32 {
+    let [ok_l, ok_a, ok_b] = lab;
     let mut w = 1.0f32;
     if let Some(band) = &range.l {
         w *= eval_range_band(ok_l, band);
@@ -1077,5 +1139,43 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn brush_auto_mask_protects_contrasting_hair_edge() {
+        let skin_rgb = [0.62f32, 0.38, 0.25];
+        let hair_rgb = [0.02f32, 0.015, 0.012];
+        let ref_lab = linear_rgb_to_oklab(skin_rgb);
+
+        let mask_def = MaskDefinition {
+            shapes: vec![MaskShape {
+                id: "b_am".into(),
+                enabled: true,
+                mode: MaskCombineMode::Add,
+                strength: 1.0,
+                kind: MaskShapeKind::Brush {
+                    points: vec![[0.2, 0.5], [0.8, 0.5]],
+                    radius: 0.2,
+                    softness: 0.2,
+                    auto_mask: Some(super::super::ops::BrushAutoMask {
+                        strength: 100.0,
+                        ref_lab,
+                        tolerance: 0.14,
+                    }),
+                },
+            }],
+            range: None,
+        };
+        let prep = PreparedMask::prepare(&mask_def, 100.0, false, 32, 32).unwrap();
+        let w_skin = prep.eval_weight(16, 16, skin_rgb);
+        let w_hair = prep.eval_weight(16, 16, hair_rgb);
+        assert!(
+            w_skin > 0.99,
+            "matching skin color must get full brush weight, got {w_skin}"
+        );
+        assert!(
+            w_hair < 0.05,
+            "contrasting dark hair must be protected by autoMask, got {w_hair}"
+        );
     }
 }

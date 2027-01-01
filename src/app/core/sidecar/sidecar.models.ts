@@ -52,7 +52,7 @@ export interface EditOp {
 export type MaskRole = 'teeth' | 'eyes' | 'sky' | 'custom';
 /** Optional fine-grained portrait retouch role on a `masked` op (`A77`, excluded from `editHash`). */
 export type MaskRetouchRole =
-  'skin' | 'underEyes' | 'wrinkles' | 'iris' | 'lips' | 'dodge' | 'burn';
+  'skin' | 'underEyes' | 'wrinkles' | 'iris' | 'lips' | 'dodge' | 'burn' | 'glasses' | 'catchlight';
 export type MaskCombineMode = 'add' | 'subtract' | 'intersect';
 
 export interface MaskShapeBase {
@@ -68,11 +68,18 @@ export interface MaskPolygonShape extends MaskShapeBase {
   readonly feather?: number;
 }
 
+export interface BrushAutoMask {
+  readonly strength: number;
+  readonly refLab: readonly [number, number, number];
+  readonly tolerance: number;
+}
+
 export interface MaskBrushShape extends MaskShapeBase {
   readonly kind: 'brush';
   readonly points: readonly (readonly [number, number])[];
   readonly radius: number;
   readonly softness?: number;
+  readonly autoMask?: BrushAutoMask | null;
 }
 
 export interface MaskRadialShape extends MaskShapeBase {
@@ -144,6 +151,30 @@ export interface SpotHealEntry {
 
 export interface SpotHealOpParams {
   readonly spots: readonly SpotHealEntry[];
+}
+
+export interface LineHealStroke {
+  readonly id: string;
+  readonly enabled?: boolean;
+  readonly mode?: SpotHealMode;
+  readonly points: readonly (readonly [number, number])[];
+  readonly offset: readonly [number, number];
+  readonly width: number;
+  readonly feather?: number;
+  readonly opacity?: number;
+}
+
+export interface LineHealOpParams {
+  readonly strokes: readonly LineHealStroke[];
+}
+
+export interface SkinToneOpParams {
+  readonly uniformity?: number;
+  readonly rednessReduce?: number;
+  readonly targetHueRad?: number;
+  readonly targetChroma?: number;
+  readonly hueShift?: number;
+  readonly protectLips?: boolean;
 }
 
 export interface SkinSmoothOpParams {
@@ -218,8 +249,11 @@ export type MaskTarget =
   | 'teeth'
   | 'eyes'
   | 'iris'
+  | 'glasses'
+  | 'catchlight'
   | 'blemishes'
   | 'skin'
+  | 'skinTone'
   | 'underEyes'
   | 'wrinkles'
   | 'faceContour'

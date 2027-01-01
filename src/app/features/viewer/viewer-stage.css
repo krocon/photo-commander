@@ -159,7 +159,8 @@ app-viewer-stage {
   }
 
   .mask-host,
-  .spot-host {
+  .spot-host,
+  .line-host {
     position: absolute;
     z-index: 4;
     pointer-events: none;

@@ -120,4 +120,55 @@ describe('MaskOverlay', () => {
     el.dispatchEvent(new WheelEvent('wheel', { deltaY: -120, altKey: true, cancelable: true }));
     expect(editor.brushRadius()).toBeGreaterThan(before);
   });
+
+  it('captures live source Oklab refLab when Brush Auto-Mask is enabled (M2, A82, E52)', async () => {
+    const { fixture, el, editor } = await setup();
+    const sampledCalls: [number, number][] = [];
+    fixture.componentRef.setInput('sampleLabAt', (nx: number, ny: number) => {
+      sampledCalls.push([nx, ny]);
+      return [0.68, 0.08, 0.06] as const;
+    });
+    editor.createBrushMask();
+    editor.setBrushAutoMask(true);
+    editor.setBrushAutoMaskStrength(85);
+    editor.setBrushAutoMaskTolerance(0.12);
+    fixture.detectChanges();
+
+    el.dispatchEvent(
+      new PointerEvent('pointerdown', {
+        pointerId: 2,
+        button: 0,
+        clientX: 150,
+        clientY: 200,
+        bubbles: true,
+      }),
+    );
+    el.dispatchEvent(
+      new PointerEvent('pointermove', {
+        pointerId: 2,
+        clientX: 250,
+        clientY: 200,
+        bubbles: true,
+      }),
+    );
+    el.dispatchEvent(
+      new PointerEvent('pointerup', {
+        pointerId: 2,
+        clientX: 250,
+        clientY: 200,
+        bubbles: true,
+      }),
+    );
+    fixture.detectChanges();
+
+    expect(sampledCalls).toEqual([[0.3, 0.5]]);
+    const shapes = readMaskShapes(editor.activeMask()!);
+    expect(shapes).toHaveLength(1);
+    const stroke = shapes[0] as MaskBrushShape;
+    expect(stroke.autoMask).toEqual({
+      strength: 85,
+      refLab: [0.68, 0.08, 0.06],
+      tolerance: 0.12,
+    });
+  });
 });
