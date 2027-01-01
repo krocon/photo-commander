@@ -1,0 +1,592 @@
+<!-- Quick-start creation buttons (E35) -->
+<div class="quick-grid">
+  <button
+    #firstBtn
+    type="button"
+    class="btn quick-btn"
+    [class.primary]="editor.maskTool() === 'teethSeed'"
+    [disabled]="!editor.writable() || editor.maskDetecting()"
+    (click)="
+      editor.maskTool() === 'teethSeed' ? editor.exitMaskTool() : editor.startTeethSeed(null)
+    "
+  >
+    <app-icon name="sparkle" [size]="14" />
+    <span>+ {{ t.maskAddTeeth }}</span>
+  </button>
+  <button
+    type="button"
+    class="btn quick-btn"
+    [disabled]="!editor.writable() || editor.maskDetecting()"
+    (click)="editor.createBrushMask()"
+  >
+    <app-icon name="brush" [size]="14" />
+    <span>+ {{ t.maskAddBrush }}</span>
+  </button>
+  <button
+    type="button"
+    class="btn quick-btn"
+    [disabled]="!editor.writable() || editor.maskDetecting()"
+    (click)="editor.createRadialMask()"
+  >
+    <app-icon name="radial" [size]="14" />
+    <span>+ {{ t.maskAddRadial }}</span>
+  </button>
+  <button
+    type="button"
+    class="btn quick-btn"
+    [disabled]="!editor.writable() || editor.maskDetecting()"
+    (click)="editor.createLinearMask()"
+  >
+    <app-icon name="gradient" [size]="14" />
+    <span>+ {{ t.maskAddLinear }}</span>
+  </button>
+</div>
+
+@if (editor.maskDetecting()) {
+  <p class="status-note" aria-live="polite">{{ t.maskDetecting }}</p>
+}
+
+@if (editor.maskOps().length === 0) {
+  <p class="empty-note">{{ t.maskEmpty }}</p>
+} @else {
+  <!-- Overlay toggle & color style cycle (E37) -->
+  <div class="overlay-bar">
+    <button
+      type="button"
+      class="btn quiet overlay-toggle"
+      [attr.aria-pressed]="editor.maskOverlayVisible()"
+      (click)="editor.toggleMaskOverlay()"
+    >
+      <app-icon name="mask" [size]="14" />
+      <span>{{ t.maskOverlayToggle }} (O)</span>
+    </button>
+    <button
+      type="button"
+      class="btn quiet style-btn"
+      [title]="t.maskOverlayCycle"
+      [attr.aria-label]="t.maskOverlayCycle + ': ' + overlayStyleLabel()"
+      (click)="editor.cycleMaskOverlayStyle()"
+    >
+      <span
+        class="swatch"
+        [class]="'swatch swatch-' + editor.maskOverlayStyle()"
+        aria-hidden="true"
+      ></span>
+      <span>{{ overlayStyleLabel() }}</span>
+    </button>
+  </div>
+
+  <!-- Mask list (E35, E39) -->
+  <ul class="mask-list" role="list">
+    @for (mask of editor.maskOps(); track mask.id; let idx = $index) {
+      <li class="mask-item" [class.selected]="editor.activeMaskId() === mask.id">
+        <button
+          type="button"
+          class="btn quiet icon-sm"
+          [disabled]="!editor.writable()"
+          [attr.aria-pressed]="mask.enabled"
+          [attr.aria-label]="mask.enabled ? t.disableStep : t.enableStep"
+          (click)="editor.toggleStep(mask.id)"
+        >
+          <app-icon [name]="mask.enabled ? 'eye' : 'eyeOff'" [size]="14" />
+        </button>
+
+        @if (renamingId() === mask.id) {
+          <input
+            type="text"
+            class="input rename-input"
+            [attr.aria-label]="t.maskRename"
+            [value]="renameDraft()"
+            (input)="renameDraft.set($any($event.target).value)"
+            (keydown.enter)="commitRename(mask.id)"
+            (keydown.escape)="cancelRename()"
+            (blur)="commitRename(mask.id)"
+          />
+        } @else {
+          <button
+            type="button"
+            class="mask-select"
+            [class.disabled-mask]="!mask.enabled"
+            (click)="editor.selectMask(mask.id)"
+            (dblclick)="startRename(mask, idx)"
+          >
+            {{ maskDisplayName(mask, idx) }}
+          </button>
+        }
+
+        <button
+          type="button"
+          class="btn quiet icon-sm"
+          [disabled]="!editor.writable()"
+          [attr.aria-label]="t.maskDelete"
+          [title]="t.maskDelete"
+          (click)="editor.deleteMask(mask.id)"
+        >
+          <app-icon name="trash" [size]="14" />
+        </button>
+      </li>
+    }
+  </ul>
+
+  <!-- Active mask controls -->
+  @if (activeMask(); as mask) {
+    <div class="mask-detail">
+      <!-- Interactive tools for selected mask (E38) -->
+      @if (editor.writable()) {
+        <div class="tool-bar" role="group" [attr.aria-label]="t.sectionMasks">
+          <button
+            type="button"
+            class="btn quiet tool-btn"
+            [attr.aria-pressed]="editor.maskTool() === 'brushAdd'"
+            [title]="t.maskToolBrushAdd"
+            (click)="editor.setMaskTool(editor.maskTool() === 'brushAdd' ? 'none' : 'brushAdd')"
+          >
+            <app-icon name="brush" [size]="14" />
+            <span>+</span>
+          </button>
+          <button
+            type="button"
+            class="btn quiet tool-btn"
+            [attr.aria-pressed]="editor.maskTool() === 'brushSubtract'"
+            [title]="t.maskToolBrushSub"
+            (click)="
+              editor.setMaskTool(editor.maskTool() === 'brushSubtract' ? 'none' : 'brushSubtract')
+            "
+          >
+            <app-icon name="eraser" [size]="14" />
+            <span>−</span>
+          </button>
+          @if (isTeethMask()) {
+            <button
+              type="button"
+              class="btn quiet tool-btn"
+              [attr.aria-pressed]="
+                editor.maskTool() === 'teethSeed' && editor.teethSeedTargetMaskId() === mask.id
+              "
+              [title]="t.maskToolTeethAdd"
+              (click)="
+                editor.maskTool() === 'teethSeed'
+                  ? editor.exitMaskTool()
+                  : editor.startTeethSeed(mask.id)
+              "
+            >
+              <app-icon name="sparkle" [size]="14" />
+            </button>
+          }
+          @if (hasRadialShape()) {
+            <button
+              type="button"
+              class="btn quiet tool-btn"
+              [attr.aria-pressed]="editor.maskTool() === 'radial'"
+              [title]="t.maskToolEditHandle"
+              (click)="editor.setMaskTool(editor.maskTool() === 'radial' ? 'none' : 'radial')"
+            >
+              <app-icon name="radial" [size]="14" />
+            </button>
+          }
+          @if (hasLinearShape()) {
+            <button
+              type="button"
+              class="btn quiet tool-btn"
+              [attr.aria-pressed]="editor.maskTool() === 'linear'"
+              [title]="t.maskToolEditHandle"
+              (click)="editor.setMaskTool(editor.maskTool() === 'linear' ? 'none' : 'linear')"
+            >
+              <app-icon name="gradient" [size]="14" />
+            </button>
+          }
+          @if (editor.maskTool() !== 'none') {
+            <button type="button" class="btn primary done-btn" (click)="editor.exitMaskTool()">
+              {{ t.maskToolDone }}
+            </button>
+          }
+        </div>
+      }
+
+      @if (brushToolActive()) {
+        <div class="brush-opts">
+          <div class="slider-row">
+            <div class="slider-meta">
+              <label for="pc-mask-brush-size">{{ t.maskBrushSize }}</label>
+              <span class="val">{{ brushSizeUnits() }}</span>
+            </div>
+            <input
+              id="pc-mask-brush-size"
+              type="range"
+              min="2"
+              max="150"
+              step="1"
+              [value]="brushSizeUnits()"
+              (input)="onBrushSizeInput($event)"
+            />
+          </div>
+          <div class="slider-row">
+            <div class="slider-meta">
+              <label for="pc-mask-brush-soft">{{ t.maskBrushSoftness }}</label>
+              <span class="val">{{ t.percentInt(brushSoftPct()) }}</span>
+            </div>
+            <input
+              id="pc-mask-brush-soft"
+              type="range"
+              min="0"
+              max="100"
+              step="1"
+              [value]="brushSoftPct()"
+              (input)="onBrushSoftnessInput($event)"
+            />
+          </div>
+        </div>
+      }
+
+      <!-- Specialized 3-slider Teeth UX (E36) -->
+      @if (isTeethMask()) {
+        @let np = neutralizeParams();
+        <div class="teeth-sliders">
+          <div class="slider-row">
+            <div class="slider-meta">
+              <label
+                for="pc-mask-yellow"
+                [title]="t.doubleClickReset"
+                (dblclick)="resetNeutralize('yellowReduce', 35)"
+              >
+                {{ t.maskTeethYellow }}
+              </label>
+              <span class="val" (dblclick)="resetNeutralize('yellowReduce', 35)">
+                {{ t.percentInt(np.yellowReduce) }}
+              </span>
+            </div>
+            <input
+              id="pc-mask-yellow"
+              type="range"
+              min="0"
+              max="100"
+              step="1"
+              [value]="np.yellowReduce"
+              [disabled]="!editor.writable()"
+              (pointerdown)="editor.beginGesture()"
+              (pointerup)="editor.commitGesture()"
+              (pointercancel)="editor.commitGesture()"
+              (input)="onNeutralizeInput('yellowReduce', $event)"
+              (dblclick)="resetNeutralize('yellowReduce', 35)"
+            />
+          </div>
+
+          <div class="slider-row">
+            <div class="slider-meta">
+              <label
+                for="pc-mask-lift"
+                [title]="t.doubleClickReset"
+                (dblclick)="resetNeutralize('lift', 15)"
+              >
+                {{ t.maskTeethLift }}
+              </label>
+              <span class="val" (dblclick)="resetNeutralize('lift', 15)">
+                {{ t.signedInt(np.lift) }}
+              </span>
+            </div>
+            <input
+              id="pc-mask-lift"
+              type="range"
+              min="-50"
+              max="100"
+              step="1"
+              [value]="np.lift"
+              [disabled]="!editor.writable()"
+              (pointerdown)="editor.beginGesture()"
+              (pointerup)="editor.commitGesture()"
+              (pointercancel)="editor.commitGesture()"
+              (input)="onNeutralizeInput('lift', $event)"
+              (dblclick)="resetNeutralize('lift', 15)"
+            />
+          </div>
+
+          <div class="slider-row">
+            <div class="slider-meta">
+              <label
+                for="pc-mask-warmth"
+                [title]="t.doubleClickReset"
+                (dblclick)="resetNeutralize('warmthPreserve', 40)"
+              >
+                {{ t.maskTeethWarmth }}
+              </label>
+              <span class="val" (dblclick)="resetNeutralize('warmthPreserve', 40)">
+                {{ t.percentInt(np.warmthPreserve) }}
+              </span>
+            </div>
+            <input
+              id="pc-mask-warmth"
+              type="range"
+              min="0"
+              max="100"
+              step="1"
+              [value]="np.warmthPreserve"
+              [disabled]="!editor.writable()"
+              (pointerdown)="editor.beginGesture()"
+              (pointerup)="editor.commitGesture()"
+              (pointercancel)="editor.commitGesture()"
+              (input)="onNeutralizeInput('warmthPreserve', $event)"
+              (dblclick)="resetNeutralize('warmthPreserve', 40)"
+            />
+          </div>
+        </div>
+      }
+
+      <!-- Opacity & Invert -->
+      <div class="slider-row">
+        <div class="slider-meta">
+          <label for="pc-mask-opacity" [title]="t.doubleClickReset" (dblclick)="resetOpacity()">
+            {{ t.maskOpacity }}
+          </label>
+          <span class="val" (dblclick)="resetOpacity()">{{ t.percentInt(activeOpacity()) }}</span>
+        </div>
+        <input
+          id="pc-mask-opacity"
+          type="range"
+          min="0"
+          max="100"
+          step="1"
+          [value]="activeOpacity()"
+          [disabled]="!editor.writable()"
+          (pointerdown)="editor.beginGesture()"
+          (pointerup)="editor.commitGesture()"
+          (pointercancel)="editor.commitGesture()"
+          (input)="onOpacityInput($event)"
+          (dblclick)="resetOpacity()"
+        />
+      </div>
+
+      <label class="toggle-row">
+        <input
+          type="checkbox"
+          [checked]="activeInvert()"
+          [disabled]="!editor.writable()"
+          (change)="toggleInvert()"
+        />
+        <span>{{ t.maskInvert }}</span>
+      </label>
+
+      <!-- Generic local adjustments (always expanded for custom masks; collapsible for teeth) -->
+      @if (!isTeethMask()) {
+        <div class="local-sliders">
+          @for (s of localSliders; track s.op + s.paramKey) {
+            @let val = localSliderValue(s);
+            <div class="slider-row">
+              <div class="slider-meta">
+                <label
+                  [for]="'pc-mloc-' + s.op + '-' + s.paramKey"
+                  [title]="t.doubleClickReset"
+                  (dblclick)="resetLocalSlider(s)"
+                >
+                  {{ t[s.labelKey] }}
+                </label>
+                <span class="val" (dblclick)="resetLocalSlider(s)">
+                  {{ formatLocalSlider(s, val) }}
+                </span>
+              </div>
+              <input
+                type="range"
+                [id]="'pc-mloc-' + s.op + '-' + s.paramKey"
+                [min]="s.min"
+                [max]="s.max"
+                [step]="s.step"
+                [value]="val"
+                [disabled]="!editor.writable()"
+                (pointerdown)="editor.beginGesture()"
+                (pointerup)="editor.commitGesture()"
+                (pointercancel)="editor.commitGesture()"
+                (input)="onLocalSliderInput(s, $event)"
+                (dblclick)="resetLocalSlider(s)"
+              />
+            </div>
+          }
+        </div>
+      } @else {
+        <button
+          type="button"
+          class="sub-head"
+          [attr.aria-expanded]="moreOpen()"
+          (click)="moreOpen.set(!moreOpen())"
+        >
+          <app-icon [name]="moreOpen() ? 'expanded' : 'collapsed'" [size]="12" />
+          <span>{{ t.maskMoreAdjustments }}</span>
+        </button>
+        @if (moreOpen()) {
+          <div class="local-sliders">
+            @for (s of localSliders; track s.op + s.paramKey) {
+              @let val = localSliderValue(s);
+              <div class="slider-row">
+                <div class="slider-meta">
+                  <label
+                    [for]="'pc-mloc-t-' + s.op + '-' + s.paramKey"
+                    [title]="t.doubleClickReset"
+                    (dblclick)="resetLocalSlider(s)"
+                  >
+                    {{ t[s.labelKey] }}
+                  </label>
+                  <span class="val" (dblclick)="resetLocalSlider(s)">
+                    {{ formatLocalSlider(s, val) }}
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  [id]="'pc-mloc-t-' + s.op + '-' + s.paramKey"
+                  [min]="s.min"
+                  [max]="s.max"
+                  [step]="s.step"
+                  [value]="val"
+                  [disabled]="!editor.writable()"
+                  (pointerdown)="editor.beginGesture()"
+                  (pointerup)="editor.commitGesture()"
+                  (pointercancel)="editor.commitGesture()"
+                  (input)="onLocalSliderInput(s, $event)"
+                  (dblclick)="resetLocalSlider(s)"
+                />
+              </div>
+            }
+          </div>
+        }
+      }
+
+      <!-- Collapsible Oklab Range Gate (E36) -->
+      <button
+        type="button"
+        class="sub-head"
+        [attr.aria-expanded]="rangeOpen()"
+        (click)="rangeOpen.set(!rangeOpen())"
+      >
+        <app-icon [name]="rangeOpen() ? 'expanded' : 'collapsed'" [size]="12" />
+        <span>{{ t.maskRangeGate }}</span>
+      </button>
+      @if (rangeOpen()) {
+        <div class="range-box">
+          <div class="slider-row">
+            <div class="slider-meta">
+              <label for="pc-mr-lmin">{{ t.maskRangeLMin }}</label>
+              <span class="val">{{ t.decimal3(rangeBandVal('l', 'min', 0)) }}</span>
+            </div>
+            <input
+              id="pc-mr-lmin"
+              type="range"
+              min="0"
+              max="1"
+              step="0.01"
+              [value]="rangeBandVal('l', 'min', 0)"
+              [disabled]="!editor.writable()"
+              (pointerdown)="editor.beginGesture()"
+              (pointerup)="editor.commitGesture()"
+              (pointercancel)="editor.commitGesture()"
+              (input)="onRangeInput('l', 'min', $event)"
+            />
+          </div>
+          <div class="slider-row">
+            <div class="slider-meta">
+              <label for="pc-mr-lmax">{{ t.maskRangeLMax }}</label>
+              <span class="val">{{ t.decimal3(rangeBandVal('l', 'max', 1)) }}</span>
+            </div>
+            <input
+              id="pc-mr-lmax"
+              type="range"
+              min="0"
+              max="1"
+              step="0.01"
+              [value]="rangeBandVal('l', 'max', 1)"
+              [disabled]="!editor.writable()"
+              (pointerdown)="editor.beginGesture()"
+              (pointerup)="editor.commitGesture()"
+              (pointercancel)="editor.commitGesture()"
+              (input)="onRangeInput('l', 'max', $event)"
+            />
+          </div>
+          <div class="slider-row">
+            <div class="slider-meta">
+              <label for="pc-mr-amax">{{ t.maskRangeAMax }}</label>
+              <span class="val">{{ t.decimal3(rangeBandVal('a', 'max', 0.25)) }}</span>
+            </div>
+            <input
+              id="pc-mr-amax"
+              type="range"
+              min="-0.2"
+              max="0.3"
+              step="0.005"
+              [value]="rangeBandVal('a', 'max', 0.25)"
+              [disabled]="!editor.writable()"
+              (pointerdown)="editor.beginGesture()"
+              (pointerup)="editor.commitGesture()"
+              (pointercancel)="editor.commitGesture()"
+              (input)="onRangeInput('a', 'max', $event)"
+            />
+          </div>
+          <div class="slider-row">
+            <div class="slider-meta">
+              <label for="pc-mr-bmax">{{ t.maskRangeBMax }}</label>
+              <span class="val">{{ t.decimal3(rangeBandVal('b', 'max', 0.3)) }}</span>
+            </div>
+            <input
+              id="pc-mr-bmax"
+              type="range"
+              min="-0.3"
+              max="0.3"
+              step="0.005"
+              [value]="rangeBandVal('b', 'max', 0.3)"
+              [disabled]="!editor.writable()"
+              (pointerdown)="editor.beginGesture()"
+              (pointerup)="editor.commitGesture()"
+              (pointercancel)="editor.commitGesture()"
+              (input)="onRangeInput('b', 'max', $event)"
+            />
+          </div>
+          <button
+            type="button"
+            class="btn quiet range-reset"
+            [disabled]="!editor.writable()"
+            (click)="clearRange()"
+          >
+            {{ t.maskRangeReset }}
+          </button>
+        </div>
+      }
+
+      <!-- Regions & strokes list with stage hover preview (E39) -->
+      @if (activeShapes().length > 0) {
+        <div class="shapes-block">
+          <span class="shapes-heading">{{ t.maskShapesHeading }}</span>
+          <ul class="shape-list" role="list">
+            @for (shape of activeShapes(); track shape.id; let si = $index) {
+              <li
+                class="shape-item"
+                (pointerenter)="editor.hoveredShapeId.set(shape.id)"
+                (pointerleave)="
+                  editor.hoveredShapeId() === shape.id ? editor.hoveredShapeId.set(null) : null
+                "
+              >
+                <button
+                  type="button"
+                  class="btn quiet icon-sm"
+                  [disabled]="!editor.writable()"
+                  [attr.aria-pressed]="shape.enabled !== false"
+                  [attr.aria-label]="shape.enabled !== false ? t.disableStep : t.enableStep"
+                  (click)="editor.toggleShapeInMask(mask.id, shape.id)"
+                >
+                  <app-icon [name]="shape.enabled !== false ? 'eye' : 'eyeOff'" [size]="13" />
+                </button>
+                <span class="shape-name" [class.disabled-mask]="shape.enabled === false">
+                  {{ shapeLabel(shape) }} {{ si + 1 }}
+                </span>
+                <button
+                  type="button"
+                  class="btn quiet icon-sm"
+                  [disabled]="!editor.writable()"
+                  [attr.aria-label]="t.maskDeleteShape"
+                  [title]="t.maskDeleteShape"
+                  (click)="editor.removeShapeFromMask(mask.id, shape.id)"
+                >
+                  <app-icon name="trash" [size]="13" />
+                </button>
+              </li>
+            }
+          </ul>
+        </div>
+      }
+    </div>
+  }
+}

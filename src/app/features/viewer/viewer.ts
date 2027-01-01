@@ -205,6 +205,27 @@ export class Viewer {
         enabled: () => editor.writable(),
         checked: editor.cropMode,
       },
+      'editor.masks': {
+        run: () => editor.openMasksSection(),
+        checked: () => editor.active() && editor.maskSectionOpen(),
+      },
+      'editor.maskOverlay': {
+        run: () => editor.toggleMaskOverlay(),
+        enabled: () => editor.maskOps().length > 0,
+        checked: editor.maskOverlayVisible,
+      },
+      'editor.maskOverlayStyle': {
+        run: () => editor.cycleMaskOverlayStyle(),
+        enabled: () => editor.maskOps().length > 0,
+      },
+      'editor.brushSmaller': {
+        run: () => editor.adjustBrushRadius(-1),
+        enabled: () => editor.maskTool() === 'brushAdd' || editor.maskTool() === 'brushSubtract',
+      },
+      'editor.brushLarger': {
+        run: () => editor.adjustBrushRadius(1),
+        enabled: () => editor.maskTool() === 'brushAdd' || editor.maskTool() === 'brushSubtract',
+      },
       'editor.compare': {
         run: () => editor.toggleCompare(),
         checked: () => editor.compareMode() === 'original',

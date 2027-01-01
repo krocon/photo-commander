@@ -277,4 +277,83 @@ describe('EditorStore', () => {
     await pass(0);
     expect(editor.dockTab()).toBe('actions');
   });
+
+  it('runs 1-click Smart-Seed teeth detection, supports overlay toggle/cycle, brush sizing and undo', async () => {
+    const { api, editor } = await setup(true);
+    editor.openEditor('edit');
+    await pass(0);
+
+    // Start teeth seed tool -> click seed -> creates calibrated masked op
+    editor.startTeethSeed(null);
+    expect(editor.maskTool()).toBe('teethSeed');
+    expect(editor.maskSectionOpen()).toBe(true);
+
+    await editor.detectTeethAtSeed(0.48, 0.42);
+    await pass(0);
+
+    expect(api.sidecar.detectMaskCalls).toHaveLength(1);
+    expect(api.sidecar.detectMaskCalls[0].target).toBe('teeth');
+    expect(api.sidecar.detectMaskCalls[0].seeds).toEqual([{ x: 0.48, y: 0.42 }]);
+    expect(editor.maskTool()).toBe('none');
+    expect(editor.maskOps()).toHaveLength(1);
+    const maskId = editor.activeMaskId()!;
+    expect(maskId).toBeTruthy();
+
+    // Append a second mouth region to the same teeth mask (group photo E39)
+    editor.startTeethSeed(maskId);
+    await editor.detectTeethAtSeed(0.72, 0.45);
+    await pass(0);
+    expect(editor.maskShapesOf(maskId)).toHaveLength(2);
+
+    // Overlay toggle (O) & style cycle (Shift+O) (E37)
+    expect(editor.activeMaskOverlay()).toBeNull();
+    editor.toggleMaskOverlay();
+    expect(editor.activeMaskOverlay()).toEqual({ opId: maskId, style: 'red' });
+    editor.cycleMaskOverlayStyle();
+    expect(editor.activeMaskOverlay()).toEqual({ opId: maskId, style: 'cyan' });
+    editor.cycleMaskOverlayStyle();
+    expect(editor.activeMaskOverlay()).toEqual({ opId: maskId, style: 'alpha' });
+
+    // Brush size adjustment (, / .)
+    const r0 = editor.brushRadius();
+    editor.adjustBrushRadius(1);
+    expect(editor.brushRadius()).toBeGreaterThan(r0);
+    editor.adjustBrushRadius(-1);
+    expect(editor.brushRadius()).toBeCloseTo(r0, 3);
+
+    // Undo removes the 2nd mouth; second undo removes the teeth mask cleanly
+    editor.undo();
+    expect(editor.maskShapesOf(maskId)).toHaveLength(1);
+    editor.undo();
+    expect(editor.maskOps()).toHaveLength(0);
+    expect(editor.activeMaskId()).toBeNull();
+  });
+
+  it('creates brush, radial, and linear masks and edits sub-ops with undo', async () => {
+    const { editor } = await setup(true);
+    editor.openEditor('edit');
+    await pass(0);
+
+    editor.createRadialMask();
+    expect(editor.maskTool()).toBe('radial');
+    expect(editor.maskOps()).toHaveLength(1);
+    const id = editor.activeMaskId()!;
+
+    editor.updateMaskMeta(id, { opacity: 75, invert: true });
+    expect(editor.activeMask()?.params['opacity']).toBe(75);
+    expect(editor.activeMask()?.params['invert']).toBe(true);
+
+    editor.updateMaskSubOp(id, 'exposure', { ev: -0.8 });
+    const subs = editor.activeMask()?.params['ops'] as {
+      op: string;
+      params: Record<string, unknown>;
+    }[];
+    expect(subs.find((s) => s.op === 'exposure')?.params['ev']).toBe(-0.8);
+
+    editor.exitMaskTool();
+    expect(editor.maskTool()).toBe('none');
+
+    editor.deleteMask(id);
+    expect(editor.maskOps()).toHaveLength(0);
+  });
 });

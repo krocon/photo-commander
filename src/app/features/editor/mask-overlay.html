@@ -1,0 +1,160 @@
+<svg #svg class="mask-svg" [attr.viewBox]="viewBox()" preserveAspectRatio="none" aria-hidden="true">
+  <!-- Passive hover preview outline for any region in the Masks list (E39) -->
+  @if (hoveredShape(); as hs) {
+    @if (hs.kind === 'polygon') {
+      <polygon class="hover-outline" [attr.points]="svgPoints(hs.points)" />
+    } @else if (hs.kind === 'brush') {
+      @if (hs.points.length === 1) {
+        <circle
+          class="hover-outline"
+          [attr.cx]="hs.points[0][0] * safeW()"
+          [attr.cy]="hs.points[0][1] * safeH()"
+          [attr.r]="hs.radius * longSide()"
+        />
+      } @else {
+        <polyline
+          class="hover-outline"
+          [attr.points]="svgPoints(hs.points)"
+          [attr.stroke-width]="hs.radius * longSide() * 2"
+        />
+      }
+    } @else if (hs.kind === 'radial') {
+      <ellipse
+        class="hover-outline"
+        [attr.cx]="hs.cx * safeW()"
+        [attr.cy]="hs.cy * safeH()"
+        [attr.rx]="hs.rx * safeW()"
+        [attr.ry]="hs.ry * safeH()"
+        [attr.transform]="
+          'rotate(' + (hs.angle ?? 0) + ' ' + hs.cx * safeW() + ' ' + hs.cy * safeH() + ')'
+        "
+      />
+    } @else if (hs.kind === 'linear') {
+      <line
+        class="hover-outline"
+        [attr.x1]="hs.x0 * safeW()"
+        [attr.y1]="hs.y0 * safeH()"
+        [attr.x2]="hs.x1 * safeW()"
+        [attr.y2]="hs.y1 * safeH()"
+      />
+    }
+  }
+
+  <!-- Live brush stroke preview & cursor ring (E38) -->
+  @if (draftPoints().length > 0) {
+    <polyline
+      class="draft-stroke"
+      [class.subtract]="effectiveBrushSubtract()"
+      [attr.points]="draftPolylinePoints()"
+      [attr.stroke-width]="editor.brushRadius() * longSide() * 2"
+    />
+  }
+  @if (brushCursorSvg(); as cur) {
+    <circle
+      class="brush-ring"
+      [class.subtract]="effectiveBrushSubtract()"
+      [attr.cx]="cur.cx"
+      [attr.cy]="cur.cy"
+      [attr.r]="cur.r"
+    />
+  }
+
+  <!-- Radial mask guides -->
+  @if (radialHandles(); as rh) {
+    <ellipse
+      class="guide-shape"
+      [attr.cx]="rh.cx"
+      [attr.cy]="rh.cy"
+      [attr.rx]="rh.rx"
+      [attr.ry]="rh.ry"
+      [attr.transform]="'rotate(' + rh.angle + ' ' + rh.cx + ' ' + rh.cy + ')'"
+    />
+    <line
+      class="guide-line"
+      [attr.x1]="rh.cx"
+      [attr.y1]="rh.cy"
+      [attr.x2]="rh.handleRot.x"
+      [attr.y2]="rh.handleRot.y"
+    />
+  }
+
+  <!-- Linear gradient guides -->
+  @if (linearHandles(); as lh) {
+    <line
+      class="guide-line"
+      [attr.x1]="lh.x0"
+      [attr.y1]="lh.y0"
+      [attr.x2]="lh.x1"
+      [attr.y2]="lh.y1"
+    />
+  }
+</svg>
+
+<!-- Interactive HTML handle buttons for Radial & Linear masks -->
+@if (radialHandles(); as rh) {
+  <button
+    type="button"
+    class="mask-handle center"
+    [attr.aria-label]="t.maskHandleCenter"
+    [style.left.%]="(rh.cx / safeW()) * 100"
+    [style.top.%]="(rh.cy / safeH()) * 100"
+    (pointerdown)="startHandleDrag($event, { kind: 'radialCenter', shapeId: rh.shape.id })"
+  ></button>
+  <button
+    type="button"
+    class="mask-handle"
+    [attr.aria-label]="t.maskHandleRadiusX"
+    [style.left.%]="(rh.handleRx.x / safeW()) * 100"
+    [style.top.%]="(rh.handleRx.y / safeH()) * 100"
+    (pointerdown)="
+      startHandleDrag($event, { kind: 'radialRx', shapeId: rh.shape.id, shape: rh.shape })
+    "
+  ></button>
+  <button
+    type="button"
+    class="mask-handle"
+    [attr.aria-label]="t.maskHandleRadiusY"
+    [style.left.%]="(rh.handleRy.x / safeW()) * 100"
+    [style.top.%]="(rh.handleRy.y / safeH()) * 100"
+    (pointerdown)="
+      startHandleDrag($event, { kind: 'radialRy', shapeId: rh.shape.id, shape: rh.shape })
+    "
+  ></button>
+  <button
+    type="button"
+    class="mask-handle rotate"
+    [attr.aria-label]="t.maskHandleRotate"
+    [style.left.%]="(rh.handleRot.x / safeW()) * 100"
+    [style.top.%]="(rh.handleRot.y / safeH()) * 100"
+    (pointerdown)="
+      startHandleDrag($event, { kind: 'radialRotate', shapeId: rh.shape.id, shape: rh.shape })
+    "
+  ></button>
+}
+
+@if (linearHandles(); as lh) {
+  <button
+    type="button"
+    class="mask-handle center"
+    [attr.aria-label]="t.maskHandleStart"
+    [style.left.%]="(lh.x0 / safeW()) * 100"
+    [style.top.%]="(lh.y0 / safeH()) * 100"
+    (pointerdown)="
+      startHandleDrag($event, { kind: 'linearStart', shapeId: lh.shape.id, shape: lh.shape })
+    "
+  ></button>
+  <button
+    type="button"
+    class="mask-handle"
+    [attr.aria-label]="t.maskHandleEnd"
+    [style.left.%]="(lh.x1 / safeW()) * 100"
+    [style.top.%]="(lh.y1 / safeH()) * 100"
+    (pointerdown)="
+      startHandleDrag($event, { kind: 'linearEnd', shapeId: lh.shape.id, shape: lh.shape })
+    "
+  ></button>
+}
+
+@if (hintText(); as hint) {
+  <p class="tool-hint" aria-live="polite">{{ hint }}</p>
+}

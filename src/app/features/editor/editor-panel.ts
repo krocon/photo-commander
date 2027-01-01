@@ -6,6 +6,7 @@ import { CurvesEditor } from './curves-editor';
 import { DEFAULT_MONO_BLUE, DEFAULT_MONO_GREEN, DEFAULT_MONO_RED } from './edit-math';
 import { EDITOR_TEXTS } from './editor-texts';
 import { EditorStore } from './editor.store';
+import { MaskPanel } from './mask-panel';
 
 interface SliderDef {
   readonly op: KnownOpType;
@@ -176,7 +177,7 @@ const SHARPEN_SLIDERS: readonly SliderDef[] = [
  */
 @Component({
   selector: 'app-editor-panel',
-  imports: [CurvesEditor, Icon],
+  imports: [CurvesEditor, Icon, MaskPanel],
   templateUrl: './editor-panel.html',
   styleUrl: './editor-panel.css',
   changeDetection: ChangeDetectionStrategy.OnPush,

@@ -194,9 +194,14 @@ export const ACTIONS: readonly ActionDef[] = [
   viewer('viewer.slideshow', 'Slide show'),
   viewer('viewer.menu', 'Context menu', quiet),
   viewer('viewer.close', 'Back to the grid'),
-  // editor (E28–E31)
+  // editor (E28–E31, E35–E38)
   editor('editor.toggle', 'Edit photo'),
   editor('editor.crop', 'Crop & straighten'),
+  editor('editor.masks', 'Masks'),
+  editor('editor.maskOverlay', 'Toggle mask overlay'),
+  editor('editor.maskOverlayStyle', 'Cycle mask overlay color'),
+  editor('editor.brushSmaller', 'Smaller mask brush', { repeat: true }),
+  editor('editor.brushLarger', 'Larger mask brush', { repeat: true }),
   editor('editor.compare', 'Compare before / after'),
   editor('editor.compareSplit', 'Split before / after comparison'),
   editor('editor.undo', 'Undo edit'),

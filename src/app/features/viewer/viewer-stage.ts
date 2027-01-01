@@ -20,6 +20,7 @@ import { createLiveEditPipeline, LiveEditPipeline } from '../editor/canvas-pipel
 import { CropOverlay } from '../editor/crop-overlay';
 import { EDITOR_TEXTS } from '../editor/editor-texts';
 import { EditorStore } from '../editor/editor.store';
+import { MaskOverlay } from '../editor/mask-overlay';
 import { countPixels } from '../inspector/histogram-math';
 import { anchorAt, MenuAnchor } from '../menus/context-menu.service';
 import { PhotosStore } from '../photos/photos.store';
@@ -51,7 +52,7 @@ interface Press {
  */
 @Component({
   selector: 'app-viewer-stage',
-  imports: [CropOverlay],
+  imports: [CropOverlay, MaskOverlay],
   template: `
     <div #stageBox class="stage-box">
       <div
@@ -103,6 +104,14 @@ interface Press {
                 (apply)="editor.applyCrop($event)"
                 (cancel)="editor.cancelCrop()"
               />
+            </div>
+          } @else if (editor.maskTool() !== 'none' || editor.hoveredShapeId() !== null) {
+            <div
+              class="mask-host"
+              [class.interactive]="editor.maskTool() !== 'none'"
+              [style]="cropBoxStyle()"
+            >
+              <app-mask-overlay [imageSize]="cropImageSize()" />
             </div>
           }
         }
@@ -316,17 +325,18 @@ export class ViewerStage {
       });
     });
 
-    // Re-render live pipeline whenever ops / compareMode / cropPreview change.
+    // Re-render live pipeline whenever ops / compareMode / cropPreview / maskOverlay change.
     effect(() => {
       const active = this.editor.active();
       const ready = this.liveReady();
       const ops = this.editor.renderOps();
+      const overlay = this.editor.activeMaskOverlay();
       const compare = this.editor.compareMode();
       const origEl = this.origCanvas()?.nativeElement ?? null;
 
       if (!active || !ready || !this.pipeline) return;
       untracked(() => {
-        const rendered = this.pipeline!.render(ops);
+        const rendered = this.pipeline!.render(ops, overlay);
         if (rendered) this.liveRenderedSize.set(rendered);
         if (compare === 'split' && origEl && this.loadedSourceImg) {
           this.drawOriginalCanvas(origEl, this.loadedSourceImg);
@@ -359,7 +369,10 @@ export class ViewerStage {
         });
       }
       this.pipeline.setSource(img);
-      const rendered = this.pipeline.render(this.editor.renderOps());
+      const rendered = this.pipeline.render(
+        this.editor.renderOps(),
+        this.editor.activeMaskOverlay(),
+      );
       if (!rendered) {
         this.liveReady.set(false);
         return;
@@ -494,7 +507,7 @@ export class ViewerStage {
   // ---- pointers ---------------------------------------------------------------------------
 
   protected down(e: PointerEvent): void {
-    if (this.editor.cropMode()) return;
+    if (this.editor.cropMode() || this.editor.maskTool() !== 'none') return;
     if (e.isPrimary) this.fingers.clear();
     this.fingers.add(e.pointerId);
     // a second finger: neither a tap nor a swipe any more
@@ -577,6 +590,7 @@ export class ViewerStage {
 
   protected wheel(e: WheelEvent): void {
     if (this.editor.cropMode()) return;
+    if (this.editor.maskTool() !== 'none' && e.altKey) return;
     // the browser would zoom the whole page
     e.preventDefault();
     this.viewer.zoomBy(wheelFactor(e.deltaY, e.deltaMode, e.ctrlKey), this.point(e));

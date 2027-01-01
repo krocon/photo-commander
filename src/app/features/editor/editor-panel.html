@@ -65,6 +65,24 @@
   <p class="save-state">{{ t.saving }}</p>
 }
 
+<!-- Masks (E35–E39) -->
+<section class="group">
+  <button
+    type="button"
+    class="group-head"
+    [attr.aria-expanded]="editor.maskSectionOpen()"
+    (click)="editor.maskSectionOpen.set(!editor.maskSectionOpen())"
+  >
+    <app-icon [name]="editor.maskSectionOpen() ? 'expanded' : 'collapsed'" [size]="14" />
+    <span>{{ t.sectionMasks }}</span>
+  </button>
+  @if (editor.maskSectionOpen()) {
+    <div class="group-body">
+      <app-mask-panel />
+    </div>
+  }
+</section>
+
 <!-- Light -->
 <section class="group">
   <button

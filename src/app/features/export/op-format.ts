@@ -9,8 +9,8 @@ import {
 } from '../editor/edit-math';
 import { EDITOR_TEXTS } from '../editor/editor-texts';
 
-/** Geometry ops are excluded by default when pasting edits onto other photos (`E32`). */
-const GEOMETRY_OPS = new Set<string>(['crop', 'rotate', 'flip']);
+/** Image-coordinate ops are excluded by default when pasting edits onto other photos (`E32`, `E40`). */
+const GEOMETRY_OPS = new Set<string>(['crop', 'rotate', 'flip', 'masked']);
 
 export function isGeometryOp(op: string): boolean {
   return GEOMETRY_OPS.has(op);
@@ -81,6 +81,13 @@ export function opDisplaySummary(op: Pick<EditOpTemplate, 'op' | 'params'>): str
     }
     case 'sharpen':
       return EDITOR_TEXTS.sharpenSummary(num('amount'), num('radius', 1));
+    case 'neutralize':
+      return `${EDITOR_TEXTS.percentInt(num('yellowReduce'))} · ${EDITOR_TEXTS.signedInt(num('lift'))}`;
+    case 'masked': {
+      const shapes = (p['mask'] as { shapes?: unknown[] } | undefined)?.shapes;
+      const count = Array.isArray(shapes) ? shapes.length : 0;
+      return EDITOR_TEXTS.maskShapesCount(count);
+    }
   }
 }
 

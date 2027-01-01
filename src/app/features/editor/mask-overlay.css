@@ -1,0 +1,117 @@
+:host {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  user-select: none;
+
+  &.interactive {
+    pointer-events: auto;
+    touch-action: none;
+  }
+
+  &.mode-seed {
+    cursor: crosshair;
+  }
+
+  &.mode-brush {
+    cursor: none;
+  }
+}
+
+.mask-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.hover-outline {
+  fill: none;
+  stroke: var(--pc-mask-outline);
+  stroke-width: 2;
+  stroke-dasharray: 5 3;
+  vector-effect: non-scaling-stroke;
+}
+
+.draft-stroke {
+  fill: none;
+  stroke: var(--pc-mask-add);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  opacity: 0.35;
+
+  &.subtract {
+    stroke: var(--pc-mask-subtract);
+  }
+}
+
+.brush-ring {
+  fill: none;
+  stroke: var(--pc-mask-add);
+  stroke-width: 2;
+  vector-effect: non-scaling-stroke;
+
+  &.subtract {
+    stroke: var(--pc-mask-subtract);
+  }
+}
+
+.guide-shape,
+.guide-line {
+  fill: none;
+  stroke: var(--pc-mask-outline);
+  stroke-width: 1.8;
+  stroke-dasharray: 6 4;
+  vector-effect: non-scaling-stroke;
+}
+
+.mask-handle {
+  position: absolute;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  translate: -50% -50%;
+  border: 2px solid var(--pc-mask-outline);
+  border-radius: 50%;
+  background: var(--color-viewer-bar);
+  pointer-events: auto;
+  cursor: grab;
+
+  &:active {
+    cursor: grabbing;
+  }
+
+  &.center {
+    background: var(--pc-mask-outline);
+  }
+
+  &.rotate {
+    border-style: dashed;
+  }
+
+  &::after {
+    content: '';
+    position: absolute;
+    inset: -6px;
+  }
+}
+
+.tool-hint {
+  position: absolute;
+  left: 50%;
+  bottom: var(--space-3);
+  translate: -50% 0;
+  max-width: calc(100% - 2 * var(--space-3));
+  margin: 0;
+  padding: 4px var(--space-3);
+  border-radius: var(--radius);
+  background: var(--color-viewer-bar);
+  color: var(--color-viewer-text);
+  font-size: var(--font-size-small);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+}

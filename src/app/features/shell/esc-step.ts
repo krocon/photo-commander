@@ -1,11 +1,21 @@
 import type { Host } from '../../core/backend/host';
 
 export type EscStep =
-  'crop' | 'fit' | 'fullscreen' | 'viewer' | 'overlay' | 'focusMode' | 'clearSelection' | 'filter';
+  | 'maskTool'
+  | 'crop'
+  | 'fit'
+  | 'fullscreen'
+  | 'viewer'
+  | 'overlay'
+  | 'focusMode'
+  | 'clearSelection'
+  | 'filter';
 
 export interface EscState {
   readonly host: Host;
   readonly viewer: boolean;
+  /** Interactive mask tool (seed/brush/radial/linear) is active: `Esc` exits it first (`E38`). */
+  readonly maskTool?: boolean;
   /** Crop overlay is active in the editor: `Esc` cancels crop before zoom/viewer (`E31`). */
   readonly crop?: boolean;
   readonly zoomed: boolean;
@@ -23,6 +33,7 @@ export interface EscState {
  * the full screen goes before the zoom – also when it is started by a click and the key arrives.
  */
 export function escStep(s: EscState): EscStep | null {
+  if (s.viewer && s.maskTool) return 'maskTool';
   if (s.viewer && s.crop) return 'crop';
   if (s.overlay) return 'overlay';
   if (s.host === 'web' && s.fullscreen) return 'fullscreen';

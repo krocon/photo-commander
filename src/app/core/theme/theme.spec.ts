@@ -80,6 +80,9 @@ const PAIRS: readonly (readonly [text: string, ground: string, min: number])[] =
   ['--color-accent-text', '--pc-selected-ring', 4.5],
   ['--color-grid-text', '--pc-selected-bg', 4.5],
   ['--pc-variant-text', '--pc-variant-bg', 4.5],
+  ['--pc-mask-add', '--color-viewer-bg', 3],
+  ['--pc-mask-subtract', '--color-viewer-bg', 3],
+  ['--pc-mask-outline', '--color-viewer-bg', 3],
 ];
 
 describe('colour schemes (A34)', () => {

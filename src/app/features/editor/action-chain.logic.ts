@@ -5,11 +5,18 @@
  * Deleting, disabling, editing or moving any op (start, middle, end) always leaves a valid chain,
  * and unknown future ops (`!isKnownOp`) are preserved untouched.
  */
-import type { EditOp } from '../../core/sidecar/sidecar.models';
+import type {
+  EditOp,
+  MaskDefinition,
+  MaskRole,
+  MaskShape,
+  OklabRange,
+} from '../../core/sidecar/sidecar.models';
 import {
   DEFAULT_MONO_BLUE,
   DEFAULT_MONO_GREEN,
   DEFAULT_MONO_RED,
+  DEFAULT_NEUTRALIZE_WARMTH_PRESERVE,
   isIdentityCurve,
   parseCurveChannel,
 } from './edit-math';
@@ -27,10 +34,12 @@ export const KNOWN_OPS = [
   'saturation',
   'vibrance',
   'monochrome',
+  'neutralize',
   'rotate',
   'flip',
   'crop',
   'sharpen',
+  'masked',
 ] as const;
 
 export type KnownOpType = (typeof KNOWN_OPS)[number];
@@ -82,6 +91,14 @@ export function defaultParams(op: KnownOpType): Record<string, unknown> {
       };
     case 'monochrome':
       return { red: DEFAULT_MONO_RED, green: DEFAULT_MONO_GREEN, blue: DEFAULT_MONO_BLUE };
+    case 'neutralize':
+      return {
+        yellowReduce: 0,
+        redReduce: 0,
+        floorB: 0,
+        warmthPreserve: DEFAULT_NEUTRALIZE_WARMTH_PRESERVE,
+        lift: 0,
+      };
     case 'rotate':
       return { degrees: 90 };
     case 'flip':
@@ -90,6 +107,14 @@ export function defaultParams(op: KnownOpType): Record<string, unknown> {
       return { x: 0, y: 0, width: 1, height: 1, angle: 0, aspect: 'free' };
     case 'sharpen':
       return { amount: 0, radius: 1.0 };
+    case 'masked':
+      return {
+        role: 'custom',
+        opacity: 100,
+        invert: false,
+        mask: { shapes: [] },
+        ops: [],
+      };
   }
 }
 
@@ -129,8 +154,11 @@ export function isNeutralParams(op: string, params: Record<string, unknown>): bo
       );
     case 'sharpen':
       return n('amount') === 0;
+    case 'neutralize':
+      return n('yellowReduce') === 0 && n('redReduce') === 0 && n('lift') === 0;
     case 'monochrome':
     case 'rotate':
+    case 'masked':
       return false;
     default:
       return false;
@@ -385,4 +413,208 @@ export class EditHistory {
 export function opsEqual(a: readonly EditOp[], b: readonly EditOp[]): boolean {
   if (a.length !== b.length) return false;
   return JSON.stringify(a) === JSON.stringify(b);
+}
+
+// ---- Mask op immutable helpers (A63, E35–E39) ----------------------------------------------
+
+let shapeIdCounter = 0;
+
+/** Generates a unique shape ID (`sh_<base36>`) inside a mask's `shapes` array. */
+export function nextMaskShapeId(existing: readonly MaskShape[] = []): string {
+  const used = new Set(existing.map((s) => s.id));
+  for (let i = 0; i < 10_000; i++) {
+    shapeIdCounter += 1;
+    const candidate = `sh_${shapeIdCounter.toString(36)}`;
+    if (!used.has(candidate)) return candidate;
+  }
+  return `sh_${Date.now().toString(36)}`;
+}
+
+export interface CreateMaskedOptions {
+  readonly role?: MaskRole;
+  readonly label?: string;
+  readonly opacity?: number;
+  readonly invert?: boolean;
+  readonly shapes?: readonly MaskShape[];
+  readonly range?: OklabRange | null;
+  readonly ops?: readonly EditOp[];
+}
+
+export function createMaskedOp(
+  existing: readonly EditOp[],
+  options: CreateMaskedOptions,
+): ChainUpdateResult {
+  const mask: MaskDefinition = {
+    shapes: structuredClone(options.shapes ?? []),
+    ...(options.range ? { range: structuredClone(options.range) } : {}),
+  };
+  const created: EditOp = {
+    id: nextOpId(existing),
+    op: 'masked',
+    enabled: true,
+    ...(options.label ? { label: options.label } : {}),
+    params: {
+      ...(options.role ? { role: options.role } : {}),
+      opacity: options.opacity ?? 100,
+      invert: options.invert ?? false,
+      mask,
+      ops: cloneOps(options.ops ?? []),
+    },
+  };
+  return { ops: [...existing, created], activeOpId: created.id };
+}
+
+export function readMaskShapes(op: EditOp): readonly MaskShape[] {
+  const mask = op.params['mask'] as { shapes?: MaskShape[] } | undefined;
+  return Array.isArray(mask?.shapes) ? mask.shapes : [];
+}
+
+export function readMaskRange(op: EditOp): OklabRange | null {
+  const mask = op.params['mask'] as { range?: OklabRange | null } | undefined;
+  return mask?.range && typeof mask.range === 'object' ? mask.range : null;
+}
+
+export function readMaskSubOps(op: EditOp): readonly EditOp[] {
+  const subs = op.params['ops'];
+  return Array.isArray(subs) ? (subs as EditOp[]) : [];
+}
+
+export function updateMaskedOp(
+  ops: readonly EditOp[],
+  opId: string,
+  updater: (op: EditOp) => EditOp,
+): EditOp[] {
+  return ops.map((o) => (o.id === opId && o.op === 'masked' ? updater(o) : o));
+}
+
+export function appendMaskShape(ops: readonly EditOp[], opId: string, shape: MaskShape): EditOp[] {
+  return updateMaskedOp(ops, opId, (op) => {
+    const shapes = readMaskShapes(op);
+    if (shapes.length >= 32) return op;
+    const nextShape: MaskShape = {
+      ...structuredClone(shape),
+      id: shape.id && !shapes.some((s) => s.id === shape.id) ? shape.id : nextMaskShapeId(shapes),
+    };
+    const maskObj = (op.params['mask'] as Record<string, unknown>) ?? {};
+    return {
+      ...op,
+      params: {
+        ...op.params,
+        mask: {
+          ...maskObj,
+          shapes: [...shapes, nextShape],
+        },
+      },
+    };
+  });
+}
+
+export function updateMaskShape(
+  ops: readonly EditOp[],
+  opId: string,
+  shapeId: string,
+  patch: Record<string, unknown>,
+): EditOp[] {
+  return updateMaskedOp(ops, opId, (op) => {
+    const shapes = readMaskShapes(op);
+    const maskObj = (op.params['mask'] as Record<string, unknown>) ?? {};
+    return {
+      ...op,
+      params: {
+        ...op.params,
+        mask: {
+          ...maskObj,
+          shapes: shapes.map((s) =>
+            s.id === shapeId ? ({ ...s, ...structuredClone(patch) } as MaskShape) : s,
+          ),
+        },
+      },
+    };
+  });
+}
+
+export function toggleMaskShape(ops: readonly EditOp[], opId: string, shapeId: string): EditOp[] {
+  return updateMaskedOp(ops, opId, (op) => {
+    const shapes = readMaskShapes(op);
+    const maskObj = (op.params['mask'] as Record<string, unknown>) ?? {};
+    return {
+      ...op,
+      params: {
+        ...op.params,
+        mask: {
+          ...maskObj,
+          shapes: shapes.map((s) =>
+            s.id === shapeId ? { ...s, enabled: s.enabled === false } : s,
+          ),
+        },
+      },
+    };
+  });
+}
+
+export function removeMaskShape(ops: readonly EditOp[], opId: string, shapeId: string): EditOp[] {
+  return updateMaskedOp(ops, opId, (op) => {
+    const shapes = readMaskShapes(op);
+    const maskObj = (op.params['mask'] as Record<string, unknown>) ?? {};
+    return {
+      ...op,
+      params: {
+        ...op.params,
+        mask: {
+          ...maskObj,
+          shapes: shapes.filter((s) => s.id !== shapeId),
+        },
+      },
+    };
+  });
+}
+
+/**
+ * Updates or appends a sub-op of `subOpType` inside `masked.params.ops`.
+ * Keeps a `neutralize` sub-op on `role: 'teeth'` masks even when sliders are 0 so `floorB`
+ * calibration is never lost while dragging sliders.
+ */
+export function upsertMaskSubOp(
+  ops: readonly EditOp[],
+  opId: string,
+  subOpType: KnownOpType,
+  params: Record<string, unknown>,
+): EditOp[] {
+  return updateMaskedOp(ops, opId, (op) => {
+    const subs = readMaskSubOps(op);
+    const idx = subs.findIndex((s) => s.op === subOpType);
+    const neutral = isNeutralParams(subOpType, params);
+    const keepNeutralTeeth = op.params['role'] === 'teeth' && subOpType === 'neutralize';
+
+    let nextSubs: EditOp[];
+    if (idx >= 0) {
+      if (neutral && !keepNeutralTeeth) {
+        nextSubs = subs.filter((_, i) => i !== idx);
+      } else {
+        nextSubs = subs.map((s, i) =>
+          i === idx ? { ...s, enabled: true, params: cloneParams(params) } : s,
+        );
+      }
+    } else if (neutral && !keepNeutralTeeth) {
+      return op;
+    } else {
+      if (subs.length >= 32) return op;
+      nextSubs = [
+        ...subs,
+        {
+          id: nextOpId(subs),
+          op: subOpType,
+          enabled: true,
+          params: cloneParams(params),
+        },
+      ];
+    }
+    return {
+      ...op,
+      params: {
+        ...op.params,
+        ops: nextSubs,
+      },
+    };
+  });
 }

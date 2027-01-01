@@ -1,0 +1,397 @@
+import {
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  effect,
+  ElementRef,
+  inject,
+  signal,
+  viewChild,
+} from '@angular/core';
+import type {
+  EditOp,
+  MaskShape,
+  OklabRange,
+  OklabRangeBand,
+} from '../../core/sidecar/sidecar.models';
+import { Icon } from '../../shared/icon';
+import { KnownOpType, readMaskRange, readMaskShapes, readMaskSubOps } from './action-chain.logic';
+import { clamp, DEFAULT_NEUTRALIZE_WARMTH_PRESERVE, DEFAULT_RANGE_FEATHER } from './edit-math';
+import { EDITOR_TEXTS } from './editor-texts';
+import { EditorStore } from './editor.store';
+
+interface LocalSliderDef {
+  readonly op: KnownOpType;
+  readonly paramKey: string;
+  readonly labelKey:
+    | 'exposure'
+    | 'contrast'
+    | 'highlights'
+    | 'shadows'
+    | 'temperature'
+    | 'saturation'
+    | 'sharpenAmount';
+  readonly min: number;
+  readonly max: number;
+  readonly step: number;
+  readonly neutral: number;
+  readonly format: 'ev' | 'int';
+}
+
+const LOCAL_SLIDERS: readonly LocalSliderDef[] = [
+  {
+    op: 'exposure',
+    paramKey: 'ev',
+    labelKey: 'exposure',
+    min: -4,
+    max: 4,
+    step: 0.05,
+    neutral: 0,
+    format: 'ev',
+  },
+  {
+    op: 'contrast',
+    paramKey: 'value',
+    labelKey: 'contrast',
+    min: -100,
+    max: 100,
+    step: 1,
+    neutral: 0,
+    format: 'int',
+  },
+  {
+    op: 'highlights',
+    paramKey: 'value',
+    labelKey: 'highlights',
+    min: -100,
+    max: 100,
+    step: 1,
+    neutral: 0,
+    format: 'int',
+  },
+  {
+    op: 'shadows',
+    paramKey: 'value',
+    labelKey: 'shadows',
+    min: -100,
+    max: 100,
+    step: 1,
+    neutral: 0,
+    format: 'int',
+  },
+  {
+    op: 'whiteBalance',
+    paramKey: 'temperature',
+    labelKey: 'temperature',
+    min: -100,
+    max: 100,
+    step: 1,
+    neutral: 0,
+    format: 'int',
+  },
+  {
+    op: 'saturation',
+    paramKey: 'value',
+    labelKey: 'saturation',
+    min: -100,
+    max: 100,
+    step: 1,
+    neutral: 0,
+    format: 'int',
+  },
+  {
+    op: 'sharpen',
+    paramKey: 'amount',
+    labelKey: 'sharpenAmount',
+    min: 0,
+    max: 100,
+    step: 1,
+    neutral: 0,
+    format: 'int',
+  },
+];
+
+/**
+ * Masks panel inside the Editor's collapsible "Masks" section (`E35`–`E37`, `E39`):
+ * quick-start buttons (`+ Teeth`, `+ Brush`, `+ Radial`, `+ Gradient`), mask list,
+ * specialized 3-slider teeth workflow (`role: 'teeth'`), generic local adjustments, and Oklab
+ * color/luminance range gating.
+ */
+@Component({
+  selector: 'app-mask-panel',
+  imports: [Icon],
+  templateUrl: './mask-panel.html',
+  styleUrl: './mask-panel.css',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+})
+export class MaskPanel {
+  protected readonly editor = inject(EditorStore);
+  protected readonly t = EDITOR_TEXTS;
+  protected readonly localSliders = LOCAL_SLIDERS;
+
+  protected readonly moreOpen = signal(false);
+  protected readonly rangeOpen = signal(false);
+  protected readonly renamingId = signal<string | null>(null);
+  protected readonly renameDraft = signal('');
+
+  private readonly firstBtn = viewChild<ElementRef<HTMLButtonElement>>('firstBtn');
+
+  protected readonly activeMask = this.editor.activeMask;
+
+  protected readonly activeRole = computed(() => {
+    const m = this.activeMask();
+    const role = m?.params['role'];
+    return typeof role === 'string' ? role : 'custom';
+  });
+
+  protected readonly isTeethMask = computed(() => this.activeRole() === 'teeth');
+
+  protected readonly activeOpacity = computed(() => {
+    const v = this.activeMask()?.params['opacity'];
+    return typeof v === 'number' && Number.isFinite(v) ? v : 100;
+  });
+
+  protected readonly activeInvert = computed(() => Boolean(this.activeMask()?.params['invert']));
+
+  protected readonly activeShapes = computed<readonly MaskShape[]>(() => {
+    const m = this.activeMask();
+    return m ? readMaskShapes(m) : [];
+  });
+
+  protected readonly hasRadialShape = computed(() =>
+    this.activeShapes().some((s) => s.kind === 'radial'),
+  );
+  protected readonly hasLinearShape = computed(() =>
+    this.activeShapes().some((s) => s.kind === 'linear'),
+  );
+
+  protected readonly neutralizeParams = computed(() => {
+    const m = this.activeMask();
+    const sub = m ? readMaskSubOps(m).find((s) => s.op === 'neutralize') : undefined;
+    const p = sub?.params ?? {};
+    const n = (k: string, d: number) =>
+      typeof p[k] === 'number' && Number.isFinite(p[k]) ? p[k] : d;
+    return {
+      yellowReduce: n('yellowReduce', 0),
+      redReduce: n('redReduce', 0),
+      floorB: n('floorB', 0),
+      warmthPreserve: n('warmthPreserve', DEFAULT_NEUTRALIZE_WARMTH_PRESERVE),
+      lift: n('lift', 0),
+    };
+  });
+
+  protected readonly activeRange = computed<OklabRange>(() => {
+    const m = this.activeMask();
+    return (m ? readMaskRange(m) : null) ?? {};
+  });
+
+  protected readonly overlayStyleLabel = computed(() => {
+    switch (this.editor.maskOverlayStyle()) {
+      case 'red':
+        return this.t.maskOverlayRed;
+      case 'cyan':
+        return this.t.maskOverlayCyan;
+      case 'alpha':
+        return this.t.maskOverlayAlpha;
+    }
+  });
+
+  protected readonly brushToolActive = computed(
+    () => this.editor.maskTool() === 'brushAdd' || this.editor.maskTool() === 'brushSubtract',
+  );
+  protected readonly brushSizeUnits = computed(() => Math.round(this.editor.brushRadius() * 1000));
+  protected readonly brushSoftPct = computed(() => Math.round(this.editor.brushSoftness() * 100));
+
+  constructor() {
+    effect(() => {
+      const tick = this.editor.maskSectionFocusTick();
+      if (tick > 0) {
+        queueMicrotask(() => this.firstBtn()?.nativeElement.focus());
+      }
+    });
+  }
+
+  protected maskDisplayName(op: EditOp, index: number): string {
+    if (op.label?.trim()) return op.label;
+    if (op.params['role'] === 'teeth') return this.t.maskDefaultTeethLabel;
+    return this.t.maskDefaultLabel(index + 1);
+  }
+
+  protected shapeLabel(shape: MaskShape): string {
+    switch (shape.kind) {
+      case 'polygon':
+        return this.t.maskShapePolygon;
+      case 'brush':
+        return shape.mode === 'subtract' ? this.t.maskShapeBrushSub : this.t.maskShapeBrushAdd;
+      case 'radial':
+        return this.t.maskShapeRadial;
+      case 'linear':
+        return this.t.maskShapeLinear;
+    }
+  }
+
+  protected startRename(op: EditOp, index: number): void {
+    if (!this.editor.writable()) return;
+    this.renamingId.set(op.id);
+    this.renameDraft.set(this.maskDisplayName(op, index));
+  }
+
+  protected commitRename(opId: string): void {
+    if (this.renamingId() !== opId) return;
+    const next = this.renameDraft().trim();
+    this.renamingId.set(null);
+    if (next) this.editor.updateMaskMeta(opId, { label: next });
+  }
+
+  protected cancelRename(): void {
+    this.renamingId.set(null);
+  }
+
+  protected onOpacityInput(event: Event): void {
+    const m = this.activeMask();
+    const raw = Number((event.target as HTMLInputElement).value);
+    if (!m || !Number.isFinite(raw)) return;
+    this.editor.updateMaskMeta(m.id, { opacity: raw });
+  }
+
+  protected resetOpacity(): void {
+    const m = this.activeMask();
+    if (!m || !this.editor.writable()) return;
+    this.editor.updateMaskMeta(m.id, { opacity: 100 });
+  }
+
+  protected toggleInvert(): void {
+    const m = this.activeMask();
+    if (!m || !this.editor.writable()) return;
+    this.editor.updateMaskMeta(m.id, { invert: !this.activeInvert() });
+  }
+
+  protected onNeutralizeInput(
+    key: 'yellowReduce' | 'redReduce' | 'floorB' | 'warmthPreserve' | 'lift',
+    event: Event,
+  ): void {
+    const m = this.activeMask();
+    const raw = Number((event.target as HTMLInputElement).value);
+    if (!m || !Number.isFinite(raw)) return;
+    const cur = this.neutralizeParams();
+    this.editor.updateMaskSubOp(m.id, 'neutralize', { ...cur, [key]: raw });
+  }
+
+  protected resetNeutralize(
+    key: 'yellowReduce' | 'redReduce' | 'floorB' | 'warmthPreserve' | 'lift',
+    fallback: number,
+  ): void {
+    const m = this.activeMask();
+    if (!m || !this.editor.writable()) return;
+    const cur = this.neutralizeParams();
+    this.editor.updateMaskSubOp(m.id, 'neutralize', { ...cur, [key]: fallback });
+  }
+
+  protected localSliderValue(def: LocalSliderDef): number {
+    const m = this.activeMask();
+    if (!m) return def.neutral;
+    const sub = readMaskSubOps(m).find((s) => s.op === def.op);
+    const val = sub?.params[def.paramKey];
+    return typeof val === 'number' && Number.isFinite(val) ? val : def.neutral;
+  }
+
+  protected formatLocalSlider(def: LocalSliderDef, value: number): string {
+    return def.format === 'ev' ? this.t.evValue(value) : this.t.signedInt(value);
+  }
+
+  protected onLocalSliderInput(def: LocalSliderDef, event: Event): void {
+    const m = this.activeMask();
+    const raw = Number((event.target as HTMLInputElement).value);
+    if (!m || !Number.isFinite(raw)) return;
+    const existing = readMaskSubOps(m).find((s) => s.op === def.op)?.params ?? {};
+    const base =
+      def.op === 'whiteBalance'
+        ? { temperature: 0, tint: 0, ...existing }
+        : def.op === 'sharpen'
+          ? { amount: 0, radius: 1, ...existing }
+          : { ...existing };
+    this.editor.updateMaskSubOp(m.id, def.op, { ...base, [def.paramKey]: raw });
+  }
+
+  protected resetLocalSlider(def: LocalSliderDef): void {
+    const m = this.activeMask();
+    if (!m || !this.editor.writable()) return;
+    const existing = readMaskSubOps(m).find((s) => s.op === def.op)?.params ?? {};
+    const base =
+      def.op === 'whiteBalance'
+        ? { temperature: 0, tint: 0, ...existing }
+        : def.op === 'sharpen'
+          ? { amount: 0, radius: 1, ...existing }
+          : { ...existing };
+    this.editor.updateMaskSubOp(m.id, def.op, { ...base, [def.paramKey]: def.neutral });
+  }
+
+  // ---- Oklab Range Gate helpers -------------------------------------------------------------
+
+  protected rangeBandVal(
+    axis: 'l' | 'a' | 'b',
+    field: 'min' | 'max' | 'feather',
+    fallback: number,
+  ): number {
+    const band = this.activeRange()[axis];
+    const v = band?.[field];
+    return typeof v === 'number' && Number.isFinite(v) ? v : fallback;
+  }
+
+  protected onRangeInput(
+    axis: 'l' | 'a' | 'b',
+    field: 'min' | 'max' | 'feather',
+    event: Event,
+  ): void {
+    const m = this.activeMask();
+    const raw = Number((event.target as HTMLInputElement).value);
+    if (!m || !Number.isFinite(raw)) return;
+    const curRange = this.activeRange();
+    const prevBand: OklabRangeBand = curRange[axis] ?? { feather: DEFAULT_RANGE_FEATHER };
+    let nextMin = prevBand.min ?? null;
+    let nextMax = prevBand.max ?? null;
+    let nextFeather = prevBand.feather ?? DEFAULT_RANGE_FEATHER;
+
+    if (field === 'min') {
+      nextMin = raw;
+      if (nextMax !== null && nextMin > nextMax) nextMax = nextMin;
+    } else if (field === 'max') {
+      nextMax = raw;
+      if (nextMin !== null && nextMax < nextMin) nextMin = nextMax;
+    } else {
+      nextFeather = clamp(raw, 0, 1);
+    }
+
+    const nextBand: OklabRangeBand = {
+      ...(nextMin !== null ? { min: round3(nextMin) } : {}),
+      ...(nextMax !== null ? { max: round3(nextMax) } : {}),
+      feather: round3(nextFeather),
+    };
+    this.editor.updateMaskMeta(m.id, {
+      range: {
+        ...curRange,
+        [axis]: nextBand,
+      },
+    });
+  }
+
+  protected clearRange(): void {
+    const m = this.activeMask();
+    if (!m || !this.editor.writable()) return;
+    this.editor.updateMaskMeta(m.id, { range: null });
+  }
+
+  protected onBrushSizeInput(event: Event): void {
+    const raw = Number((event.target as HTMLInputElement).value);
+    if (Number.isFinite(raw)) this.editor.setBrushRadius(raw / 1000);
+  }
+
+  protected onBrushSoftnessInput(event: Event): void {
+    const raw = Number((event.target as HTMLInputElement).value);
+    if (Number.isFinite(raw)) this.editor.setBrushSoftness(raw / 100);
+  }
+}
+
+function round3(n: number): number {
+  return Math.round(n * 1000) / 1000;
+}

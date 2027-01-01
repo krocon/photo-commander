@@ -67,6 +67,14 @@ const PATHS = {
   flipH: 'M12 3v18M8 7l-5 5 5 5zM16 7l5 5-5 5z',
   flipV: 'M3 12h18M7 8l5-5 5 5zM7 16l5 5 5-5z',
   plus: 'M12 5v14M5 12h14',
+  mask: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10z',
+  brush: 'M18.4 4.6a2.1 2.1 0 0 1 3 3L11 18l-4 1 1-4zM14.5 8.5l3 3',
+  eraser:
+    'M7 20h13M4.8 14.2l8.5-8.5a2 2 0 0 1 2.8 0l4.2 4.2a2 2 0 0 1 0 2.8L13 20H7.5l-2.7-2.7a2 2 0 0 1 0-3.1z',
+  radial: 'M12 12m-8 0a8 8 0 1 0 16 0a8 8 0 1 0 -16 0M12 12m-3 0a3 3 0 1 0 6 0a3 3 0 1 0 -6 0',
+  gradient: 'M4 5h16v14H4zM4 10h16M4 14h16',
+  sparkle:
+    'M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8zM19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8z',
 } as const;
 
 export type IconName = keyof typeof PATHS;

@@ -365,6 +365,7 @@ export class ViewActions {
     return escStep({
       host: this.actions.host,
       viewer: this.viewer.open(),
+      maskTool: this.editor.maskTool() !== 'none',
       crop: this.editor.cropMode(),
       zoomed: this.viewer.zoomed(),
       fullscreen: this.fullscreen.active(),
@@ -377,6 +378,8 @@ export class ViewActions {
 
   private escape(): void {
     switch (this.nextStep()) {
+      case 'maskTool':
+        return this.editor.exitMaskTool();
       case 'crop':
         return this.editor.cancelCrop();
       case 'overlay':

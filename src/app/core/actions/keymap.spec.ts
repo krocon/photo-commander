@@ -146,6 +146,11 @@ describe('keymap', () => {
       const k = buildKeymap(os);
       expect(k.byContext.viewer.get('e')).toBe('editor.toggle');
       expect(k.byContext.viewer.get('c')).toBe('editor.crop');
+      expect(k.byContext.viewer.get('m')).toBe('editor.masks');
+      expect(k.byContext.viewer.get('o')).toBe('editor.maskOverlay');
+      expect(k.byContext.viewer.get('Shift+o')).toBe('editor.maskOverlayStyle');
+      expect(k.byContext.viewer.get(',')).toBe('editor.brushSmaller');
+      expect(k.byContext.viewer.get('.')).toBe('editor.brushLarger');
       expect(k.byContext.viewer.get('\\')).toBe('editor.compare');
       expect(k.byContext.viewer.get('Shift+v')).toBe('editor.compare');
       expect(k.byContext.viewer.get('|')).toBe('editor.compareSplit');

@@ -1,7 +1,7 @@
 import { computed, DestroyRef, effect, inject, Injectable, signal, untracked } from '@angular/core';
 import { describeFsError, toFsError } from '../../core/errors/fs-error';
 import { SidecarApi } from '../../core/sidecar/sidecar-api';
-import type { EditOp } from '../../core/sidecar/sidecar.models';
+import type { EditOp, MaskShape, OklabRange } from '../../core/sidecar/sidecar.models';
 import { NoticeService } from '../../shared/notices';
 import type { Bins } from '../inspector/histogram-math';
 import { LibraryStore } from '../library/library.store';
@@ -13,22 +13,40 @@ import {
   activeSliderParams,
   addOp,
   addRotateStep,
+  appendMaskShape,
   cloneOps,
+  createMaskedOp,
   defaultParams,
   EditHistory,
   isNeutralParams,
   KnownOpType,
   moveOp,
+  nextMaskShapeId,
+  nextOpId,
   opsEqual,
+  readMaskShapes,
+  removeMaskShape,
   removeOp,
   resetAllKnown,
   toggleFlipAxis,
+  toggleMaskShape,
   toggleOp,
+  updateMaskedOp,
+  updateMaskShape,
   upsertFromSlider,
+  upsertMaskSubOp,
 } from './action-chain.logic';
+import { clamp, MaskOverlayOptions, MaskOverlayStyle } from './edit-math';
+import { EDITOR_TEXTS } from './editor-texts';
 
 export type DockTab = 'info' | 'edit' | 'actions';
 export type CompareMode = 'off' | 'original' | 'split';
+export type MaskToolMode =
+  'none' | 'teethSeed' | 'brushAdd' | 'brushSubtract' | 'radial' | 'linear';
+
+const MIN_BRUSH_RADIUS = 0.002;
+const MAX_BRUSH_RADIUS = 0.15;
+const OVERLAY_STYLES: readonly MaskOverlayStyle[] = ['red', 'cyan', 'alpha'];
 
 export interface CropParams {
   readonly x: number;
@@ -83,6 +101,19 @@ export class EditorStore {
   readonly saveError = signal<string | null>(null);
   readonly liveHistogramBins = signal<Bins | null>(null);
 
+  // Masks UI & stage tool state (E35–E39)
+  readonly maskSectionOpen = signal(false);
+  readonly maskSectionFocusTick = signal(0);
+  readonly activeMaskId = signal<string | null>(null);
+  readonly maskTool = signal<MaskToolMode>('none');
+  readonly teethSeedTargetMaskId = signal<string | null>(null);
+  readonly brushRadius = signal(0.025);
+  readonly brushSoftness = signal(0.6);
+  readonly maskOverlayVisible = signal(false);
+  readonly maskOverlayStyle = signal<MaskOverlayStyle>('red');
+  readonly maskDetecting = signal(false);
+  readonly hoveredShapeId = signal<string | null>(null);
+
   private readonly history = new EditHistory();
   private readonly historyTick = signal(0);
 
@@ -98,6 +129,16 @@ export class EditorStore {
   readonly activeOpCount = computed(() => activeKnownOpCount(this.ops()));
   readonly hasKnownOps = computed(() => this.ops().some((o) => o.op !== '' && o.enabled));
   readonly hasAnyOps = computed(() => this.ops().length > 0);
+  readonly maskOps = computed(() => this.ops().filter((o) => o.op === 'masked'));
+  readonly activeMask = computed<EditOp | null>(() => {
+    const id = this.activeMaskId();
+    return id ? (this.ops().find((o) => o.id === id && o.op === 'masked') ?? null) : null;
+  });
+  readonly activeMaskOverlay = computed<MaskOverlayOptions | null>(() => {
+    if (!this.maskOverlayVisible() || this.compareMode() === 'original') return null;
+    const active = this.activeMask();
+    return active ? { opId: active.id, style: this.maskOverlayStyle() } : null;
+  });
 
   /** Ops rendered on the live canvas (excludes the active crop op while adjusting crop frame). */
   readonly renderOps = computed<readonly EditOp[]>(() => {
@@ -161,6 +202,7 @@ export class EditorStore {
           this.editingCropOpId.set(null);
           this.compareMode.set('off');
           this.selectedOpId.set(null);
+          this.resetMaskUiState();
           this.liveHistogramBins.set(null);
           this.history.reset();
           this.bumpHistory();
@@ -221,6 +263,7 @@ export class EditorStore {
     this.photoId.set(null);
     this.ops.set([]);
     this.selectedOpId.set(null);
+    this.resetMaskUiState();
     this.history.reset();
     this.bumpHistory();
     if (hideInspector) this.layout.hide('inspector');
@@ -247,6 +290,7 @@ export class EditorStore {
   openCrop(): void {
     if (!this.viewer.open() || !this.writable()) return;
     if (!this.active()) this.openEditor('edit');
+    this.exitMaskTool();
     this.viewer.fit();
     this.compareMode.set('off');
     const existing = this.findLastCropOp();
@@ -417,7 +461,351 @@ export class EditorStore {
     this.cropInitial.set(DEFAULT_CROP_PARAMS);
     this.cropPreview.set(null);
     this.editingCropOpId.set(null);
+    this.resetMaskUiState();
     this.applyDiscreteMutation(before, next, null);
+  }
+
+  // ---- Masks CRUD, tools & local detection (E35–E39) ----------------------------------------
+
+  openMasksSection(selectMaskId?: string | null): void {
+    if (!this.viewer.open()) return;
+    if (!this.active() || this.dockTab() !== 'edit') this.openEditor('edit');
+    this.maskSectionOpen.set(true);
+    this.maskSectionFocusTick.update((n) => n + 1);
+    if (selectMaskId !== undefined) {
+      this.selectMask(selectMaskId);
+    } else if (!this.activeMask()) {
+      const last = this.maskOps().at(-1);
+      if (last) this.selectMask(last.id);
+    }
+  }
+
+  selectMask(opId: string | null): void {
+    this.activeMaskId.set(opId);
+    this.hoveredShapeId.set(null);
+    if (opId !== null) {
+      this.selectedOpId.set(opId);
+    } else {
+      this.exitMaskTool();
+    }
+  }
+
+  setMaskTool(tool: MaskToolMode): void {
+    if (tool !== 'none') {
+      if (!this.writable()) return;
+      this.cancelCrop();
+      this.compareMode.set('off');
+    } else {
+      this.teethSeedTargetMaskId.set(null);
+    }
+    this.maskTool.set(tool);
+  }
+
+  exitMaskTool(): void {
+    this.maskTool.set('none');
+    this.teethSeedTargetMaskId.set(null);
+  }
+
+  toggleMaskOverlay(): void {
+    if (!this.viewer.open()) return;
+    if (!this.active()) this.openEditor('edit');
+    if (!this.activeMask()) {
+      const last = this.maskOps().at(-1);
+      if (last) this.activeMaskId.set(last.id);
+    }
+    if (!this.activeMask()) return;
+    this.maskOverlayVisible.update((v) => !v);
+  }
+
+  cycleMaskOverlayStyle(): void {
+    if (!this.viewer.open()) return;
+    if (!this.active()) this.openEditor('edit');
+    if (!this.activeMask()) {
+      const last = this.maskOps().at(-1);
+      if (last) this.activeMaskId.set(last.id);
+    }
+    if (!this.activeMask()) return;
+    const idx = OVERLAY_STYLES.indexOf(this.maskOverlayStyle());
+    this.maskOverlayStyle.set(OVERLAY_STYLES[(idx + 1) % OVERLAY_STYLES.length]);
+    this.maskOverlayVisible.set(true);
+  }
+
+  adjustBrushRadius(direction: -1 | 1): void {
+    const factor = direction > 0 ? 1.25 : 0.8;
+    this.brushRadius.set(
+      round4(clamp(this.brushRadius() * factor, MIN_BRUSH_RADIUS, MAX_BRUSH_RADIUS)),
+    );
+  }
+
+  setBrushRadius(radius: number): void {
+    if (!Number.isFinite(radius)) return;
+    this.brushRadius.set(round4(clamp(radius, MIN_BRUSH_RADIUS, MAX_BRUSH_RADIUS)));
+  }
+
+  setBrushSoftness(softness: number): void {
+    if (!Number.isFinite(softness)) return;
+    this.brushSoftness.set(round2(clamp(softness, 0, 1)));
+  }
+
+  startTeethSeed(appendToMaskId: string | null = null): void {
+    if (!this.viewer.open() || !this.writable()) return;
+    if (!this.active() || this.dockTab() !== 'edit') this.openEditor('edit');
+    this.maskSectionOpen.set(true);
+    this.cancelCrop();
+    this.compareMode.set('off');
+    this.teethSeedTargetMaskId.set(appendToMaskId);
+    if (appendToMaskId) this.activeMaskId.set(appendToMaskId);
+    this.maskTool.set('teethSeed');
+  }
+
+  async detectTeethAtSeed(x: number, y: number): Promise<void> {
+    if (!this.writable() || this.maskDetecting()) return;
+    const scanId = this.loadedScanId ?? this.photos.opened()?.scanId ?? null;
+    const photoId = this.loadedPhotoId ?? this.viewer.photo()?.id ?? null;
+    if (!scanId || !photoId) return;
+
+    const targetId = this.teethSeedTargetMaskId();
+    const before = this.ops();
+    const opsBefore = targetId
+      ? before.slice(
+          0,
+          Math.max(
+            0,
+            before.findIndex((o) => o.id === targetId),
+          ),
+        )
+      : before;
+
+    this.maskDetecting.set(true);
+    try {
+      const resp = await this.sidecar.detectPortraitMasks({
+        scanId,
+        photoId,
+        target: 'teeth',
+        opsBefore,
+        seeds: [{ x: clamp(x, 0, 1), y: clamp(y, 0, 1) }],
+      });
+      if (resp.regions.length === 0 || !resp.suggestedOp) {
+        this.notices.show(EDITOR_TEXTS.maskNoTeethFound, 'info');
+        return;
+      }
+
+      const current = this.ops();
+      if (targetId && current.some((o) => o.id === targetId && o.op === 'masked')) {
+        let next: EditOp[] = [...current];
+        for (const r of resp.regions) {
+          next = appendMaskShape(next, targetId, r.shape as unknown as MaskShape);
+        }
+        this.applyDiscreteMutation(current, next, targetId);
+        this.activeMaskId.set(targetId);
+      } else {
+        const created: EditOp = {
+          ...structuredClone(resp.suggestedOp),
+          id: nextOpId(current),
+          label: EDITOR_TEXTS.maskDefaultTeethLabel,
+        };
+        const next = [...current, created];
+        this.applyDiscreteMutation(current, next, created.id);
+        this.activeMaskId.set(created.id);
+      }
+      this.exitMaskTool();
+    } catch (e) {
+      this.notices.show(describeFsError(toFsError(e)), 'error');
+    } finally {
+      this.maskDetecting.set(false);
+    }
+  }
+
+  async detectTeethAuto(): Promise<void> {
+    if (!this.writable() || this.maskDetecting()) return;
+    const scanId = this.loadedScanId ?? this.photos.opened()?.scanId ?? null;
+    const photoId = this.loadedPhotoId ?? this.viewer.photo()?.id ?? null;
+    if (!scanId || !photoId) return;
+
+    const before = this.ops();
+    this.maskDetecting.set(true);
+    try {
+      const resp = await this.sidecar.detectPortraitMasks({
+        scanId,
+        photoId,
+        target: 'teeth',
+        opsBefore: before,
+      });
+      if (resp.regions.length === 0 || !resp.suggestedOp) {
+        this.notices.show(EDITOR_TEXTS.maskNoTeethFound, 'info');
+        return;
+      }
+      const current = this.ops();
+      const created: EditOp = {
+        ...structuredClone(resp.suggestedOp),
+        id: nextOpId(current),
+        label: EDITOR_TEXTS.maskDefaultTeethLabel,
+      };
+      const next = [...current, created];
+      this.applyDiscreteMutation(current, next, created.id);
+      this.activeMaskId.set(created.id);
+      this.maskSectionOpen.set(true);
+      this.exitMaskTool();
+    } catch (e) {
+      const fsErr = toFsError(e);
+      this.notices.show(describeFsError(fsErr), 'error');
+      if (fsErr.code === 'detection_unavailable') {
+        this.startTeethSeed(null);
+      }
+    } finally {
+      this.maskDetecting.set(false);
+    }
+  }
+
+  createBrushMask(): void {
+    if (!this.viewer.open() || !this.writable()) return;
+    if (!this.active() || this.dockTab() !== 'edit') this.openEditor('edit');
+    const before = this.ops();
+    const label = EDITOR_TEXTS.maskDefaultLabel(this.maskOps().length + 1);
+    const { ops, activeOpId } = createMaskedOp(before, {
+      role: 'custom',
+      label,
+      shapes: [],
+      ops: [{ id: 'sub_1', op: 'exposure', enabled: true, params: { ev: 0.3 } }],
+    });
+    this.applyDiscreteMutation(before, ops, activeOpId);
+    this.activeMaskId.set(activeOpId);
+    this.maskSectionOpen.set(true);
+    this.setMaskTool('brushAdd');
+  }
+
+  createRadialMask(): void {
+    if (!this.viewer.open() || !this.writable()) return;
+    if (!this.active() || this.dockTab() !== 'edit') this.openEditor('edit');
+    const before = this.ops();
+    const label = EDITOR_TEXTS.maskDefaultLabel(this.maskOps().length + 1);
+    const shape: MaskShape = {
+      id: nextMaskShapeId(),
+      kind: 'radial',
+      mode: 'add',
+      enabled: true,
+      strength: 1,
+      cx: 0.5,
+      cy: 0.5,
+      rx: 0.32,
+      ry: 0.32,
+      angle: 0,
+      feather: 0.5,
+    };
+    const { ops, activeOpId } = createMaskedOp(before, {
+      role: 'custom',
+      label,
+      shapes: [shape],
+      ops: [{ id: 'sub_1', op: 'exposure', enabled: true, params: { ev: -0.4 } }],
+    });
+    this.applyDiscreteMutation(before, ops, activeOpId);
+    this.activeMaskId.set(activeOpId);
+    this.maskSectionOpen.set(true);
+    this.setMaskTool('radial');
+  }
+
+  createLinearMask(): void {
+    if (!this.viewer.open() || !this.writable()) return;
+    if (!this.active() || this.dockTab() !== 'edit') this.openEditor('edit');
+    const before = this.ops();
+    const label = EDITOR_TEXTS.maskDefaultLabel(this.maskOps().length + 1);
+    const shape: MaskShape = {
+      id: nextMaskShapeId(),
+      kind: 'linear',
+      mode: 'add',
+      enabled: true,
+      strength: 1,
+      x0: 0.5,
+      y0: 0.05,
+      x1: 0.5,
+      y1: 0.55,
+    };
+    const { ops, activeOpId } = createMaskedOp(before, {
+      role: 'custom',
+      label,
+      shapes: [shape],
+      ops: [{ id: 'sub_1', op: 'exposure', enabled: true, params: { ev: -0.4 } }],
+    });
+    this.applyDiscreteMutation(before, ops, activeOpId);
+    this.activeMaskId.set(activeOpId);
+    this.maskSectionOpen.set(true);
+    this.setMaskTool('linear');
+  }
+
+  updateMaskMeta(
+    opId: string,
+    patch: { opacity?: number; invert?: boolean; label?: string; range?: OklabRange | null },
+  ): void {
+    if (!this.writable()) return;
+    const before = this.ops();
+    const next = updateMaskedOp(before, opId, (op) => {
+      const maskObj = { ...((op.params['mask'] as Record<string, unknown>) ?? {}) };
+      if (patch.range !== undefined) {
+        if (patch.range === null) delete maskObj['range'];
+        else maskObj['range'] = structuredClone(patch.range);
+      }
+      return {
+        ...op,
+        ...(patch.label !== undefined ? { label: patch.label.trim() || undefined } : {}),
+        params: {
+          ...op.params,
+          ...(patch.opacity !== undefined ? { opacity: clamp(patch.opacity, 0, 100) } : {}),
+          ...(patch.invert !== undefined ? { invert: patch.invert } : {}),
+          mask: maskObj,
+        },
+      };
+    });
+    this.applyLiveOrDiscreteMutation(before, next, opId);
+  }
+
+  updateMaskSubOp(opId: string, subOpType: KnownOpType, params: Record<string, unknown>): void {
+    if (!this.writable()) return;
+    const before = this.ops();
+    const next = upsertMaskSubOp(before, opId, subOpType, params);
+    this.applyLiveOrDiscreteMutation(before, next, opId);
+  }
+
+  appendShapeToMask(opId: string, shape: MaskShape): void {
+    if (!this.writable()) return;
+    const before = this.ops();
+    const next = appendMaskShape(before, opId, shape);
+    this.applyDiscreteMutation(before, next, opId);
+  }
+
+  updateShapeInMask(opId: string, shapeId: string, patch: Record<string, unknown>): void {
+    if (!this.writable()) return;
+    const before = this.ops();
+    const next = updateMaskShape(before, opId, shapeId, patch);
+    this.applyLiveOrDiscreteMutation(before, next, opId);
+  }
+
+  toggleShapeInMask(opId: string, shapeId: string): void {
+    if (!this.writable()) return;
+    const before = this.ops();
+    const next = toggleMaskShape(before, opId, shapeId);
+    this.applyDiscreteMutation(before, next, opId);
+  }
+
+  removeShapeFromMask(opId: string, shapeId: string): void {
+    if (!this.writable()) return;
+    const before = this.ops();
+    const next = removeMaskShape(before, opId, shapeId);
+    if (this.hoveredShapeId() === shapeId) this.hoveredShapeId.set(null);
+    this.applyDiscreteMutation(before, next, opId);
+  }
+
+  deleteMask(opId: string): void {
+    if (!this.writable()) return;
+    if (this.activeMaskId() === opId) {
+      this.activeMaskId.set(null);
+      this.exitMaskTool();
+    }
+    this.removeStep(opId);
+  }
+
+  maskShapesOf(opId: string): readonly MaskShape[] {
+    const op = this.ops().find((o) => o.id === opId && o.op === 'masked');
+    return op ? readMaskShapes(op) : [];
   }
 
   selectOp(id: string | null): void {
@@ -430,6 +818,7 @@ export class EditorStore {
     if (!prev) return;
     this.ops.set(prev);
     this.selectedOpId.set(null);
+    this.syncActiveMaskAfterHistory(prev);
     this.bumpHistory();
     this.markDirtyAndScheduleSave();
   }
@@ -440,6 +829,7 @@ export class EditorStore {
     if (!next) return;
     this.ops.set(next);
     this.selectedOpId.set(null);
+    this.syncActiveMaskAfterHistory(next);
     this.bumpHistory();
     this.markDirtyAndScheduleSave();
   }
@@ -505,6 +895,38 @@ export class EditorStore {
     this.ops.set(after);
     this.selectedOpId.set(selectedId);
     this.markDirtyAndScheduleSave();
+  }
+
+  private applyLiveOrDiscreteMutation(
+    before: readonly EditOp[],
+    after: EditOp[],
+    selectedId: string | null,
+  ): void {
+    if (opsEqual(before, after)) return;
+    if (!this.history.inGesture) {
+      this.history.record(before, after);
+      this.bumpHistory();
+    }
+    this.ops.set(after);
+    this.selectedOpId.set(selectedId);
+    this.markDirtyAndScheduleSave();
+  }
+
+  private resetMaskUiState(): void {
+    this.activeMaskId.set(null);
+    this.maskTool.set('none');
+    this.teethSeedTargetMaskId.set(null);
+    this.maskOverlayVisible.set(false);
+    this.maskDetecting.set(false);
+    this.hoveredShapeId.set(null);
+  }
+
+  private syncActiveMaskAfterHistory(ops: readonly EditOp[]): void {
+    const cur = this.activeMaskId();
+    if (cur && !ops.some((o) => o.id === cur && o.op === 'masked')) {
+      this.activeMaskId.set(null);
+      this.exitMaskTool();
+    }
   }
 
   private markDirtyAndScheduleSave(): void {

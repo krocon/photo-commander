@@ -127,6 +127,16 @@ app-viewer-stage {
     pointer-events: auto;
   }
 
+  .mask-host {
+    position: absolute;
+    z-index: 4;
+    pointer-events: none;
+
+    &.interactive {
+      pointer-events: auto;
+    }
+  }
+
   .compare-badge {
     position: absolute;
     bottom: var(--space-3);

@@ -49,6 +49,7 @@ export class ActionChain {
   protected readonly dropIndex = signal<number | null>(null);
 
   protected opTitle(op: EditOp): string {
+    if (op.op === 'masked' && op.label?.trim()) return op.label;
     return isKnownOp(op.op) ? this.t.opNames[op.op] : this.t.unknownOp;
   }
 
@@ -111,6 +112,13 @@ export class ActionChain {
       }
       case 'sharpen':
         return this.t.sharpenSummary(num('amount'), num('radius', 1));
+      case 'neutralize':
+        return `${this.t.percentInt(num('yellowReduce'))} · ${this.t.signedInt(num('lift'))}`;
+      case 'masked': {
+        const shapes = (p['mask'] as { shapes?: unknown[] } | undefined)?.shapes;
+        const count = Array.isArray(shapes) ? shapes.length : 0;
+        return this.t.maskShapesCount(count);
+      }
     }
   }
 
@@ -122,6 +130,8 @@ export class ActionChain {
     this.editor.selectOp(op.id);
     if (op.op === 'crop') {
       this.editor.openCrop();
+    } else if (op.op === 'masked') {
+      this.editor.openMasksSection(op.id);
     } else if (isKnownOp(op.op)) {
       this.editor.setDockTab('edit');
     }
