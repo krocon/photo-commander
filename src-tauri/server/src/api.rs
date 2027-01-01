@@ -22,8 +22,8 @@ use pc_lib::app::AppCore;
 use pc_lib::error::{FsError, FsErrorCode};
 use pc_lib::listener::Listener;
 use pc_lib::model::{
-    BatchOpMode, CacheKind, DetectMasksRequest, EditOpTemplate, ExportRequest, PhotoTagsPatch,
-    PortraitProfileRequest,
+    AnalyzeQualityRequest, BatchOpMode, CacheKind, DetectMasksRequest, EditOpTemplate,
+    ExportRequest, PhotoTagsPatch, PortraitProfileRequest,
 };
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -43,7 +43,8 @@ pub fn status_of(code: FsErrorCode) -> StatusCode {
         | C::OverlapsAppData
         | C::InPhotoFolder
         | C::InvalidMenu
-        | C::InvalidSettings => StatusCode::BAD_REQUEST,
+        | C::InvalidSettings
+        | C::InvalidArgument => StatusCode::BAD_REQUEST,
         C::PermissionDenied | C::ReadOnly => StatusCode::FORBIDDEN,
         C::UnsupportedFormat | C::UnsupportedImage | C::ImageTooLarge | C::InvalidSidecar => {
             StatusCode::UNPROCESSABLE_ENTITY
@@ -243,6 +244,11 @@ struct DetectPortraitMasks {
 }
 
 #[derive(Deserialize)]
+struct AnalyzePortraitQuality {
+    request: AnalyzeQualityRequest,
+}
+
+#[derive(Deserialize)]
 struct ApplyPortraitProfile {
     request: PortraitProfileRequest,
 }
@@ -380,6 +386,10 @@ pub async fn command(
         "detect_portrait_masks" => {
             let a = args!(DetectPortraitMasks);
             run(move || core.detect_portrait_masks(a.request)).await
+        }
+        "analyze_portrait_quality" => {
+            let a = args!(AnalyzePortraitQuality);
+            run(move || core.analyze_portrait_quality(a.request)).await
         }
         "apply_portrait_profile" => {
             let a = args!(ApplyPortraitProfile);
@@ -1518,9 +1528,9 @@ mod tests {
         let (status, body) = guarded.fetch(list_req).await;
         assert_eq!(status, StatusCode::OK);
         let v: serde_json::Value = serde_json::from_slice(&body).unwrap();
-        assert_eq!(v["result"]["tools"].as_array().unwrap().len(), 7);
+        assert_eq!(v["result"]["tools"].as_array().unwrap().len(), 8);
 
-        // Writable + MCP enabled exposes all 13 tools
+        // Writable + MCP enabled exposes all 14 tools
         let rw = server_with(|c| {
             c.mcp_enabled = true;
             c.writable = true;
@@ -1532,7 +1542,7 @@ mod tests {
             .await;
         assert_eq!(status, StatusCode::OK);
         let v: serde_json::Value = serde_json::from_slice(&body).unwrap();
-        assert_eq!(v["result"]["tools"].as_array().unwrap().len(), 13);
+        assert_eq!(v["result"]["tools"].as_array().unwrap().len(), 14);
     }
 
     #[tokio::test]
@@ -1657,6 +1667,68 @@ mod tests {
         // Original stays byte-for-byte untouched (A46).
         assert_eq!(
             std::fs::read(rw.lib.join("portrait.jpg")).unwrap(),
+            original
+        );
+    }
+
+    #[tokio::test]
+    async fn analyze_portrait_quality_works_read_only_and_validates_limits() {
+        let ro = server();
+        let original = jpeg(64, 48, 7);
+        std::fs::write(ro.lib.join("portrait.jpg"), &original).unwrap();
+        let scan = frames(
+            ro.send(post(
+                "open_folder",
+                json!({ "path": ro.lib, "recursive": false }),
+            ))
+            .await,
+        )
+        .await;
+        let scan_id = scan[0].1["scanId"].as_str().unwrap().to_owned();
+        let photo_id = scan[2].1["photos"][0]["id"].as_str().unwrap().to_owned();
+
+        // Empty list and > 200 entries return 400 invalid_argument.
+        let (status, err) = ro
+            .call(
+                "analyze_portrait_quality",
+                json!({ "request": { "scanId": scan_id, "photoIds": [] } }),
+            )
+            .await;
+        assert_eq!(
+            (status, err["code"].as_str()),
+            (StatusCode::BAD_REQUEST, Some("invalid_argument"))
+        );
+        let too_many: Vec<&str> = vec![photo_id.as_str(); 201];
+        let (status, err) = ro
+            .call(
+                "analyze_portrait_quality",
+                json!({ "request": { "scanId": scan_id, "photoIds": too_many } }),
+            )
+            .await;
+        assert_eq!(
+            (status, err["code"].as_str()),
+            (StatusCode::BAD_REQUEST, Some("invalid_argument"))
+        );
+
+        let (status, body) = ro
+            .call(
+                "analyze_portrait_quality",
+                json!({ "request": { "scanId": scan_id, "photoIds": [photo_id] } }),
+            )
+            .await;
+        #[cfg(feature = "face-detect")]
+        {
+            assert_eq!(status, StatusCode::OK, "{body}");
+            assert_eq!(body["items"].as_array().unwrap().len(), 1);
+            assert_eq!(body["items"][0]["photoId"], photo_id);
+        }
+        #[cfg(not(feature = "face-detect"))]
+        assert_eq!(
+            (status, body["code"].as_str()),
+            (StatusCode::NOT_IMPLEMENTED, Some("detection_unavailable"))
+        );
+        assert_eq!(
+            std::fs::read(ro.lib.join("portrait.jpg")).unwrap(),
             original
         );
     }

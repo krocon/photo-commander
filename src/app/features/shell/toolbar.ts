@@ -15,6 +15,7 @@ import { SIDECAR_TEXTS } from '../../core/sidecar/sidecar-texts';
 import { Icon } from '../../shared/icon';
 import { FORMAT_FILTERS, RatingFilter, REJECTED_FILTERS } from '../photos/photo-filter';
 import { PhotosStore } from '../photos/photos.store';
+import { PortraitQualityStore } from '../photos/portrait-quality.store';
 import { ActionButton } from '../../shared/action-button';
 import { actionItem, PopupItem } from '../../shared/menu-list';
 import { NoticeService } from '../../shared/notices';
@@ -46,6 +47,7 @@ export class SearchFocus {
 export class Toolbar {
   private readonly actions = inject(ActionService);
   protected readonly photos = inject(PhotosStore);
+  protected readonly quality = inject(PortraitQualityStore);
   protected readonly layout = inject(LayoutStore);
   private readonly notices = inject(NoticeService);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
@@ -136,7 +138,15 @@ export class Toolbar {
       null,
       ...this.sorts(),
       null,
-      ...items('view.loupe', 'view.inspector', 'grid.stackVariants', 'view.fit', 'view.fullscreen'),
+      ...items(
+        'photos.analyzeEyes',
+        'photos.compareSelected',
+        'view.loupe',
+        'view.inspector',
+        'grid.stackVariants',
+        'view.fit',
+        'view.fullscreen',
+      ),
       null,
       ...items('app.shortcuts', 'app.settings', 'app.exportSettings', 'app.importSettings'),
       ...items('app.about'),

@@ -253,6 +253,8 @@ describe('MenuBar', () => {
       (i) => `${i.getAttribute('role')} ${i.getAttribute('aria-checked')}`,
     );
     expect(states).toEqual([
+      'menuitemcheckbox false',
+      'menuitemcheckbox false',
       'menuitemradio true',
       ...Array(4).fill('menuitemradio false'),
       'menuitemcheckbox false',

@@ -39,7 +39,7 @@ flowchart LR
 
 ## 3. Fortschritt
 
-- [ ] M1 (`012`): Culling, Augen-Schärfe, Blinzel-Erkennung & Vergleichsansicht (2–4 Fotos)
+- [x] M1 (`012`): Culling, Augen-Schärfe, Blinzel-Erkennung & Vergleichsansicht (2–4 Fotos)
 - [ ] M2 (`013`): Präzisions-Retusche (`lineHeal`, `skinTone`, Brillen-Glanz & Catchlights, Auto-Mask-Pinsel)
 - [ ] M3 (`014`): Serien-Workflow (Auto-Headshot-Framing, Serien-Angleichung & 3-Wege Color Grading)
 - [ ] M4 (`015`): Motiv-Freistellung (`portraitBokeh`), Export-Profile + Wasserzeichen, Unraid-Proofing & Doku/Docker

@@ -1,7 +1,7 @@
 import { AreaIdent, AreaModelIf, CellRendererIf, RendererCleanupFnType } from '@guiexpert/table';
 import { FolderNode } from '../../core/library/library.models';
 import { PhotoEntry } from '../../core/photos/photos.models';
-import { EMPTY_TAGS, PhotoTags } from '../../core/sidecar/sidecar.models';
+import { EMPTY_TAGS, PhotoQualityReport, PhotoTags } from '../../core/sidecar/sidecar.models';
 import { SIDECAR_TEXTS } from '../../core/sidecar/sidecar-texts';
 import { iconElement } from '../../shared/icon';
 import { GridItem, isPhoto, keyOfItem } from '../photos/photos.store';
@@ -22,6 +22,10 @@ export interface TileContext {
   variantLabel?(photo: PhotoEntry): string | undefined;
   /** Stack metadata when `grid.stackVariants` is active on a lead tile. */
   stack?(photo: PhotoEntry): StackInfo | undefined;
+  /** Optional portrait eye-quality report for culling badges (`A79`, `E47`). */
+  quality?(photo: PhotoEntry): PhotoQualityReport | undefined;
+  /** Whether this photo currently holds the highest open-eye sharpness score in the folder. */
+  isSharpest?(photo: PhotoEntry): boolean;
   /** Whether the tile is part of the current grid multi-selection (E26). */
   selected?(photo: PhotoEntry): boolean;
   /** Toggles expansion of a stacked photo group. */
@@ -70,6 +74,7 @@ export class TileRenderer implements CellRendererIf {
   private readonly liveTagUpdaters = new Set<() => void>();
   private readonly liveSelectionUpdaters = new Set<() => void>();
   private readonly liveStackUpdaters = new Set<() => void>();
+  private readonly liveQualityUpdaters = new Set<() => void>();
 
   constructor(private readonly ctx: TileContext) {}
 
@@ -86,6 +91,11 @@ export class TileRenderer implements CellRendererIf {
   /** Updates stack badges on all mounted tiles in place without recreating `<img>`. */
   refreshStacks(): void {
     for (const update of this.liveStackUpdaters) update();
+  }
+
+  /** Updates portrait eye-quality badges on all mounted tiles in place without recreating `<img>`. */
+  refreshQuality(): void {
+    for (const update of this.liveQualityUpdaters) update();
   }
 
   render(
@@ -152,9 +162,11 @@ export class TileRenderer implements CellRendererIf {
     let cornerBrEl: HTMLElement | null = null;
     let variantEl: HTMLElement | null = null;
     let stackBtn: HTMLButtonElement | null = null;
+    let qualityEl: HTMLElement | null = null;
     let renderedTagKey = '';
     let renderedSelected: boolean | null = null;
     let renderedStackKey = '';
+    let renderedQualityKey = '';
 
     const ensureCornerBr = () => {
       if (!cornerBrEl) {
@@ -299,12 +311,45 @@ export class TileRenderer implements CellRendererIf {
         tagBarEl = null;
       }
     };
+    const refreshQuality = () => {
+      const report = this.ctx.quality?.(photo);
+      const sharpest = this.ctx.isSharpest ? this.ctx.isSharpest(photo) : false;
+      const key =
+        report && report.faceCount > 0
+          ? `${report.anyClosed ? 2 : report.anySquinting ? 1 : 0}:${Math.round(report.bestSharpness)}:${sharpest ? 1 : 0}`
+          : '';
+      if (key === renderedQualityKey) return;
+      renderedQualityKey = key;
+      if (report && report.faceCount > 0) {
+        if (!qualityEl) {
+          qualityEl = doc.createElement('span');
+          qualityEl.className = 'pc-eye-badge';
+          frame.append(qualityEl);
+        }
+        qualityEl.classList.toggle('is-closed', report.anyClosed);
+        qualityEl.classList.toggle('is-warn', !report.anyClosed && report.anySquinting);
+        qualityEl.classList.toggle('is-sharpest', sharpest);
+        const score = Math.round(report.bestSharpness);
+        const mark = report.anyClosed ? '✕' : report.anySquinting ? '◐' : sharpest ? '★' : '●';
+        qualityEl.textContent = `${mark} ${score}`;
+        qualityEl.title = report.anyClosed
+          ? GRID_TEXTS.eyeClosed(score)
+          : report.anySquinting
+            ? GRID_TEXTS.eyeSquinting(score)
+            : GRID_TEXTS.eyeSharp(score);
+      } else {
+        qualityEl?.remove();
+        qualityEl = null;
+      }
+    };
     refreshTags();
     refreshStack();
     refreshSelection();
+    refreshQuality();
     this.liveTagUpdaters.add(refreshTags);
     this.liveSelectionUpdaters.add(refreshSelection);
     this.liveStackUpdaters.add(refreshStack);
+    this.liveQualityUpdaters.add(refreshQuality);
 
     let alive = true;
     let img: HTMLImageElement | null = null;
@@ -336,6 +381,7 @@ export class TileRenderer implements CellRendererIf {
       this.liveTagUpdaters.delete(refreshTags);
       this.liveSelectionUpdaters.delete(refreshSelection);
       this.liveStackUpdaters.delete(refreshStack);
+      this.liveQualityUpdaters.delete(refreshQuality);
       if (!img) return;
       img.onload = img.onerror = null;
       // scrolled past: the browser gives a request up that nobody waits for
@@ -345,6 +391,7 @@ export class TileRenderer implements CellRendererIf {
       refreshTags();
       refreshStack();
       refreshSelection();
+      refreshQuality();
       const src = this.ctx.src(photo);
       if (!src || src === shown) return;
       if (img) img.src = shown = src;

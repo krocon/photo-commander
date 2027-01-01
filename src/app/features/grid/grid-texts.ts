@@ -26,6 +26,9 @@ const EN = {
   openFolder: 'Open folder …',
   expandStack: (total: number) => `Expand stack (${num(total)} items)`,
   collapseStack: (total: number) => `Collapse stack (${num(total)} items)`,
+  eyeSharp: (score: number) => `Eyes open, sharpness ${num(score)}`,
+  eyeSquinting: (score: number) => `Eyes squinting, sharpness ${num(score)}`,
+  eyeClosed: (score: number) => `Eyes closed, sharpness ${num(score)}`,
 } as const;
 
 export type GridTextsEn = typeof EN;

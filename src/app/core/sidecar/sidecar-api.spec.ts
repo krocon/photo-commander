@@ -138,6 +138,20 @@ describe('BackendSidecarApi', () => {
       },
     });
 
+    await api.analyzePortraitQuality({
+      scanId: 'scan-1',
+      photoIds: ['id-a.jpg', 'id-b.jpg'],
+    });
+    expect(calls[10]).toEqual({
+      url: 'api/analyze_portrait_quality',
+      body: {
+        request: {
+          scanId: 'scan-1',
+          photoIds: ['id-a.jpg', 'id-b.jpg'],
+        },
+      },
+    });
+
     expect(api.exportDownloadUrl('abc123')).toBe('export/abc123');
   });
 });

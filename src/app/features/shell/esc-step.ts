@@ -4,6 +4,7 @@ export type EscStep =
   | 'spotHeal'
   | 'maskTool'
   | 'crop'
+  | 'compare'
   | 'fit'
   | 'fullscreen'
   | 'viewer'
@@ -15,6 +16,8 @@ export type EscStep =
 export interface EscState {
   readonly host: Host;
   readonly viewer: boolean;
+  /** Side-by-side comparison overlay (2–4 photos) is open: closes before viewer (`E48`, `E56`). */
+  readonly compare?: boolean;
   /** Interactive spot-heal tool is active: `Esc` exits it first (`E46`). */
   readonly spotHeal?: boolean;
   /** Interactive mask tool (seed/brush/radial/linear) is active: `Esc` exits it first (`E38`). */
@@ -36,11 +39,12 @@ export interface EscState {
  * the full screen goes before the zoom – also when it is started by a click and the key arrives.
  */
 export function escStep(s: EscState): EscStep | null {
-  if (s.viewer && s.spotHeal) return 'spotHeal';
-  if (s.viewer && s.maskTool) return 'maskTool';
-  if (s.viewer && s.crop) return 'crop';
+  if (s.viewer && !s.compare && s.spotHeal) return 'spotHeal';
+  if (s.viewer && !s.compare && s.maskTool) return 'maskTool';
+  if (s.viewer && !s.compare && s.crop) return 'crop';
   if (s.overlay) return 'overlay';
   if (s.host === 'web' && s.fullscreen) return 'fullscreen';
+  if (s.compare) return 'compare';
   if (s.viewer && s.zoomed) return 'fit';
   if (s.fullscreen) return 'fullscreen';
   if (s.viewer) return 'viewer';

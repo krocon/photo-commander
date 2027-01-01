@@ -1,0 +1,233 @@
+:host {
+  position: fixed;
+  inset: 0;
+  z-index: 45;
+  display: flex;
+  flex-direction: column;
+  background: var(--color-viewer-bg);
+  color: var(--color-viewer-text);
+  outline: none;
+}
+
+.bar {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: var(--toolbar-height);
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--color-border);
+  background: var(--color-viewer-bar);
+}
+
+.heading {
+  margin: 0;
+  font-size: var(--font-size-heading);
+  font-weight: 600;
+}
+
+.winner-pill {
+  padding: 2px 8px;
+  border-radius: var(--radius);
+  background: var(--color-badge-bg);
+  color: var(--pc-eye-sharp);
+  font-size: var(--font-size-small);
+  font-weight: 600;
+}
+
+.controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin-inline-start: auto;
+}
+
+.bar .btn.quiet {
+  color: var(--color-viewer-text);
+
+  &:hover:not(:disabled) {
+    background: rgb(255 255 255 / 12%);
+    color: var(--color-viewer-text);
+  }
+
+  &[aria-pressed='true'] {
+    background: var(--color-accent);
+    color: var(--color-accent-text);
+  }
+}
+
+.tiles {
+  display: grid;
+  flex: 1;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: var(--space-2);
+  min-height: 0;
+  padding: var(--space-2);
+}
+
+.tiles.quad {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-rows: repeat(2, minmax(0, 1fr));
+}
+
+.tile {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  border: 2px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-viewer-bg);
+
+  &.active {
+    border-color: var(--color-focus);
+  }
+
+  &.rejected .tile-stage img {
+    opacity: 0.45;
+  }
+}
+
+.tile-stage {
+  position: relative;
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  min-height: 0;
+  overflow: hidden;
+  cursor: default;
+  user-select: none;
+
+  &.zoomed {
+    cursor: grab;
+  }
+
+  img {
+    display: block;
+    pointer-events: none;
+    will-change: transform;
+  }
+}
+
+.quality-pill {
+  position: absolute;
+  top: var(--space-2);
+  right: var(--space-2);
+  padding: 2px 7px;
+  border-radius: 3px;
+  background: var(--color-badge-bg);
+  color: var(--pc-eye-sharp);
+  font-size: var(--font-size-small);
+  font-weight: 600;
+  pointer-events: none;
+
+  &.is-warn {
+    color: var(--pc-eye-warn);
+  }
+
+  &.is-closed {
+    color: var(--pc-eye-closed);
+  }
+}
+
+.rejected-pill {
+  position: absolute;
+  top: var(--space-2);
+  left: var(--space-2);
+  padding: 1px 6px;
+  border-radius: 3px;
+  background: var(--pc-rejected-bg);
+  color: var(--color-badge-text);
+  font-size: var(--font-size-small);
+  font-weight: 700;
+  pointer-events: none;
+}
+
+.tile-footer {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-2);
+  border-top: 1px solid var(--color-border);
+  background: var(--color-viewer-bar);
+}
+
+.tile-name {
+  min-width: 0;
+  overflow: hidden;
+  font-size: var(--font-size-small);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tile-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.stars,
+.colors {
+  display: inline-flex;
+  align-items: center;
+}
+
+.star {
+  min-width: 22px;
+  padding: 0 2px;
+  color: var(--color-viewer-text);
+  font-size: 14px;
+
+  &.active {
+    color: var(--pc-overlay-star);
+  }
+}
+
+.ro-stars {
+  color: var(--pc-overlay-star);
+  font-size: 13px;
+}
+
+.color-btn {
+  min-width: 22px;
+  padding: 0 3px;
+}
+
+.dot {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+}
+
+.dot-red {
+  background: var(--pc-overlay-red);
+}
+
+.dot-yellow {
+  background: var(--pc-overlay-yellow);
+}
+
+.dot-green {
+  background: var(--pc-overlay-green);
+}
+
+.dot-blue {
+  background: var(--pc-overlay-blue);
+}
+
+.reject-btn.active {
+  background: var(--pc-rejected-bg);
+  color: var(--color-badge-text);
+}
+
+.remove-btn {
+  color: var(--color-viewer-text);
+}

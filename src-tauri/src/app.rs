@@ -15,9 +15,10 @@ use crate::library::{self, Library, Roots};
 use crate::listener::lock;
 use crate::meta_hub::{MetaHub, MetaListener};
 use crate::model::{
-    BatchOpMode, CacheKind, CacheUsage, CreatedVariant, DetectMasksRequest, DetectMasksResponse,
-    EditOpTemplate, EditPreset, ExportDestination, ExportRequest, ExportStarted, FolderListing,
-    FolderNode, ItemState, LibraryState, MaskTarget, OpenedFolder, PhotoEntry, PhotoInfo,
+    AnalyzeQualityRequest, AnalyzeQualityResponse, BatchOpMode, CacheKind, CacheUsage,
+    CreatedVariant, DetectMasksRequest, DetectMasksResponse, EditOpTemplate, EditPreset,
+    ExportDestination, ExportRequest, ExportStarted, FolderListing, FolderNode, ItemState,
+    LibraryState, MaskTarget, OpenedFolder, PhotoEntry, PhotoInfo, PhotoQualityReport,
     PhotoSidecar, PhotoTagsPatch, PortraitProfileBatchResult, PortraitProfileRequest,
     PortraitStyle,
 };
@@ -28,9 +29,52 @@ use crate::scan_hub::{ScanHub, ScanListener, Target};
 use crate::settings::{self, LoadedSettings, SettingsWarning};
 use crate::sidecar_store::{self, BatchTarget, FolderLocks, TagTarget};
 use crate::{folders, opener, paths, scan, scan_cache, settings_export};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
+
+/// Maximum cached portrait quality reports kept in memory (`A79`).
+const MAX_QUALITY_CACHE: usize = 2_000;
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+struct QualityCacheKey {
+    path_hash: String,
+    modified_ms: Option<i64>,
+    size: u64,
+    edit_hash: Option<String>,
+}
+
+#[derive(Default)]
+struct QualityCache {
+    clock: u64,
+    entries: HashMap<QualityCacheKey, (u64, PhotoQualityReport)>,
+}
+
+impl QualityCache {
+    fn get(&mut self, key: &QualityCacheKey, photo_id: &str) -> Option<PhotoQualityReport> {
+        self.clock = self.clock.wrapping_add(1);
+        let (used, report) = self.entries.get_mut(key)?;
+        *used = self.clock;
+        let mut out = report.clone();
+        out.photo_id = photo_id.to_owned();
+        Some(out)
+    }
+
+    fn insert(&mut self, key: QualityCacheKey, report: PhotoQualityReport) {
+        self.clock = self.clock.wrapping_add(1);
+        if !self.entries.contains_key(&key)
+            && self.entries.len() >= MAX_QUALITY_CACHE
+            && let Some(oldest) = self
+                .entries
+                .iter()
+                .min_by_key(|(_, (used, _))| *used)
+                .map(|(k, _)| k.clone())
+        {
+            self.entries.remove(&oldest);
+        }
+        self.entries.insert(key, (self.clock, report));
+    }
+}
 
 /// The app's own folders – the only ones it writes to.
 #[derive(Debug, Clone)]
@@ -83,6 +127,8 @@ pub struct AppCore {
     images: ImageService,
     exports: ExportHub,
     folder_locks: FolderLocks,
+    /// In-memory LRU cache of read-only portrait eye-quality reports (`A79`).
+    quality_cache: Mutex<QualityCache>,
     /// One reader or writer of `settings.json`, `keymap.json` or presets at a time.
     settings_lock: Mutex<()>,
 }
@@ -117,6 +163,7 @@ impl AppCore {
             images,
             exports,
             folder_locks: FolderLocks::default(),
+            quality_cache: Mutex::default(),
             settings_lock: Mutex::new(()),
         })
     }
@@ -545,6 +592,54 @@ impl AppCore {
             request.seeds.as_deref(),
             opts,
         )
+    }
+
+    /// Runs local eye-sharpness and blink detection on up to 200 listed photos (`A79`).
+    /// Strictly read-only (`A69`): works even when `writable == false`, caches results in memory
+    /// keyed by `(path_hash, modified_ms, size, edit_hash)`, and never writes to photo folders.
+    pub fn analyze_portrait_quality(
+        &self,
+        request: AnalyzeQualityRequest,
+    ) -> Result<AnalyzeQualityResponse, FsError> {
+        let max = image::detect::quality::MAX_QUALITY_BATCH;
+        if request.photo_ids.is_empty() || request.photo_ids.len() > max {
+            return Err(FsError::new(
+                FsErrorCode::InvalidArgument,
+                format!("photoIds must contain between 1 and {max} entries"),
+                None,
+            ));
+        }
+
+        let mut items = Vec::with_capacity(request.photo_ids.len());
+        for photo_id in &request.photo_ids {
+            let src = self.registry.source(&request.scan_id, photo_id)?;
+            let cache_key = QualityCacheKey {
+                path_hash: paths::short_hash(src.path.as_os_str().as_encoded_bytes()),
+                modified_ms: src.modified_ms,
+                size: src.size,
+                edit_hash: src.edit_hash.clone(),
+            };
+            if let Some(cached) = lock(&self.quality_cache).get(&cache_key, photo_id) {
+                items.push(cached);
+                continue;
+            }
+
+            let active_ops = if src.edit_hash.is_some() {
+                let raw_ops = self.get_sidecar(&request.scan_id, photo_id)?.ops;
+                let parsed = image::edit::ops::parse_ops(&raw_ops)?;
+                image::edit::ops::active_known_ops(&parsed)
+            } else {
+                Vec::new()
+            };
+            let work =
+                self.images
+                    .working_preview(&src, image::detect::DETECT_MAX_SIDE, &active_ops)?;
+            let report = image::detect::quality::analyze_portrait_quality(&work, photo_id)?;
+            lock(&self.quality_cache).insert(cache_key, report.clone());
+            items.push(report);
+        }
+
+        Ok(AnalyzeQualityResponse { items })
     }
 
     /// Applies a coordinate-free Smart Portrait Profile individually onto a batch of photos by
@@ -1877,5 +1972,59 @@ mod tests {
         assert!(f.lib.join("jpg-out/a_1.jpg").is_file());
         assert!(f.lib.join("jpg-out/a-s-w-16-9_1.jpg").is_file());
         assert_eq!(fs::read(f.lib.join("a.jpg")).unwrap(), orig_bytes);
+    }
+
+    #[test]
+    fn analyze_portrait_quality_is_read_only_validates_bounds_and_preserves_originals() {
+        let f = fixture(&["a.jpg"]);
+        let orig_before = snapshot(&f.lib);
+
+        let ro = f.server_with_writable(false);
+        let (opened, photos) = scan(&ro, &f.lib);
+        let a_id = photos[0].id.clone();
+
+        // Empty list and > 200 IDs fail with InvalidArgument.
+        assert_eq!(
+            ro.analyze_portrait_quality(AnalyzeQualityRequest {
+                scan_id: opened.scan_id.clone(),
+                photo_ids: vec![],
+            })
+            .unwrap_err()
+            .code,
+            FsErrorCode::InvalidArgument
+        );
+        assert_eq!(
+            ro.analyze_portrait_quality(AnalyzeQualityRequest {
+                scan_id: opened.scan_id.clone(),
+                photo_ids: vec![a_id.clone(); image::detect::quality::MAX_QUALITY_BATCH + 1],
+            })
+            .unwrap_err()
+            .code,
+            FsErrorCode::InvalidArgument
+        );
+
+        let res = ro.analyze_portrait_quality(AnalyzeQualityRequest {
+            scan_id: opened.scan_id.clone(),
+            photo_ids: vec![a_id.clone()],
+        });
+        #[cfg(feature = "face-detect")]
+        {
+            let first = res.expect("read-only portrait quality succeeds");
+            assert_eq!(first.items.len(), 1);
+            assert_eq!(first.items[0].photo_id, a_id);
+            // Second call hits in-memory LRU cache and returns identical result.
+            let second = ro
+                .analyze_portrait_quality(AnalyzeQualityRequest {
+                    scan_id: opened.scan_id.clone(),
+                    photo_ids: vec![a_id],
+                })
+                .expect("cached quality lookup succeeds");
+            assert_eq!(second, first);
+        }
+        #[cfg(not(feature = "face-detect"))]
+        assert_eq!(res.unwrap_err().code, FsErrorCode::DetectionUnavailable);
+
+        // Zero writes anywhere in the photo folder (A46, A69).
+        assert_eq!(snapshot(&f.lib), orig_before);
     }
 }

@@ -284,6 +284,43 @@ export interface DetectMasksResponse {
   readonly suggestedOps?: readonly EditOp[];
 }
 
+/** Eye openness classification derived from FaceMesh Eye Aspect Ratio (`A79`). */
+export type EyeBlinkState = 'open' | 'squinting' | 'closed';
+
+/** Per-face eye sharpness and blink analysis report (`A79`). */
+export interface FaceQualityReport {
+  readonly faceIndex: number;
+  readonly bounds: DetectedMaskBounds;
+  readonly leftEye: readonly [number, number];
+  readonly rightEye: readonly [number, number];
+  readonly bestEye: readonly [number, number];
+  readonly ear: number;
+  readonly blink: EyeBlinkState;
+  readonly sharpness: number;
+}
+
+/** Per-photo portrait quality summary (`A79`, `E47`, `E49`). */
+export interface PhotoQualityReport {
+  readonly photoId: string;
+  readonly faceCount: number;
+  readonly anyClosed: boolean;
+  readonly anySquinting: boolean;
+  readonly bestSharpness: number;
+  readonly primaryEye: readonly [number, number] | null;
+  readonly faces: readonly FaceQualityReport[];
+}
+
+/** Request payload for `analyze_portrait_quality` (`A79`, read-only). */
+export interface AnalyzeQualityRequest {
+  readonly scanId: string;
+  readonly photoIds: readonly string[];
+}
+
+/** Response payload of `analyze_portrait_quality` (`A79`). */
+export interface AnalyzeQualityResponse {
+  readonly items: readonly PhotoQualityReport[];
+}
+
 /** Full photo or variant sidecar loaded by `get_sidecar` / saved by `save_sidecar`. */
 export interface PhotoSidecar {
   readonly source: string;

@@ -25,6 +25,7 @@ import { EditorStore } from '../editor/editor.store';
 import { LibraryStore } from '../library/library.store';
 import { byKeyboard, ContextMenuService, pointOf } from '../menus/context-menu.service';
 import { PhotosStore } from '../photos/photos.store';
+import { PortraitQualityStore } from '../photos/portrait-quality.store';
 import { LayoutStore } from '../shell/layout.store';
 import { ActionIcon } from './action-icon';
 import { Filmstrip } from './filmstrip';
@@ -65,6 +66,7 @@ export class Viewer {
   protected readonly viewer = inject(ViewerStore);
   protected readonly editor = inject(EditorStore);
   protected readonly photos = inject(PhotosStore);
+  private readonly quality = inject(PortraitQualityStore);
   protected readonly library = inject(LibraryStore);
   protected readonly layout = inject(LayoutStore);
   private readonly images = inject(ViewerImages);
@@ -103,6 +105,9 @@ export class Viewer {
   private overBar = false;
   private pointerAt = '';
   private altPeeking = false;
+  private eyeCycleIndex = -1;
+  private eyeCyclePhotoId: string | null = null;
+  private eyeRequestSeq = 0;
 
   constructor() {
     const destroyRef = inject(DestroyRef);
@@ -146,6 +151,18 @@ export class Viewer {
       if (this.layout.focusMode()) this.overBar = false;
       if (this.doc.activeElement === this.doc.body) this.stage()?.focus();
     });
+    // reset eye-zoom cycle when switching photos; follow face at 100 % when enabled (`E49`)
+    effect(() => {
+      const id = this.photoId();
+      const pending = this.viewer.faceFollowPending();
+      untracked(() => {
+        if (id !== this.eyeCyclePhotoId) {
+          this.eyeCycleIndex = -1;
+          this.eyeCyclePhotoId = id ?? null;
+        }
+        if (pending && id) void this.followFaceForPhoto(id);
+      });
+    });
   }
 
   // ---- actions ----------------------------------------------------------------------------
@@ -188,7 +205,24 @@ export class Viewer {
         run: () => viewer.toggleActual(),
         checked: viewer.actual,
       },
-      'viewer.fit': { run: () => viewer.fit(), checked: () => !viewer.zoomed() },
+      'viewer.zoomNextEye': {
+        run: () => void this.zoomNextEye(),
+        checked: () => this.eyeCycleIndex >= 0 && viewer.zoomed(),
+      },
+      'viewer.toggleFaceFollow': {
+        run: () => {
+          viewer.toggleFaceFollow();
+          this.notices.say(viewer.faceFollow() ? this.t.faceFollowOn : this.t.faceFollowOff);
+        },
+        checked: viewer.faceFollow,
+      },
+      'viewer.fit': {
+        run: () => {
+          this.eyeCycleIndex = -1;
+          viewer.fit();
+        },
+        checked: () => !viewer.zoomed(),
+      },
       'viewer.zoomIn': { run: () => viewer.step(1), enabled: viewer.zoomable },
       'viewer.zoomOut': { run: () => viewer.step(-1), enabled: viewer.zoomed },
       'viewer.rotateLeft': {
@@ -311,6 +345,51 @@ export class Viewer {
     if (this.photos.step(1)) return;
     this.viewer.playing.set(false);
     this.notices.show(this.t.slideshowEnd);
+  }
+
+  /** `Shift+z`: cycles through detected eyes sorted by sharpness at 100 %, then returns to Fit (`E49`). */
+  private async zoomNextEye(): Promise<void> {
+    const scanId = this.photos.opened()?.scanId;
+    const photo = this.viewer.photo();
+    if (!scanId || !photo) return;
+    const seq = ++this.eyeRequestSeq;
+    const report = await this.quality.ensurePhoto(scanId, photo.id);
+    if (seq !== this.eyeRequestSeq || this.viewer.photo()?.id !== photo.id) return;
+
+    const faces = report ? [...report.faces].sort((a, b) => b.sharpness - a.sharpness) : [];
+    if (faces.length === 0) {
+      this.eyeCycleIndex = -1;
+      this.notices.show(this.t.noFaceDetected);
+      this.viewer.toggleActual();
+      return;
+    }
+
+    const nextIdx = this.viewer.zoomed() ? this.eyeCycleIndex + 1 : 0;
+    if (nextIdx >= faces.length) {
+      this.eyeCycleIndex = -1;
+      this.viewer.fit();
+      return;
+    }
+    this.eyeCyclePhotoId = photo.id;
+    this.eyeCycleIndex = nextIdx;
+    const eye = faces[nextIdx].bestEye;
+    this.viewer.focusNormalizedAtActual(eye[0], eye[1]);
+    this.notices.say(this.t.eyeFocus(nextIdx + 1, faces.length));
+  }
+
+  /** `Shift+f`: centers newly paged photo on its detected primary eye (or center fallback) at 100 % (`E49`). */
+  private async followFaceForPhoto(photoId: string): Promise<void> {
+    const scanId = this.photos.opened()?.scanId;
+    if (!scanId) {
+      this.viewer.focusNormalizedAtActual(0.5, 0.5);
+      return;
+    }
+    const seq = ++this.eyeRequestSeq;
+    const report = await this.quality.ensurePhoto(scanId, photoId);
+    if (seq !== this.eyeRequestSeq || this.viewer.photo()?.id !== photoId) return;
+    if (!this.viewer.faceFollowPending()) return;
+    const target = report?.primaryEye ?? [0.5, 0.5];
+    this.viewer.focusNormalizedAtActual(target[0], target[1]);
   }
 
   private announce(problem: string): void {

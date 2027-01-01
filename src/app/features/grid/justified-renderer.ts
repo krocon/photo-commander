@@ -69,6 +69,11 @@ export class JustifiedPhotoRowRenderer implements CellRendererIf {
     this.draw.refreshStacks();
   }
 
+  /** Updates eye-quality badges on all mounted tiles in place without recreating rows or images. */
+  refreshQuality(): void {
+    this.draw.refreshQuality();
+  }
+
   /** Marks the item with the cursor – without drawing a row again. */
   setCurrent(key: string | null): void {
     if (key === this.current) return;

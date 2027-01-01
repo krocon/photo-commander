@@ -9,6 +9,7 @@ const SYSTEMS = ['mac', 'other'] as const;
 const WITHOUT_KEY = [
   /^view\.(fit|names|badges|folders)$/,
   /^photos\.(sort|format)\./,
+  /^photos\.analyzeEyes$/,
   /^photo\.(duplicateVariant|renameVariant|deleteVariant)$/,
   /^editor\.(reset|savePreset|applyPreset)$/,
   /^app\.(about|exportSettings|importSettings)$/,
@@ -169,6 +170,17 @@ describe('keymap', () => {
       expect(k.byContext.global.get('Mod+Alt+c')).toBe('editor.copyOps');
       expect(k.byContext.global.get('Mod+Alt+v')).toBe('editor.pasteOps');
       expect(k.byContext.global.get('Mod+e')).toBe('photo.export');
+    }
+  });
+
+  it('binds M1 culling, eye zoom, face follow and compare shortcuts without conflicts (E48, E49, E56)', () => {
+    for (const os of SYSTEMS) {
+      const k = buildKeymap(os);
+      expect(k.byContext.global.get('n')).toBe('photos.compareSelected');
+      expect(k.byContext.grid.get('c')).toBe('grid.compareSelected');
+      expect(k.byContext.viewer.get('c')).toBe('editor.crop');
+      expect(k.byContext.viewer.get('Shift+z')).toBe('viewer.zoomNextEye');
+      expect(k.byContext.viewer.get('Shift+f')).toBe('viewer.toggleFaceFollow');
     }
   });
 });

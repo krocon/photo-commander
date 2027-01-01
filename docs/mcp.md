@@ -95,12 +95,12 @@ When enabled, `/mcp` shares the server's `AppCore` and cache and sits behind eve
 - **No filenames in logs**: logs and errors go strictly to `stderr` (never `stdout`) and never include photo file names,
   folder names or stack traces.
 
-## MCP Tools (13)
+## MCP Tools (14)
 
 All tools expose strict JSON Schemas (`inputSchema`) and return deterministic JSON payloads in both `content` and
 `structuredContent` (plus `ImageContent` for previews).
 
-### Read-only tools (7 — always available)
+### Read-only tools (8 — always available)
 
 | Tool | Parameters | Description & return value |
 |---|---|---|
@@ -111,6 +111,7 @@ All tools expose strict JSON Schemas (`inputSchema`) and return deterministic JS
 | `get_photo_preview` | `scanId: string`, `photoId: string`, `size?: 256\|512\|1024` (default `512`), `unedited?: boolean` (default `false`) | Renders via `AppCore` (disk cache + memory budget) and returns the JPEG as MCP `ImageContent` (`type: "image"`, `mimeType: "image/jpeg"`, Base64) plus a compact metadata text block — ideal for vision-capable models |
 | `get_edit_ops` | `scanId: string`, `photoId: string` | Returns the full `PhotoSidecar` (`ops`, `tags`, `editHash`, `label`) |
 | `detect_portrait_masks` | `scanId: string`, `photoId: string`, `target: 'teeth' \| 'eyes' \| 'iris' \| 'blemishes' \| 'skin' \| 'underEyes' \| 'wrinkles' \| 'lips' \| 'dodgeBurn' \| 'faceContour' \| 'quickPortrait' \| 'beautySuite'`, `seeds?: { x: number, y: number }[]` (max `16`), `faceIndices?: number[]`, `intensity?: 0..100` (default `60`), `style?: 'natural' \| 'studio' \| 'editorial'` | Locally detects portrait regions & retouch recipes in a single FaceMesh pass (`A68`, `A69`, `A71–A77`) and returns `{ method: 'autoFace' \| 'seed', regions, suggestedOp, suggestedOps }`. Without `seeds`, runs offline face & landmark detection (`tract-onnx`) across all or selected (`faceIndices`) faces with sclera and Fitzpatrick I–VI skin calibration; with `seeds`, runs pure-Rust seed fallbacks. Always read-only — never writes to disk |
+| `analyze_portrait_quality` | `scanId: string`, `photoIds: string[]` (`1..200`) | Runs strictly read-only local eye openness (EAR blink state: `open \| squinting \| closed`) and Laplacian eye sharpness (`0..100`) analysis on up to 200 photos using the FaceMesh (`A79`) with in-memory LRU caching. Never writes to disk |
 
 ### Writable tools (6 — require `--writable` / `PC_WRITABLE=true`)
 

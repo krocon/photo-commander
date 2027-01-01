@@ -46,6 +46,7 @@ import {
   TagFilter,
 } from './photo-filter';
 import { buildRepresentatives, comparator, mergeSorted, sortPhotos } from './photo-order';
+import { PortraitQualityStore } from './portrait-quality.store';
 
 /** What a tile of the grid stands for: a photo, or a folder to go into (E10). */
 export type GridItem = PhotoEntry | FolderNode;
@@ -101,6 +102,7 @@ export class PhotosStore {
   private readonly notices = inject(NoticeService);
   private readonly settings = inject(SettingsStore);
   private readonly folderCache = inject(FolderCache);
+  private readonly quality = inject(PortraitQualityStore);
 
   readonly opened = signal<OpenedFolder | null>(null);
   readonly phase = signal<ScanPhase>('idle');
@@ -127,11 +129,17 @@ export class PhotosStore {
   }));
   readonly hasTagFilter = computed(() => isTagFilterActive(this.tagFilter()));
   readonly filtered = computed(
-    () => this.query().trim() !== '' || this.format() !== 'all' || this.hasTagFilter(),
+    () =>
+      this.query().trim() !== '' ||
+      this.format() !== 'all' ||
+      this.hasTagFilter() ||
+      this.quality.openEyesOnly(),
   );
   readonly filterKey = computed(() => {
     const colors = [...this.colors()].sort().join(',');
-    return `${this.format()}|${this.minRating() ?? ''}|${colors}|${this.rejectedFilter()}|${this.query().trim()}`;
+    const eyes = this.quality.openEyesOnly() ? '1' : '0';
+    const sharp = this.quality.sortBySharpness() ? '1' : '0';
+    return `${this.format()}|${this.minRating() ?? ''}|${colors}|${this.rejectedFilter()}|${eyes}|${sharp}|${this.query().trim()}`;
   });
 
   readonly sort = computed(() => this.settings.values()['library.sort']);
@@ -165,16 +173,33 @@ export class PhotosStore {
     const tagFilter = this.tagFilter();
     const sort = this.sort();
     const desc = this.sortDesc();
+    const openEyesOnly = this.quality.openEyesOnly();
+    const sortBySharpness = this.quality.sortBySharpness();
     if (isTagFilterActive(tagFilter) || sort === 'rating') this.stateVersion();
-    const hits = filterPhotos(
+    if (openEyesOnly || sortBySharpness) this.quality.reportsRead();
+    let hits = filterPhotos(
       this.sorted(),
       searchWords(this.query()),
       this.format(),
       tagFilter,
       (id) => this.states.get(id)?.tags ?? EMPTY_TAGS,
     );
-    // When filtering removes a base original while sorting by rating, matching variants sort by their own rating.
-    if (this.filtered() && sort === 'rating' && this.hasVariants) {
+    if (openEyesOnly) {
+      hits = hits.filter((p) => {
+        const rep = this.quality.reportOf(p.id);
+        return !rep || !rep.anyClosed;
+      });
+    }
+    if (sortBySharpness) {
+      hits = [...hits].sort((a, b) => {
+        const ra = this.quality.reportOf(a.id);
+        const rb = this.quality.reportOf(b.id);
+        const sa = ra && ra.faceCount > 0 && !ra.anyClosed ? ra.bestSharpness : -1;
+        const sb = rb && rb.faceCount > 0 && !rb.anyClosed ? rb.bestSharpness : -1;
+        return sb - sa;
+      });
+    } else if (this.filtered() && sort === 'rating' && this.hasVariants) {
+      // When filtering removes a base original while sorting by rating, matching variants sort by their own rating.
       return sortPhotos(
         hits,
         'rating',
@@ -677,6 +702,7 @@ export class PhotosStore {
     this.minRating.set(null);
     this.colors.set(new Set());
     this.rejectedFilter.set('all');
+    this.quality.clearFilters();
   }
 
   private reset(keep: boolean): void {
@@ -696,6 +722,7 @@ export class PhotosStore {
     this.minRating.set(null);
     this.colors.set(new Set());
     this.rejectedFilter.set('all');
+    this.quality.reset();
     this.expandedStacks.set(new Set());
     this.chosen.set(null);
     this.meta = new Map();

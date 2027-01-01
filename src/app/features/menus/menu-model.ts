@@ -65,6 +65,9 @@ export function buildMenuModel(os: Os): TopMenuNode[] {
       items: [
         a('photos.filter'),
         sep,
+        a('photos.analyzeEyes'),
+        a('photos.compareSelected'),
+        sep,
         a('photos.sort.name'),
         a('photos.sort.taken'),
         a('photos.sort.modified'),

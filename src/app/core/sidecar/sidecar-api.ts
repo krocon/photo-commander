@@ -1,6 +1,8 @@
 import { Injectable } from '@angular/core';
 import { call, callStream, StreamOptions } from '../backend/call';
 import {
+  AnalyzeQualityRequest,
+  AnalyzeQualityResponse,
   BatchOpMode,
   CreatedVariant,
   DetectMasksRequest,
@@ -48,6 +50,9 @@ export abstract class SidecarApi {
 
   /** Read-only local portrait mask detection (`A65`, `A68`, `A69`). */
   abstract detectPortraitMasks(request: DetectMasksRequest): Promise<DetectMasksResponse>;
+
+  /** Read-only local portrait eye sharpness and blink analysis (`A79`). */
+  abstract analyzePortraitQuality(request: AnalyzeQualityRequest): Promise<AnalyzeQualityResponse>;
 
   /** Applies a Smart Portrait Profile individually onto a batch of photos (`A78`). */
   abstract applyPortraitProfile(
@@ -129,6 +134,10 @@ export class BackendSidecarApi extends SidecarApi {
 
   detectPortraitMasks(request: DetectMasksRequest): Promise<DetectMasksResponse> {
     return call<DetectMasksResponse>('detect_portrait_masks', { request });
+  }
+
+  analyzePortraitQuality(request: AnalyzeQualityRequest): Promise<AnalyzeQualityResponse> {
+    return call<AnalyzeQualityResponse>('analyze_portrait_quality', { request });
   }
 
   applyPortraitProfile(request: PortraitProfileRequest): Promise<PortraitProfileBatchResult> {

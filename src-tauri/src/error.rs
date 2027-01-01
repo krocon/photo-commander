@@ -52,6 +52,8 @@ pub enum FsErrorCode {
     WouldOverwriteOriginal,
     /// Automatic face/landmark detection was requested without seeds, but `face-detect` is unavailable (A68).
     DetectionUnavailable,
+    /// A command received invalid or out-of-range arguments.
+    InvalidArgument,
 }
 
 /// The one error type every command returns.

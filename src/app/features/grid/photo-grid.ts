@@ -89,7 +89,8 @@ export class PhotoGrid {
   constructor() {
     const destroyRef = inject(DestroyRef);
     destroyRef.onDestroy(() => clearTimeout(this.sayTimer));
-    inject(ActionService).registerAll(
+    const actions = inject(ActionService);
+    actions.registerAll(
       {
         'grid.menu': { run: () => this.menuAtCursor() },
         'photos.selectAll': {
@@ -106,6 +107,10 @@ export class PhotoGrid {
             if (photo) this.selection.toggle(photo.id);
           },
           enabled: () => this.store.currentPhoto() !== null,
+        },
+        'grid.compareSelected': {
+          run: () => actions.run('photos.compareSelected'),
+          enabled: () => this.store.visible().length >= 2,
         },
       },
       destroyRef,

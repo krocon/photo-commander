@@ -158,6 +158,7 @@ pub fn run() {
             commands::get_sidecar,
             commands::save_sidecar,
             commands::detect_portrait_masks,
+            commands::analyze_portrait_quality,
             commands::apply_portrait_profile,
             commands::batch_apply_ops,
             commands::list_presets,

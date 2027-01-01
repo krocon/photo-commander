@@ -28,4 +28,7 @@ export const GRID_TEXTS_DE: Translation<GridTextsEn> = {
   openFolder: 'Ordner öffnen …',
   expandStack: (total) => `Stapel aufklappen (${num(total)} Elemente)`,
   collapseStack: (total) => `Stapel zuklappen (${num(total)} Elemente)`,
+  eyeSharp: (score) => `Augen offen, Schärfe ${num(score)}`,
+  eyeSquinting: (score) => `Blinzelt, Schärfe ${num(score)}`,
+  eyeClosed: (score) => `Augen zu, Schärfe ${num(score)}`,
 };

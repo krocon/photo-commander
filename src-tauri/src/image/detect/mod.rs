@@ -11,6 +11,7 @@ pub mod contour;
 pub mod eyes;
 #[cfg(feature = "face-detect")]
 pub mod faces;
+pub mod quality;
 pub mod skin;
 pub mod teeth_seed;
 pub mod wrinkles;

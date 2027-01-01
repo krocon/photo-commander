@@ -21,12 +21,15 @@ import { nextTileWidth } from '../grid/tile-size';
 import { LibraryStore } from '../library/library.store';
 import { FormatFilter } from '../photos/photo-filter';
 import { PhotosStore } from '../photos/photos.store';
+import { PortraitQualityStore } from '../photos/portrait-quality.store';
 import { SelectionStore } from '../photos/selection.store';
 import { SettingsTransfer } from '../settings/settings-transfer';
+import { CompareStore, MAX_COMPARE_PHOTOS } from '../viewer/compare.store';
 import { ViewerStore } from '../viewer/viewer.store';
 import { copyAndTell } from './copy-path';
 import { escStep } from './esc-step';
 import { LayoutStore } from './layout.store';
+import { SHELL_TEXTS } from './shell-texts';
 
 type BoolSetting = {
   [K in keyof SettingsValues]: SettingsValues[K] extends boolean ? K : never;
@@ -46,8 +49,10 @@ export class ViewActions {
   private readonly settings = inject(SettingsStore);
   private readonly library = inject(LibraryStore);
   private readonly photos = inject(PhotosStore);
+  private readonly quality = inject(PortraitQualityStore);
   private readonly selection = inject(SelectionStore);
   private readonly viewer = inject(ViewerStore);
+  private readonly compare = inject(CompareStore);
   private readonly editor = inject(EditorStore);
   private readonly clipboard = inject(EditClipboardStore);
   private readonly sidecarApi = inject(SidecarApi);
@@ -125,6 +130,16 @@ export class ViewActions {
 
       'photos.filter': { run: () => layout.focusSearch() },
       'photos.sort.desc': this.toggle('library.sortDesc'),
+      'photos.analyzeEyes': {
+        run: () => void this.analyzeEyes(),
+        enabled: () => photos.opened() !== null && photos.visible().length > 0,
+        checked: () => this.quality.analyzing() || this.quality.hasReports(),
+      },
+      'photos.compareSelected': {
+        run: () => this.toggleCompare(),
+        enabled: () => this.compare.open() || photos.visible().length >= 2,
+        checked: this.compare.open,
+      },
 
       'photo.createVariant': {
         run: () => {
@@ -212,6 +227,10 @@ export class ViewActions {
       });
     }
     const targetIds = (): string[] => {
+      if (this.compare.open()) {
+        const active = this.compare.activePhotoId();
+        return active ? [active] : [];
+      }
       const photo = photos.currentPhoto();
       if (viewer.open()) return photo ? [photo.id] : [];
       return selection.effectiveTargetIds(photo?.id ?? null);
@@ -356,6 +375,38 @@ export class ViewActions {
     }
   }
 
+  private async analyzeEyes(): Promise<void> {
+    if (this.quality.analyzing()) {
+      this.quality.cancel();
+      return;
+    }
+    const scanId = this.photos.opened()?.scanId;
+    if (!scanId) return;
+    const selected = this.selection.selectedIds();
+    const visible = this.photos.visible();
+    const ids =
+      selected.size > 0
+        ? visible.filter((p) => selected.has(p.id)).map((p) => p.id)
+        : visible.map((p) => p.id);
+    if (ids.length === 0) return;
+    const analyzed = await this.quality.analyzeBatch(scanId, ids);
+    if (analyzed > 0) this.notices.show(SHELL_TEXTS.eyesAnalyzed(analyzed));
+  }
+
+  private toggleCompare(): void {
+    if (this.compare.open()) {
+      this.compare.close();
+      return;
+    }
+    const { ids, truncated } = this.compare.resolveCandidates();
+    if (ids.length < 2) {
+      this.notices.show(SHELL_TEXTS.compareNeedTwo);
+      return;
+    }
+    this.compare.openWith(ids);
+    if (truncated) this.notices.show(SHELL_TEXTS.compareCapped(MAX_COMPARE_PHOTOS));
+  }
+
   private resizeTiles(direction: 1 | -1): void {
     const width = this.settings.get('grid.tileWidth');
     this.settings.set('grid.tileWidth', nextTileWidth(width, direction));
@@ -365,6 +416,7 @@ export class ViewActions {
     return escStep({
       host: this.actions.host,
       viewer: this.viewer.open(),
+      compare: this.compare.open(),
       spotHeal: this.editor.spotHealMode(),
       maskTool: this.editor.maskTool() !== 'none',
       crop: this.editor.cropMode(),
@@ -385,6 +437,8 @@ export class ViewActions {
         return this.editor.exitMaskTool();
       case 'crop':
         return this.editor.cancelCrop();
+      case 'compare':
+        return this.compare.close();
       case 'overlay':
         this.layout.closeOverlay();
         return this.viewer.open() ? undefined : this.layout.focusGrid();

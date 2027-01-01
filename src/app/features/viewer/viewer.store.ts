@@ -35,8 +35,10 @@ export interface PictureSize {
 interface View {
   readonly zoom: number | null;
   readonly pan: Point;
+  /** Carry 100 % face-follow zoom into the newly paged photo once its eye target is known (`E49`). */
+  readonly pendingFaceFollow: boolean;
 }
-const FIT: View = { zoom: null, pan: CENTRE };
+const FIT: View = { zoom: null, pan: CENTRE, pendingFaceFollow: false };
 
 /** One press of a key moves the photo by this part of the stage. */
 const PAN_STEP = 0.1;
@@ -68,13 +70,32 @@ export class ViewerStore {
   private readonly rotations = signal<ReadonlyMap<string, Rotation>>(new Map());
   readonly rotation = computed<Rotation>(() => this.rotations().get(this.photoId() ?? '') ?? 0);
 
-  /** Every photo starts at fit. */
+  /** When enabled, paging while zoomed in automatically centers on the next photo's eye (`E49`). */
+  readonly faceFollow = signal(false);
+
+  /** Every photo starts at fit, unless `faceFollow` carries zoom across paging (`E49`). */
   private readonly view = linkedSignal<string | null, View>({
     source: this.photoId,
-    computation: () => FIT,
+    computation: (nextId, prev) => {
+      const keepFace =
+        nextId !== null &&
+        prev !== undefined &&
+        prev.source !== null &&
+        prev.source !== nextId &&
+        (prev.value.zoom !== null || prev.value.pendingFaceFollow) &&
+        untracked(this.faceFollow);
+      return keepFace ? { zoom: null, pan: CENTRE, pendingFaceFollow: true } : FIT;
+    },
   });
+  /** True when the current photo awaits face-follow eye centering (`E49`). */
+  readonly faceFollowPending = computed(() => this.view().pendingFaceFollow);
   /** 100 % was asked for before the size was known: done as soon as it is. */
   private readonly asked = linkedSignal<string | null, Point | null>({
+    source: this.photoId,
+    computation: () => null,
+  });
+  /** Normalized 100 % focus point queued before exact image dimensions arrive (`E49`). */
+  private readonly askedNorm = linkedSignal<string | null, Point | null>({
     source: this.photoId,
     computation: () => null,
   });
@@ -124,6 +145,14 @@ export class ViewerStore {
         this.zoomTo(1, at);
       });
     });
+    effect(() => {
+      const norm = this.askedNorm();
+      if (!norm || !this.zoomable()) return;
+      untracked(() => {
+        this.askedNorm.set(null);
+        this.focusNormalizedAtActual(norm.x, norm.y);
+      });
+    });
   }
 
   /** Opens at `id`, else at the current, the last or the first photo; `false` = there is none. */
@@ -144,6 +173,11 @@ export class ViewerStore {
   fit(): void {
     this.view.set(FIT);
     this.asked.set(null);
+    this.askedNorm.set(null);
+  }
+
+  toggleFaceFollow(): void {
+    this.faceFollow.update((v) => !v);
   }
 
   /** 100 % with what is at `at` staying there (from the middle of the stage), or back to fit. */
@@ -151,6 +185,38 @@ export class ViewerStore {
     if (this.actual() || this.asked()) this.fit();
     else if (this.zoomable()) this.zoomTo(1, at);
     else this.asked.set(at);
+  }
+
+  /**
+   * Centers the viewport at 100 % on normalized image coordinates `(normX, normY)` in `[0, 1]²`
+   * without toggling back to Fit when already at 100 % (`E49` eye cycling & face follow).
+   */
+  focusNormalizedAtActual(normX: number, normY: number): void {
+    const nx = Math.min(1, Math.max(0, normX));
+    const ny = Math.min(1, Math.max(0, normY));
+    const picture = this.picture();
+    if (!picture || !this.zoomable()) {
+      this.asked.set(null);
+      this.askedNorm.set({ x: nx, y: ny });
+      this.view.update((v) => (v.pendingFaceFollow ? { ...v, pendingFaceFollow: false } : v));
+      return;
+    }
+    this.asked.set(null);
+    this.askedNorm.set(null);
+    const fit = this.fitting();
+    const zoom = clampZoom(1, fit);
+    if (zoom <= fit * 1.001) {
+      this.fit();
+      return;
+    }
+    const shown = shownSize(picture.size, this.rotation(), zoom, this.dpr());
+    const dx = (0.5 - nx) * shown.width;
+    const dy = (0.5 - ny) * shown.height;
+    this.view.set({
+      zoom,
+      pan: this.clamped({ x: dx, y: dy }, zoom),
+      pendingFaceFollow: false,
+    });
   }
 
   /**
@@ -162,21 +228,7 @@ export class ViewerStore {
       this.fit();
       return;
     }
-    const picture = this.picture();
-    if (!picture || !this.zoomable()) {
-      this.toggleActual();
-      return;
-    }
-    const fit = this.fitting();
-    const zoom = clampZoom(1, fit);
-    if (zoom <= fit * 1.001) {
-      this.fit();
-      return;
-    }
-    const shown = shownSize(picture.size, this.rotation(), zoom, this.dpr());
-    const dx = (0.5 - Math.min(1, Math.max(0, normX))) * shown.width;
-    const dy = (0.5 - Math.min(1, Math.max(0, normY))) * shown.height;
-    this.view.set({ zoom, pan: this.clamped({ x: dx, y: dy }, zoom) });
+    this.focusNormalizedAtActual(normX, normY);
   }
 
   step(direction: 1 | -1): void {
@@ -218,7 +270,7 @@ export class ViewerStore {
     const zoom = clampZoom(wanted, fit);
     if (zoom <= fit * 1.001) return this.fit();
     const pan = zoomAround(this.pan(), at, zoom / this.zoom());
-    this.view.set({ zoom, pan: this.clamped(pan, zoom) });
+    this.view.set({ zoom, pan: this.clamped(pan, zoom), pendingFaceFollow: false });
   }
 
   private clamped(pan: Point, zoom: number): Point {

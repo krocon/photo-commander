@@ -17,10 +17,11 @@ use crate::keymap_file::KeymapOverrides;
 use crate::library::Roots;
 use crate::listener::Listener;
 use crate::model::{
-    AppInfo, BatchOpMode, CacheKind, CacheUsage, CreatedVariant, DetectMasksRequest,
-    DetectMasksResponse, EditOpTemplate, EditPreset, ExportEvent, ExportRequest, ExportStarted,
-    FolderListing, ItemState, LibraryState, MetaEvent, OpenedFolder, PhotoInfo, PhotoSidecar,
-    PhotoTagsPatch, PortraitProfileBatchResult, PortraitProfileRequest, ScanEvent,
+    AnalyzeQualityRequest, AnalyzeQualityResponse, AppInfo, BatchOpMode, CacheKind, CacheUsage,
+    CreatedVariant, DetectMasksRequest, DetectMasksResponse, EditOpTemplate, EditPreset,
+    ExportEvent, ExportRequest, ExportStarted, FolderListing, ItemState, LibraryState, MetaEvent,
+    OpenedFolder, PhotoInfo, PhotoSidecar, PhotoTagsPatch, PortraitProfileBatchResult,
+    PortraitProfileRequest, ScanEvent,
 };
 use crate::paths;
 use crate::settings::{LoadedSettings, SettingsWarning};
@@ -289,6 +290,15 @@ pub async fn detect_portrait_masks(
     request: DetectMasksRequest,
 ) -> Result<DetectMasksResponse, FsError> {
     blocking(move || core(&app)?.detect_portrait_masks(request)).await
+}
+
+/// Runs read-only local portrait eye sharpness and blink analysis (`A79`).
+#[tauri::command]
+pub async fn analyze_portrait_quality(
+    app: AppHandle,
+    request: AnalyzeQualityRequest,
+) -> Result<AnalyzeQualityResponse, FsError> {
+    blocking(move || core(&app)?.analyze_portrait_quality(request)).await
 }
 
 /// Applies a Smart Portrait Profile individually onto a batch of photos (`A78`).
@@ -567,6 +577,6 @@ mod command_rules {
                 count += 1;
             }
         }
-        assert_eq!(count, 37);
+        assert_eq!(count, 38);
     }
 }

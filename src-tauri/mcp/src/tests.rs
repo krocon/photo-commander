@@ -152,7 +152,7 @@ async fn handshake_resources_and_read_only_enforcement() {
     let ping = mcp.request("ping", json!({})).await;
     assert_eq!(ping["result"], json!({}));
 
-    // 2. tools/list in read-only mode lists ONLY the 7 read-only tools (incl. detect_portrait_masks, A69)
+    // 2. tools/list in read-only mode lists ONLY the 8 read-only tools (incl. detect_portrait_masks & analyze_portrait_quality, A69, A79)
     let listed = mcp.request("tools/list", json!({})).await;
     let names: Vec<&str> = listed["result"]["tools"]
         .as_array()
@@ -170,6 +170,7 @@ async fn handshake_resources_and_read_only_enforcement() {
             "get_photo_preview",
             "get_edit_ops",
             "detect_portrait_masks",
+            "analyze_portrait_quality",
         ]
     );
     for tool in listed["result"]["tools"].as_array().unwrap() {
@@ -519,6 +520,40 @@ async fn handshake_resources_and_read_only_enforcement() {
         );
     }
 
+    // Read-only analyze_portrait_quality works in read-only mode (A79).
+    let quality_res = mcp
+        .call_tool(
+            "analyze_portrait_quality",
+            json!({
+                "scanId": scan_id,
+                "photoIds": [photo_id]
+            }),
+        )
+        .await;
+    #[cfg(feature = "face-detect")]
+    {
+        assert!(quality_res.get("isError").is_none(), "{quality_res}");
+        assert_eq!(
+            quality_res["structuredContent"]["items"]
+                .as_array()
+                .unwrap()
+                .len(),
+            1
+        );
+        assert_eq!(
+            quality_res["structuredContent"]["items"][0]["photoId"],
+            photo_id
+        );
+    }
+    #[cfg(not(feature = "face-detect"))]
+    {
+        assert_eq!(quality_res["isError"], true);
+        assert_eq!(
+            quality_res["structuredContent"]["code"],
+            "detection_unavailable"
+        );
+    }
+
     // 5. Direct calls to all 6 write tools are refused with `read_only`
     for (tool, args) in [
         (
@@ -573,9 +608,9 @@ async fn writable_full_e2e_workflow_mid_chain_delete_export_and_original_protect
 
     let mut mcp = StdioHarness::start(core);
 
-    // Writable tools/list exposes all 13 tools
+    // Writable tools/list exposes all 14 tools
     let listed = mcp.request("tools/list", json!({})).await;
-    assert_eq!(listed["result"]["tools"].as_array().unwrap().len(), 13);
+    assert_eq!(listed["result"]["tools"].as_array().unwrap().len(), 14);
 
     // 1. list_photos
     let photos = mcp

@@ -125,4 +125,28 @@ describe('ViewerStore', () => {
     store.show();
     expect([store.playing(), store.zoomed()]).toEqual([false, false]);
   });
+
+  it('focusNormalizedAtActual pans between multiple eyes without dropping back to fit (E49)', async () => {
+    const { store } = await setup();
+    store.focusNormalizedAtActual(0.25, 0.3);
+    expect(store.actual()).toBe(true);
+    const firstPan = store.position();
+    store.focusNormalizedAtActual(0.75, 0.4);
+    expect(store.actual()).toBe(true);
+    expect(store.position()).not.toEqual(firstPan);
+  });
+
+  it('carries face-follow zoom into the next photo when enabled at 100 % (E49)', async () => {
+    const { store, list } = await setup();
+    store.toggleFaceFollow();
+    expect(store.faceFollow()).toBe(true);
+    store.focusNormalizedAtActual(0.4, 0.35);
+    expect(store.zoomed()).toBe(true);
+
+    list.step(1);
+    expect(store.faceFollowPending()).toBe(true);
+    store.focusNormalizedAtActual(0.65, 0.42);
+    expect(store.faceFollowPending()).toBe(false);
+    expect(store.actual()).toBe(true);
+  });
 });

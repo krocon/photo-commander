@@ -46,6 +46,17 @@ const EN = {
   position: (at: number, of: number) => `[${num(at)}/${num(of)}]`,
   selected: (count: number, total: number) => `${num(count)} of ${num(total)} selected`,
   clearSelection: 'Clear selection',
+  analyzeEyesProgress: (done: number, total: number) =>
+    `Checking eyes ${num(done)}/${num(total)} …`,
+  cancelEyeAnalysis: 'Cancel eye check',
+  eyesAnalyzed: (count: number) =>
+    count === 1 ? '1 photo analyzed.' : `${num(count)} photos analyzed.`,
+  openEyesFilter: 'Open eyes',
+  openEyesFilterLabel: 'Hide photos with closed eyes',
+  sharpestFilter: 'Sharpest',
+  sharpestFilterLabel: 'Sort by eye sharpness',
+  compareNeedTwo: 'Select at least 2 photos to compare.',
+  compareCapped: (max: number) => `Comparing the first ${num(max)} selected photos.`,
 } as const;
 
 export type ShellTextsEn = typeof EN;

@@ -5,6 +5,7 @@ import { PhotoEntry } from '../../core/photos/photos.models';
 import { SettingsStore } from '../../core/settings/settings.store';
 import { FolderCache } from '../library/folder-cache';
 import { PhotosStore } from '../photos/photos.store';
+import { PortraitQualityStore } from '../photos/portrait-quality.store';
 import { SelectionStore } from '../photos/selection.store';
 import { GRID_TEXTS } from './grid-texts';
 import { TileContext } from './tile-renderer';
@@ -17,6 +18,7 @@ import { TileRetries } from './tile-retries';
 @Injectable()
 export class TileSource {
   private readonly store = inject(PhotosStore);
+  private readonly quality = inject(PortraitQualityStore);
   private readonly selection = inject(SelectionStore);
   private readonly images = inject(ImagesApi);
   private readonly folders = inject(FolderCache);
@@ -54,6 +56,8 @@ export class TileSource {
       tags: (photo) => untracked(() => this.store.tagsOf(photo.id)),
       variantLabel: (photo) => untracked(() => this.store.variantLabelOf(photo)),
       stack: (photo) => untracked(() => this.store.stackOf(photo.id)),
+      quality: (photo) => untracked(() => this.quality.reportOf(photo.id)),
+      isSharpest: (photo) => untracked(() => this.quality.sharpestPhotoId() === photo.id),
       selected: (photo) => untracked(() => this.selection.isSelected(photo.id)),
       toggleStack: (sourceId) => this.store.toggleStack(sourceId),
       count: (folder) => this.count(folder),

@@ -38,6 +38,8 @@ import { Sidebar } from './features/shell/sidebar';
 import { StatusBar } from './features/shell/status-bar';
 import { Toolbar } from './features/shell/toolbar';
 import { ViewActions } from './features/shell/view-actions';
+import { CompareView } from './features/viewer/compare-view';
+import { CompareStore } from './features/viewer/compare.store';
 import { Viewer } from './features/viewer/viewer';
 import { ViewerStore } from './features/viewer/viewer.store';
 import { DialogService } from './shared/dialog/dialog.service';
@@ -50,6 +52,7 @@ const WHILE_VIEWING = new Set([
   'view.fullscreen',
   'view.inspector',
   'view.focusMode',
+  'photos.compareSelected',
 ]);
 
 @Component({
@@ -58,6 +61,7 @@ const WHILE_VIEWING = new Set([
     AboutDialog,
     BatchDevelopDialog,
     CommandPalette,
+    CompareView,
     ContextMenu,
     DeleteVariantDialog,
     ExportDialog,
@@ -87,6 +91,7 @@ const WHILE_VIEWING = new Set([
 export class App {
   protected readonly dialogs = inject(DialogService);
   protected readonly viewer = inject(ViewerStore);
+  protected readonly compare = inject(CompareStore);
   protected readonly layout = inject(LayoutStore);
   protected readonly status = inject(BackendStatus);
   protected readonly t = SHELL_TEXTS;
@@ -132,6 +137,7 @@ export class App {
     const dispatcher = inject(KeyboardDispatcher);
     dispatcher.setContextProvider((target) => {
       if (this.dialogs.open() !== null) return null;
+      if (this.compare.open()) return ['global'];
       if (this.viewer.open()) return ['viewer', 'global'];
       if (target?.closest('[role="tree"]')) return ['tree', 'global'];
       // nothing has the focus (a click beside everything): the keys are meant for the grid

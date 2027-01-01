@@ -26,6 +26,7 @@ const BACKEND_CODES = [
   'variant_exists',
   'would_overwrite_original',
   'detection_unavailable',
+  'invalid_argument',
 ] as const;
 
 export type FsErrorCode =

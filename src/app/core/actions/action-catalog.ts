@@ -111,6 +111,8 @@ export const ACTIONS: readonly ActionDef[] = [
   photos('photos.format.jpeg', 'Show JPEG only'),
   photos('photos.format.raw', 'Show RAW only'),
   photos('photos.format.other', 'Show other formats only'),
+  photos('photos.analyzeEyes', 'Check eye sharpness & blinks'),
+  photos('photos.compareSelected', 'Compare photos (2–4)'),
   // tagging (E21, E22)
   tagging('tag.rating.0', 'Clear rating'),
   tagging('tag.rating.1', 'Rate 1 star'),
@@ -146,6 +148,7 @@ export const ACTIONS: readonly ActionDef[] = [
   grid('photos.selectAll', 'Select all photos'),
   grid('photos.clearSelection', 'Clear selection'),
   grid('photos.toggleSelect', 'Toggle photo selection', quiet),
+  grid('grid.compareSelected', 'Compare selected photos', quiet),
   // the photo with the focus; also in the large view
   photo('photo.createVariant', 'New development (variant)'),
   photo('photo.duplicateVariant', 'Duplicate development'),
@@ -183,6 +186,8 @@ export const ACTIONS: readonly ActionDef[] = [
   viewer('viewer.panUp', 'Move up', move),
   viewer('viewer.panDown', 'Move down', move),
   viewer('viewer.toggleActual', '100 % or fit'),
+  viewer('viewer.zoomNextEye', 'Zoom to next eye (100 %)'),
+  viewer('viewer.toggleFaceFollow', 'Follow face when paging'),
   viewer('viewer.fit', 'Fit to window'),
   viewer('viewer.zoomIn', 'Zoom in', { repeat: true }),
   viewer('viewer.zoomOut', 'Zoom out', { repeat: true }),

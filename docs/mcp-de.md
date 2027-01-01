@@ -99,12 +99,12 @@ Für `photo-commander-mcp` gelten exakt dieselben Garantien wie in der Desktop-A
 - **Keine Dateinamen im Log**: Meldungen und Fehler erscheinen ausschließlich auf `stderr` (niemals auf `stdout`) und
   enthalten weder Fotodateinamen noch Ordnernamen oder Stack-Traces.
 
-## MCP-Tools (13)
+## MCP-Tools (14)
 
 Alle Tools definieren ein striktes JSON Schema (`inputSchema`) und liefern deterministische JSON-Ergebnisse sowohl in
 `content` als auch in `structuredContent` (bei Vorschauen zusätzlich `ImageContent`).
 
-### Lesende Tools (7 – immer verfügbar)
+### Lesende Tools (8 – immer verfügbar)
 
 | Tool | Parameter | Beschreibung & Rückgabe |
 |---|---|---|
@@ -115,6 +115,7 @@ Alle Tools definieren ein striktes JSON Schema (`inputSchema`) und liefern deter
 | `get_photo_preview` | `scanId: string`, `photoId: string`, `size?: 256\|512\|1024` (Standard `512`), `unedited?: boolean` (Standard `false`) | Rendert über `AppCore` (Disk-Cache + Speicherbudget) und liefert das JPEG als MCP `ImageContent` (`type: "image"`, `mimeType: "image/jpeg"`, Base64) samt kompaktem Metadaten-Textblock – ideal für Vision-LLMs |
 | `get_edit_ops` | `scanId: string`, `photoId: string` | Liefert die vollständige `PhotoSidecar` (`ops`, `tags`, `editHash`, `label`) |
 | `detect_portrait_masks` | `scanId: string`, `photoId: string`, `target: 'teeth' \| 'eyes' \| 'iris' \| 'blemishes' \| 'skin' \| 'underEyes' \| 'wrinkles' \| 'lips' \| 'dodgeBurn' \| 'faceContour' \| 'quickPortrait' \| 'beautySuite'`, `seeds?: { x: number, y: number }[]` (max. `16`), `faceIndices?: number[]`, `intensity?: 0..100` (Standard `60`), `style?: 'natural' \| 'studio' \| 'editorial'` | Erkennt Portrait-Bereiche und Retusche-Rezepte im Single-Pass-Durchlauf lokal (`A68`, `A69`, `A71–A77`) und liefert `{ method: 'autoFace' \| 'seed', regions, suggestedOp, suggestedOps }`. Ohne `seeds` läuft die Offline-Gesichts- und Landmark-Erkennung (`tract-onnx`) über alle oder gewählte (`faceIndices`) Gesichter mit Sklera- und Fitzpatrick-I–VI-Hautkalibrierung; mit `seeds` die reine Rust-Seed-Erkennung. Immer Read-Only – schreibt nie auf Platte |
+| `analyze_portrait_quality` | `scanId: string`, `photoIds: string[]` (`1..200`) | Prüft streng schreibgeschützt Augen-Offenheit (EAR-Blinzelstatus: `open \| squinting \| closed`) und Laplacian-Augenschärfe (`0..100`) für bis zu 200 Fotos direkt über das FaceMesh (`A79`) mit In-Memory-LRU-Cache. Schreibt nie auf Platte |
 
 ### Schreibende Tools (6 – nur mit `--writable` / `PC_WRITABLE=true`)
 

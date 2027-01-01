@@ -4,6 +4,8 @@ import { FsError } from '../app/core/errors/fs-error';
 import { PhotoEntry } from '../app/core/photos/photos.models';
 import { SidecarApi } from '../app/core/sidecar/sidecar-api';
 import {
+  AnalyzeQualityRequest,
+  AnalyzeQualityResponse,
   applyTagsPatch,
   BatchOpMode,
   CreatedVariant,
@@ -18,6 +20,7 @@ import {
   ExportRequest,
   ExportStarted,
   ItemState,
+  PhotoQualityReport,
   PhotoSidecar,
   PhotoTagsPatch,
   PortraitProfileBatchResult,
@@ -126,12 +129,15 @@ export class FakeSidecarApi extends SidecarApi {
   readonly getSidecarCalls: GetSidecarCall[] = [];
   readonly saveSidecarCalls: SaveSidecarCall[] = [];
   readonly detectMaskCalls: DetectMasksRequest[] = [];
+  readonly analyzeQualityCalls: AnalyzeQualityRequest[] = [];
   readonly portraitProfileCalls: PortraitProfileRequest[] = [];
   readonly batchApplyCalls: BatchApplyOpsCall[] = [];
   readonly exportRuns: ExportRun[] = [];
   readonly presets: EditPreset[] = [];
   readonly states = new Map<string, ItemState>();
   readonly sidecars = new Map<string, PhotoSidecar>();
+  /** Optional per-photo portrait quality reports for deterministic M1 tests. */
+  readonly qualityByPhoto = new Map<string, PhotoQualityReport>();
   /** Optional base entries to clone when creating variants in tests. */
   readonly entries = new Map<string, PhotoEntry>();
   private readonly nextVariant = new Map<string, number>();
@@ -146,6 +152,7 @@ export class FakeSidecarApi extends SidecarApi {
   failGetSidecar: FsError | null = null;
   failSaveSidecar: FsError | null = null;
   failDetectMasks: FsError | null = null;
+  failAnalyzeQuality: FsError | null = null;
   failPortraitProfile: FsError | null = null;
   failBatchApply: FsError | null = null;
   failSavePreset: FsError | null = null;
@@ -162,6 +169,10 @@ export class FakeSidecarApi extends SidecarApi {
 
   /** Optional custom responder for `detectPortraitMasks`. */
   detectResponder: ((request: DetectMasksRequest) => Promise<DetectMasksResponse>) | null = null;
+
+  /** Optional custom responder for `analyzePortraitQuality`. */
+  qualityResponder: ((request: AnalyzeQualityRequest) => Promise<AnalyzeQualityResponse>) | null =
+    null;
 
   /** Seeds known photos so `createVariant` clones their metadata and picks the next variant number. */
   seed(photos: readonly PhotoEntry[]): void {
@@ -1267,6 +1278,45 @@ export class FakeSidecarApi extends SidecarApi {
 
   pickExportFolder(): Promise<string | null> {
     return Promise.resolve(this.pickedExportFolder);
+  }
+
+  analyzePortraitQuality(request: AnalyzeQualityRequest): Promise<AnalyzeQualityResponse> {
+    const cloned = structuredClone(request);
+    this.analyzeQualityCalls.push(cloned);
+    if (this.qualityResponder) return this.qualityResponder(cloned);
+    if (this.failAnalyzeQuality) return Promise.reject(this.failAnalyzeQuality);
+    if (request.photoIds.length === 0 || request.photoIds.length > 200) {
+      return Promise.reject({
+        code: 'invalid_argument',
+        message: 'photoIds must contain between 1 and 200 entries',
+      } satisfies FsError);
+    }
+    const items: PhotoQualityReport[] = request.photoIds.map((photoId, idx) => {
+      const preset = this.qualityByPhoto.get(photoId);
+      if (preset) return structuredClone(preset);
+      const sharpness = Math.max(40, 84 - (idx % 5) * 6);
+      return {
+        photoId,
+        faceCount: 1,
+        anyClosed: false,
+        anySquinting: false,
+        bestSharpness: sharpness,
+        primaryEye: [0.46, 0.36],
+        faces: [
+          {
+            faceIndex: 0,
+            bounds: { x: 0.3, y: 0.2, width: 0.4, height: 0.5 },
+            leftEye: [0.46, 0.36],
+            rightEye: [0.56, 0.36],
+            bestEye: [0.46, 0.36],
+            ear: 0.29,
+            blink: 'open',
+            sharpness,
+          },
+        ],
+      };
+    });
+    return Promise.resolve({ items });
   }
 
   exportPhotos(

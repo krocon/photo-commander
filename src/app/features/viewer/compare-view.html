@@ -1,0 +1,149 @@
+<div class="bar" role="toolbar" [attr.aria-label]="t.compareHeading(compare.entries().length)">
+  <h2 class="heading">{{ t.compareHeading(compare.entries().length) }}</h2>
+  @if (compare.entries().length === 1) {
+    <span class="winner-pill">{{ t.compareWinner }}</span>
+  }
+  <div class="controls">
+    <button
+      type="button"
+      class="btn quiet"
+      [attr.aria-pressed]="compare.synced()"
+      [attr.aria-label]="t.compareSyncLabel"
+      [title]="t.compareSyncLabel"
+      (click)="compare.toggleSync()"
+    >
+      <app-icon name="link" [size]="16" />
+      <span>{{ t.compareSync }}</span>
+    </button>
+    <button
+      type="button"
+      class="btn quiet"
+      [attr.aria-pressed]="compare.eyeZoom()"
+      [attr.aria-label]="t.compareEyeZoomLabel"
+      [title]="t.compareEyeZoomLabel"
+      (click)="compare.toggleEyeZoom()"
+    >
+      <app-icon name="eyeFocus" [size]="16" />
+      <span>{{ t.compareEyeZoom }}</span>
+    </button>
+    <button type="button" class="btn quiet" [disabled]="!isZoomed()" (click)="compare.resetView()">
+      <app-icon name="fit" [size]="16" />
+      <span>{{ t.compareFit }}</span>
+    </button>
+    @if (compare.activePhoto(); as active) {
+      <button type="button" class="btn primary" (click)="openInViewer(active)">
+        <app-icon name="loupe" [size]="15" />
+        <span>{{ t.compareOpenViewer }}</span>
+      </button>
+    }
+  </div>
+  <button type="button" class="btn close-btn" (click)="compare.close()">
+    <app-icon name="close" [size]="15" />
+    <span>{{ t.close }}</span>
+  </button>
+</div>
+
+<div #grid class="tiles" [class.quad]="quad()">
+  @for (photo of compare.entries(); track photo.id; let i = $index) {
+    @let tags = photos.tagsOf(photo.id);
+    @let report = quality.reportOf(photo.id);
+    <section
+      class="tile"
+      [class.active]="compare.activeIndex() === i"
+      [class.rejected]="tags.rejected"
+      (pointerdown)="compare.focusIndex(i)"
+      (focusin)="compare.focusIndex(i)"
+    >
+      <div
+        class="tile-stage"
+        [class.zoomed]="isZoomed()"
+        (pointerdown)="onTileDown(photo, i, $event)"
+        (pointermove)="onTileMove($event)"
+        (pointerup)="onTileUp($event)"
+        (pointercancel)="onTileUp($event)"
+        (wheel)="onTileWheel(i, $event)"
+        (dblclick)="onTileDblClick(i)"
+      >
+        <img
+          [src]="imageSrc(photo)"
+          [alt]="photo.name"
+          [style]="imageStyle(photo)"
+          draggable="false"
+          (load)="onImageLoad(photo, $event)"
+        />
+        @if (report && report.faceCount > 0) {
+          <span
+            class="quality-pill"
+            [class.is-closed]="report.anyClosed"
+            [class.is-warn]="!report.anyClosed && report.anySquinting"
+            [title]="t.compareSharpness(report.bestSharpness)"
+          >
+            {{ qualitySummary(report) }}
+          </span>
+        }
+        @if (tags.rejected) {
+          <span class="rejected-pill" aria-hidden="true">✕</span>
+        }
+      </div>
+
+      <div class="tile-footer">
+        <bdi class="tile-name" [title]="photo.rel">{{ photo.name }}</bdi>
+        <div class="tile-actions">
+          @if (writable()) {
+            <div class="stars" role="group" [attr.aria-label]="st.rating">
+              @for (n of stars; track n) {
+                <button
+                  type="button"
+                  class="btn quiet star"
+                  [class.active]="tags.rating >= n"
+                  [attr.aria-pressed]="tags.rating === n"
+                  [attr.aria-label]="tags.rating === n ? st.clearRating : st.rateStar(n)"
+                  [title]="tags.rating === n ? st.clearRating : st.rateStar(n)"
+                  (click)="rate(photo, n); $event.stopPropagation()"
+                >
+                  <span aria-hidden="true">{{ tags.rating >= n ? '★' : '☆' }}</span>
+                </button>
+              }
+            </div>
+            <div class="colors" role="group" [attr.aria-label]="st.colorLabel">
+              @for (c of colorLabels; track c) {
+                <button
+                  type="button"
+                  class="btn quiet color-btn"
+                  [attr.aria-pressed]="tags.color === c"
+                  [attr.aria-label]="st.toggleColor(st.colors[c])"
+                  [title]="st.toggleColor(st.colors[c])"
+                  (click)="toggleColor(photo, c); $event.stopPropagation()"
+                >
+                  <span class="dot" [class]="'dot dot-' + c" aria-hidden="true"></span>
+                </button>
+              }
+            </div>
+            <button
+              type="button"
+              class="btn quiet reject-btn"
+              [class.active]="tags.rejected"
+              [attr.aria-pressed]="tags.rejected"
+              [attr.aria-label]="st.toggleRejected"
+              [title]="st.toggleRejected"
+              (click)="toggleRejected(photo); $event.stopPropagation()"
+            >
+              <app-icon name="reject" [size]="15" />
+            </button>
+          } @else if (tags.rating > 0) {
+            <span class="ro-stars" aria-hidden="true">{{ '★'.repeat(tags.rating) }}</span>
+          }
+          <button
+            type="button"
+            class="btn quiet remove-btn"
+            [attr.aria-label]="t.compareRemove"
+            [title]="t.compareRemove"
+            (click)="removeTile(photo, $event)"
+          >
+            <app-icon name="close" [size]="15" />
+          </button>
+        </div>
+      </div>
+    </section>
+  }
+</div>

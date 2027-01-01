@@ -928,4 +928,95 @@ describe('Viewer: toolbar, filmstrip, focus', () => {
     expect(editor.peekOriginal()).toBe(false);
     input.remove();
   });
+
+  it('cycles sharpest eyes with viewer.zoomNextEye (Shift+z) and follows faces on paging with viewer.toggleFaceFollow (Shift+f)', async () => {
+    const list = photos(3);
+    const { api, viewer, run } = await setup(list, list[0].id);
+    viewer.stage.set({ width: 1000, height: 800 });
+    viewer.picture.set({ size: { width: 4000, height: 2000 }, exact: true });
+
+    api.sidecar.qualityByPhoto.set(list[0].id, {
+      photoId: list[0].id,
+      faceCount: 2,
+      anyClosed: false,
+      anySquinting: false,
+      bestSharpness: 92,
+      primaryEye: [0.25, 0.3],
+      faces: [
+        {
+          faceIndex: 0,
+          bounds: { x: 0.6, y: 0.2, width: 0.2, height: 0.3 },
+          leftEye: [0.68, 0.35],
+          rightEye: [0.74, 0.35],
+          bestEye: [0.68, 0.35],
+          ear: 0.28,
+          blink: 'open',
+          sharpness: 75,
+        },
+        {
+          faceIndex: 1,
+          bounds: { x: 0.15, y: 0.2, width: 0.2, height: 0.3 },
+          leftEye: [0.25, 0.3],
+          rightEye: [0.31, 0.3],
+          bestEye: [0.25, 0.3],
+          ear: 0.31,
+          blink: 'open',
+          sharpness: 92,
+        },
+      ],
+    });
+    api.sidecar.qualityByPhoto.set(list[1].id, {
+      photoId: list[1].id,
+      faceCount: 1,
+      anyClosed: false,
+      anySquinting: false,
+      bestSharpness: 86,
+      primaryEye: [0.72, 0.42],
+      faces: [
+        {
+          faceIndex: 0,
+          bounds: { x: 0.6, y: 0.25, width: 0.24, height: 0.35 },
+          leftEye: [0.72, 0.42],
+          rightEye: [0.78, 0.42],
+          bestEye: [0.72, 0.42],
+          ear: 0.3,
+          blink: 'open',
+          sharpness: 86,
+        },
+      ],
+    });
+
+    // 1st press: sharpest face ([0.25, 0.3]) at 100 %
+    run('viewer.zoomNextEye');
+    await pass(0);
+    expect(viewer.actual()).toBe(true);
+    const posSharpest = viewer.position();
+    expect(posSharpest.x).toBeGreaterThan(0);
+
+    // 2nd press: second face ([0.68, 0.35]) at 100 %
+    run('viewer.zoomNextEye');
+    await pass(0);
+    expect(viewer.actual()).toBe(true);
+    const posSecond = viewer.position();
+    expect(posSecond.x).toBeLessThan(0);
+
+    // 3rd press: back to Fit
+    run('viewer.zoomNextEye');
+    await pass(0);
+    expect(viewer.zoomed()).toBe(false);
+
+    // Enable face follow (Shift+f), zoom in, then step to next photo -> centers on next photo's primaryEye!
+    run('viewer.toggleFaceFollow');
+    expect(viewer.faceFollow()).toBe(true);
+    run('viewer.zoomNextEye');
+    await pass(0);
+    expect(viewer.actual()).toBe(true);
+
+    run('viewer.next');
+    viewer.picture.set({ size: { width: 4000, height: 2000 }, exact: true });
+    await pass(0);
+    expect(viewer.photo()?.id).toBe(list[1].id);
+    expect(viewer.actual()).toBe(true);
+    expect(viewer.position().x).toBeLessThan(0);
+  });
 });

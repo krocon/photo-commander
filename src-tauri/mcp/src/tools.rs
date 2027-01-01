@@ -1,5 +1,5 @@
-//! All 13 MCP tools (`A59`, `A60`, `A69`) built strictly on [`AppCore`]:
-//! - 7 read-only tools (always listed & allowed, including `detect_portrait_masks`)
+//! All 14 MCP tools (`A59`, `A60`, `A69`, `A79`) built strictly on [`AppCore`]:
+//! - 8 read-only tools (always listed & allowed, including `detect_portrait_masks` & `analyze_portrait_quality`)
 //! - 6 write tools (hidden in `tools/list` and refused with `read_only` unless `core.is_writable()`)
 //!
 //! Zero direct file-system writes live here (`write_guard.rs` verifies `mcp/src/`).
@@ -11,10 +11,10 @@ use pc_lib::error::{FsError, FsErrorCode};
 use pc_lib::image::edit::ops::parse_op;
 use pc_lib::listener::Listener;
 use pc_lib::model::{
-    BatchOpMode, ColorLabel, ConflictPolicy, DetectMasksRequest, EditOpTemplate, ExportColorSpace,
-    ExportDestination, ExportEvent, ExportFormat, ExportRequest, ItemState, MaskSeedPoint,
-    MaskTarget, PhotoEntry, PhotoFormat, PhotoTagsPatch, PortraitProfileRequest, PortraitStyle,
-    ScanEvent,
+    AnalyzeQualityRequest, BatchOpMode, ColorLabel, ConflictPolicy, DetectMasksRequest,
+    EditOpTemplate, ExportColorSpace, ExportDestination, ExportEvent, ExportFormat, ExportRequest,
+    ItemState, MaskSeedPoint, MaskTarget, PhotoEntry, PhotoFormat, PhotoTagsPatch,
+    PortraitProfileRequest, PortraitStyle, ScanEvent,
 };
 use pc_lib::sidecar::EditOp;
 use serde::Deserialize;
@@ -199,6 +199,27 @@ pub fn list(writable: bool) -> Value {
                             },
                             "additionalProperties": false
                         }
+                    }
+                },
+                "additionalProperties": false
+            }),
+            true,
+            false,
+            true,
+        ),
+        tool_def(
+            "analyze_portrait_quality",
+            "Analyze local eye openness (EAR blink state) and Laplacian eye sharpness for up to 200 photos. Strictly read-only: never modifies files.",
+            json!({
+                "type": "object",
+                "required": ["scanId", "photoIds"],
+                "properties": {
+                    "scanId": { "type": "string" },
+                    "photoIds": {
+                        "type": "array",
+                        "items": { "type": "string" },
+                        "minItems": 1,
+                        "maxItems": 200
                     }
                 },
                 "additionalProperties": false
@@ -427,6 +448,7 @@ pub fn call(core: &AppCore, name: &str, args: Value) -> Result<Value, ToolRpcErr
         "get_photo_preview" => tool_get_photo_preview(core, args),
         "get_edit_ops" => tool_get_edit_ops(core, args),
         "detect_portrait_masks" => tool_detect_portrait_masks(core, args),
+        "analyze_portrait_quality" => tool_analyze_portrait_quality(core, args),
         "set_photo_tags" => tool_set_photo_tags(core, args),
         "update_edit_ops" => tool_update_edit_ops(core, args),
         "create_variant" => tool_create_variant(core, args),
@@ -888,6 +910,32 @@ fn tool_detect_portrait_masks(core: &AppCore, args: Value) -> Result<Value, Tool
         style: input.style,
     };
     match core.detect_portrait_masks(req) {
+        Ok(resp) => Ok(ok_json(serde_json::to_value(resp).unwrap_or(Value::Null))),
+        Err(e) => Ok(err_fs(e)),
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct AnalyzeQualityArgs {
+    scan_id: String,
+    photo_ids: Vec<String>,
+}
+
+fn tool_analyze_portrait_quality(core: &AppCore, args: Value) -> Result<Value, ToolRpcError> {
+    let input: AnalyzeQualityArgs =
+        serde_json::from_value(args).map_err(|e| ToolRpcError::invalid_params(e.to_string()))?;
+    let max = pc_lib::image::detect::quality::MAX_QUALITY_BATCH;
+    if input.photo_ids.is_empty() || input.photo_ids.len() > max {
+        return Err(ToolRpcError::invalid_params(format!(
+            "photoIds must contain between 1 and {max} entries"
+        )));
+    }
+    let req = AnalyzeQualityRequest {
+        scan_id: input.scan_id,
+        photo_ids: input.photo_ids,
+    };
+    match core.analyze_portrait_quality(req) {
         Ok(resp) => Ok(ok_json(serde_json::to_value(resp).unwrap_or(Value::Null))),
         Err(e) => Ok(err_fs(e)),
     }

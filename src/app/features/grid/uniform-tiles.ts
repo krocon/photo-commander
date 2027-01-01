@@ -23,6 +23,7 @@ import {
 import { SettingsStore } from '../../core/settings/settings.store';
 import { LibraryStore } from '../library/library.store';
 import { GridItem, isPhoto, keyOfItem, PhotosStore } from '../photos/photos.store';
+import { PortraitQualityStore } from '../photos/portrait-quality.store';
 import { SelectionStore } from '../photos/selection.store';
 import { ViewerStore } from '../viewer/viewer.store';
 import { GridLayout, GridPlace } from './grid-layout';
@@ -105,6 +106,7 @@ export class UniformTiles implements GridLayout {
   readonly start = input<GridPlace | null>(null);
 
   private readonly store = inject(PhotosStore);
+  private readonly quality = inject(PortraitQualityStore);
   private readonly selection = inject(SelectionStore);
   private readonly library = inject(LibraryStore);
   private readonly viewer = inject(ViewerStore);
@@ -229,6 +231,12 @@ export class UniformTiles implements GridLayout {
       this.store.expandedStacks();
       this.store.visible();
       untracked(() => this.renderer.refreshStacks());
+    });
+    // live eye-quality badge updates in place
+    effect(() => {
+      this.quality.reportsRead();
+      this.quality.sharpestPhotoId();
+      untracked(() => this.renderer.refreshQuality());
     });
   }
 

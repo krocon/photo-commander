@@ -57,6 +57,9 @@
   --pc-mask-outline: #38bdf8;
   --pc-spot-target: #f8fafc;
   --pc-spot-source: #38bdf8;
+  --pc-eye-sharp: #4ade80;
+  --pc-eye-warn: #fbbf24;
+  --pc-eye-closed: #fca5a5;
 
   --font-ui: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, sans-serif;
   --font-size: 13px;
@@ -125,6 +128,9 @@
     --pc-mask-outline: #38bdf8;
     --pc-spot-target: #f8fafc;
     --pc-spot-source: #38bdf8;
+    --pc-eye-sharp: #4ade80;
+    --pc-eye-warn: #fbbf24;
+    --pc-eye-closed: #fca5a5;
   }
 }
 
@@ -177,6 +183,9 @@
   --pc-mask-outline: #38bdf8;
   --pc-spot-target: #f8fafc;
   --pc-spot-source: #38bdf8;
+  --pc-eye-sharp: #4ade80;
+  --pc-eye-warn: #fbbf24;
+  --pc-eye-closed: #fca5a5;
 }
 
 /* fingers need more room than a pointer (E15) */

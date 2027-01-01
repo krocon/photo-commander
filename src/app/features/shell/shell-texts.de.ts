@@ -44,4 +44,13 @@ export const SHELL_TEXTS_DE: Translation<ShellTextsEn> = {
   position: (at, of) => `[${num(at)}/${num(of)}]`,
   selected: (count, total) => `${num(count)} von ${num(total)} ausgewählt`,
   clearSelection: 'Auswahl aufheben',
+  analyzeEyesProgress: (done, total) => `Augen prüfen ${num(done)}/${num(total)} …`,
+  cancelEyeAnalysis: 'Augenprüfung abbrechen',
+  eyesAnalyzed: (count) => (count === 1 ? '1 Foto analysiert.' : `${num(count)} Fotos analysiert.`),
+  openEyesFilter: 'Offene Augen',
+  openEyesFilterLabel: 'Fotos mit geschlossenen Augen ausblenden',
+  sharpestFilter: 'Schärfste',
+  sharpestFilterLabel: 'Nach Augenschärfe sortieren',
+  compareNeedTwo: 'Wähle mindestens 2 Fotos zum Vergleichen aus.',
+  compareCapped: (max) => `Es werden die ersten ${num(max)} ausgewählten Fotos verglichen.`,
 };

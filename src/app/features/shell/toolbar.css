@@ -76,6 +76,11 @@ app-breadcrumbs {
   background: var(--pc-color-blue);
 }
 
+.eye-chip {
+  padding: 0 var(--space-2);
+  font-size: var(--font-size-small);
+}
+
 @media (forced-colors: active) {
   .dot {
     forced-color-adjust: none;

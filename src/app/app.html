@@ -1,18 +1,21 @@
 @if (htmlMenu && !layout.focusMode()) {
-  <app-menu-bar [inert]="viewer.open()" />
+  <app-menu-bar [inert]="viewer.open() || compare.open()" />
 }
 @if (!layout.focusMode()) {
-  <app-toolbar [inert]="viewer.open()" />
+  <app-toolbar [inert]="viewer.open() || compare.open()" />
 }
 @if (layout.sidebar()) {
-  <app-sidebar [inert]="viewer.open()" />
+  <app-sidebar [inert]="viewer.open() || compare.open()" />
 }
-<app-photo-grid [inert]="viewer.open()" />
+<app-photo-grid [inert]="viewer.open() || compare.open()" />
 @if (!layout.focusMode()) {
-  <app-status-bar [inert]="viewer.open()" />
+  <app-status-bar [inert]="viewer.open() || compare.open()" />
 }
 @if (viewer.open()) {
-  <app-viewer />
+  <app-viewer [inert]="compare.open()" />
+}
+@if (compare.open()) {
+  <app-compare-view />
 }
 @if (layout.overlay()) {
   <!-- the keyboard closes the panel with Esc -->

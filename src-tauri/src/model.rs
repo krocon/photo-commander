@@ -716,6 +716,57 @@ pub struct DetectMasksResponse {
     pub suggested_ops: Vec<crate::sidecar::EditOp>,
 }
 
+/// Eye openness classification derived from FaceMesh Eye Aspect Ratio (`A79`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum EyeBlinkState {
+    Open,
+    Squinting,
+    Closed,
+}
+
+/// Per-face eye sharpness and blink analysis report (`A79`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FaceQualityReport {
+    pub face_index: usize,
+    pub bounds: DetectedMaskBounds,
+    pub left_eye: [f32; 2],
+    pub right_eye: [f32; 2],
+    pub best_eye: [f32; 2],
+    pub ear: f32,
+    pub blink: EyeBlinkState,
+    pub sharpness: f32,
+}
+
+/// Per-photo portrait quality summary for fast culling and eye zoom (`A79`, `E47`, `E49`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PhotoQualityReport {
+    pub photo_id: String,
+    pub face_count: usize,
+    pub any_closed: bool,
+    pub any_squinting: bool,
+    pub best_sharpness: f32,
+    pub primary_eye: Option<[f32; 2]>,
+    pub faces: Vec<FaceQualityReport>,
+}
+
+/// Request payload for `analyze_portrait_quality` (`A79`, strictly read-only).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AnalyzeQualityRequest {
+    pub scan_id: String,
+    pub photo_ids: Vec<String>,
+}
+
+/// Response payload of `analyze_portrait_quality` (`A79`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AnalyzeQualityResponse {
+    pub items: Vec<PhotoQualityReport>,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -788,5 +839,42 @@ mod tests {
         assert_eq!(PhotoFormat::from_ext("heif"), Some(PhotoFormat::Heic));
         assert_eq!(PhotoFormat::from_ext("svg"), None);
         assert_eq!(PhotoFormat::from_ext("xmp"), None);
+    }
+
+    #[test]
+    fn portrait_quality_dtos_serialise_in_camel_case() {
+        let resp = AnalyzeQualityResponse {
+            items: vec![PhotoQualityReport {
+                photo_id: "0123456789abcdef".into(),
+                face_count: 1,
+                any_closed: false,
+                any_squinting: true,
+                best_sharpness: 82.5,
+                primary_eye: Some([0.45, 0.35]),
+                faces: vec![FaceQualityReport {
+                    face_index: 0,
+                    bounds: DetectedMaskBounds {
+                        x: 0.3,
+                        y: 0.2,
+                        width: 0.4,
+                        height: 0.5,
+                    },
+                    left_eye: [0.45, 0.35],
+                    right_eye: [0.55, 0.35],
+                    best_eye: [0.45, 0.35],
+                    ear: 0.21,
+                    blink: EyeBlinkState::Squinting,
+                    sharpness: 82.5,
+                }],
+            }],
+        };
+        let v = serde_json::to_value(&resp).unwrap();
+        assert_eq!(v["items"][0]["photoId"], "0123456789abcdef");
+        assert_eq!(v["items"][0]["faceCount"], 1);
+        assert_eq!(v["items"][0]["anyClosed"], false);
+        assert_eq!(v["items"][0]["anySquinting"], true);
+        assert_eq!(v["items"][0]["bestSharpness"], 82.5);
+        assert_eq!(v["items"][0]["faces"][0]["blink"], "squinting");
+        assert_eq!(v["items"][0]["faces"][0]["faceIndex"], 0);
     }
 }

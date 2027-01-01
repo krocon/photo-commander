@@ -30,6 +30,7 @@ export const ERROR_TEXTS_DE: Translation<ErrorTextsEn> = {
     'Export gestoppt, um dein Originalfoto zu schützen. Wähle einen anderen Ordner oder eine andere Namensregel.',
   detection_unavailable:
     'Automatische Gesichtserkennung ist in diesem Build nicht verfügbar. Klicke stattdessen direkt auf die Zähne.',
+  invalid_argument: 'Die Anfrageparameter sind nicht gültig.',
   backend_unavailable: 'Keine Verbindung zu Photo Commander.',
   cancelled: 'Abgebrochen.',
   unknown: 'Etwas ist schiefgegangen.',

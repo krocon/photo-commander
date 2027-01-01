@@ -94,6 +94,44 @@
       [marked]="photos.rejectedFilter() !== 'all'"
       [items]="rejectedFilters()"
     />
+    <button type="button" class="btn quiet" appAction="photos.analyzeEyes">
+      <app-icon name="eyeFocus" />
+    </button>
+    @if (quality.progress(); as prog) {
+      <button
+        type="button"
+        class="btn quiet eye-chip"
+        [attr.aria-label]="t.cancelEyeAnalysis"
+        [title]="t.cancelEyeAnalysis"
+        (click)="quality.cancel()"
+      >
+        <span>{{ t.analyzeEyesProgress(prog.done, prog.total) }}</span>
+      </button>
+    } @else if (quality.hasReports()) {
+      <button
+        type="button"
+        class="btn quiet eye-chip"
+        [attr.aria-pressed]="quality.openEyesOnly()"
+        [attr.aria-label]="t.openEyesFilterLabel"
+        [title]="t.openEyesFilterLabel"
+        (click)="quality.toggleOpenEyesOnly()"
+      >
+        <span>{{ t.openEyesFilter }}</span>
+      </button>
+      <button
+        type="button"
+        class="btn quiet eye-chip"
+        [attr.aria-pressed]="quality.sortBySharpness()"
+        [attr.aria-label]="t.sharpestFilterLabel"
+        [title]="t.sharpestFilterLabel"
+        (click)="quality.toggleSortBySharpness()"
+      >
+        <span>{{ t.sharpestFilter }}</span>
+      </button>
+    }
+    <button type="button" class="btn quiet" appAction="photos.compareSelected">
+      <app-icon name="compare" />
+    </button>
     <button type="button" class="btn quiet" appAction="folder.toggleRecursive">
       <app-icon name="recursive" />
     </button>

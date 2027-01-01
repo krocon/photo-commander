@@ -65,6 +65,15 @@ describe('escStep', () => {
 
   it('closes a panel that lies over everything first and shows hidden panels again', () => {
     expect(steps({ overlay: true, viewer: true })).toEqual(['overlay', 'viewer']);
+    expect(steps({ compare: true, viewer: true, zoomed: true })).toEqual([
+      'compare',
+      'fit',
+      'viewer',
+    ]);
+    expect(steps({ compare: true, viewer: false, hasSelection: true })).toEqual([
+      'compare',
+      'clearSelection',
+    ]);
     expect(steps({ focusMode: true, hasSelection: true, filtered: true })).toEqual([
       'focusMode',
       'clearSelection',
