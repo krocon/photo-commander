@@ -476,6 +476,26 @@
           "maxItems": 16
         }
       }
+    },
+    "colorGradeZone": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "hue": { "type": "number", "minimum": 0, "maximum": 360, "default": 0 },
+        "sat": { "type": "number", "minimum": 0, "maximum": 100, "default": 0 },
+        "lum": { "type": "number", "minimum": -100, "maximum": 100, "default": 0 }
+      }
+    },
+    "colorGradingParams": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "shadows": { "$ref": "#/$defs/colorGradeZone" },
+        "midtones": { "$ref": "#/$defs/colorGradeZone" },
+        "highlights": { "$ref": "#/$defs/colorGradeZone" },
+        "balance": { "type": "number", "minimum": -100, "maximum": 100, "default": 0 },
+        "blending": { "type": "number", "minimum": 0, "maximum": 100, "default": 50 }
+      }
     }
   }
 }

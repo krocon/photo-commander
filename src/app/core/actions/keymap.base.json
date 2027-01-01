@@ -121,6 +121,8 @@
     "Space": "viewer.space",
     "p": "viewer.slideshow",
     "Shift+p": "editor.portrait",
+    "Shift+a": "editor.autoHeadshot",
+    "Shift+k": "editor.colorGrading",
     "e": "editor.toggle",
     "c": "editor.crop",
     "q": "editor.spotHeal",

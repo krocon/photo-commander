@@ -19,12 +19,17 @@ import {
   ExportEvent,
   ExportRequest,
   ExportStarted,
+  HeadshotFramingItem,
+  HeadshotFramingRequest,
+  HeadshotFramingResult,
   ItemState,
   PhotoQualityReport,
   PhotoSidecar,
   PhotoTagsPatch,
   PortraitProfileBatchResult,
   PortraitProfileRequest,
+  SeriesMatchRequest,
+  SeriesMatchResult,
 } from '../app/core/sidecar/sidecar.models';
 import { isKnownOp } from '../app/features/editor/action-chain.logic';
 import { photo, variantPhoto } from './fixtures';
@@ -131,6 +136,8 @@ export class FakeSidecarApi extends SidecarApi {
   readonly detectMaskCalls: DetectMasksRequest[] = [];
   readonly analyzeQualityCalls: AnalyzeQualityRequest[] = [];
   readonly portraitProfileCalls: PortraitProfileRequest[] = [];
+  readonly headshotFramingCalls: HeadshotFramingRequest[] = [];
+  readonly seriesMatchCalls: SeriesMatchRequest[] = [];
   readonly batchApplyCalls: BatchApplyOpsCall[] = [];
   readonly exportRuns: ExportRun[] = [];
   readonly presets: EditPreset[] = [];
@@ -154,6 +161,8 @@ export class FakeSidecarApi extends SidecarApi {
   failDetectMasks: FsError | null = null;
   failAnalyzeQuality: FsError | null = null;
   failPortraitProfile: FsError | null = null;
+  failHeadshotFraming: FsError | null = null;
+  failSeriesMatch: FsError | null = null;
   failBatchApply: FsError | null = null;
   failSavePreset: FsError | null = null;
   failDeletePreset: FsError | null = null;
@@ -1366,6 +1375,81 @@ export class FakeSidecarApi extends SidecarApi {
       applied += 1;
     }
     return { items, applied, skipped };
+  }
+
+  async applyHeadshotFraming(request: HeadshotFramingRequest): Promise<HeadshotFramingResult> {
+    this.headshotFramingCalls.push(structuredClone(request));
+    if (this.failHeadshotFraming) throw this.failHeadshotFraming;
+    if (!request.dryRun && this.readOnly) throw READ_ONLY_ERROR;
+    const aspect = request.preset === 'square1x1' ? '1:1' : 'free';
+    const items: ItemState[] = [];
+    const suggestedOps: HeadshotFramingItem[] = [];
+    for (const id of request.photoIds) {
+      const cropOp: EditOp = {
+        id: 'op_headshot_crop',
+        op: 'crop',
+        enabled: true,
+        label: 'Headshot framing',
+        params: {
+          x: 0.12,
+          y: 0.08,
+          width: 0.76,
+          height: 0.76,
+          angle: request.straighten === false ? 0 : -1.5,
+          aspect,
+        },
+      };
+      suggestedOps.push({ photoId: id, cropOp });
+      if (!request.dryRun) {
+        const existing = (await this.getSidecar(request.scanId, id)).ops.filter(
+          (o) => o.op !== 'crop',
+        );
+        await this.saveSidecar(request.scanId, id, [...existing, cropOp]);
+        items.push(this.currentState(id));
+      }
+    }
+    return { applied: suggestedOps.length, skipped: 0, items, suggestedOps };
+  }
+
+  async matchSeriesLook(request: SeriesMatchRequest): Promise<SeriesMatchResult> {
+    this.seriesMatchCalls.push(structuredClone(request));
+    if (this.failSeriesMatch) throw this.failSeriesMatch;
+    if (this.readOnly) throw READ_ONLY_ERROR;
+    const items: ItemState[] = [];
+    let applied = 0;
+    let skipped = 0;
+    for (const id of request.targetPhotoIds) {
+      if (id === request.referencePhotoId) {
+        skipped += 1;
+        continue;
+      }
+      const existing = (await this.getSidecar(request.scanId, id)).ops.filter(
+        (o) => o.id !== 'op_series_exp' && o.id !== 'op_series_wb',
+      );
+      const next: EditOp[] = [...existing];
+      if (request.matchWhiteBalance !== false) {
+        next.push({
+          id: 'op_series_wb',
+          op: 'whiteBalance',
+          enabled: true,
+          label: 'Series match',
+          params: { temperature: 6, tint: 2 },
+        });
+      }
+      if (request.matchExposure !== false) {
+        next.push({
+          id: 'op_series_exp',
+          op: 'exposure',
+          enabled: true,
+          label: 'Series match',
+          params: { ev: 0.45 },
+        });
+      }
+      await this.saveSidecar(request.scanId, id, next);
+      items.push(this.currentState(id));
+      applied += 1;
+    }
+    return { applied, skipped, items };
   }
 
   async batchApplyOps(

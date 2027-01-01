@@ -6,7 +6,7 @@ import {
   inject,
   viewChild,
 } from '@angular/core';
-import type { MaskTarget, PortraitStyle } from '../../core/sidecar/sidecar.models';
+import type { HeadshotPreset, MaskTarget, PortraitStyle } from '../../core/sidecar/sidecar.models';
 import { Icon } from '../../shared/icon';
 import { ViewerStore } from '../viewer/viewer.store';
 import { EDITOR_TEXTS } from './editor-texts';
@@ -46,6 +46,12 @@ const PRO_STAGES: readonly ProStageDef[] = [
 ];
 
 const STYLES: readonly PortraitStyle[] = ['natural', 'studio', 'editorial'];
+const HEADSHOT_PRESETS: readonly HeadshotPreset[] = [
+  'square1x1',
+  'portrait4x5',
+  'classic2x3',
+  'passport',
+];
 
 /**
  * Dedicated Portrait Studio panel (`Shift+p`, `E45`, `A78`, Design 010 M6):
@@ -68,6 +74,7 @@ export class PortraitPanel {
   protected readonly t = EDITOR_TEXTS;
   protected readonly proStages = PRO_STAGES;
   protected readonly styles = STYLES;
+  protected readonly headshotPresets = HEADSHOT_PRESETS;
 
   private readonly primaryBtn = viewChild<ElementRef<HTMLButtonElement>>('primaryBtn');
 
@@ -92,5 +99,15 @@ export class PortraitPanel {
   protected isFaceSelected(idx: number): boolean {
     const sel = this.editor.portraitSelectedFaces();
     return sel.length === 0 || sel.includes(idx);
+  }
+
+  protected onEyeLineInput(event: Event): void {
+    const raw = Number((event.target as HTMLInputElement).value);
+    if (Number.isFinite(raw)) this.editor.setHeadshotEyeLine(raw / 100);
+  }
+
+  protected onSeriesStrengthInput(event: Event): void {
+    const raw = Number((event.target as HTMLInputElement).value);
+    if (Number.isFinite(raw)) this.editor.seriesStrength.set(Math.max(0, Math.min(100, raw)));
   }
 }

@@ -17,10 +17,11 @@ use crate::meta_hub::{MetaHub, MetaListener};
 use crate::model::{
     AnalyzeQualityRequest, AnalyzeQualityResponse, BatchOpMode, CacheKind, CacheUsage,
     CreatedVariant, DetectMasksRequest, DetectMasksResponse, EditOpTemplate, EditPreset,
-    ExportDestination, ExportRequest, ExportStarted, FolderListing, FolderNode, ItemState,
-    LibraryState, MaskTarget, OpenedFolder, PhotoEntry, PhotoInfo, PhotoQualityReport,
-    PhotoSidecar, PhotoTagsPatch, PortraitProfileBatchResult, PortraitProfileRequest,
-    PortraitStyle,
+    ExportDestination, ExportRequest, ExportStarted, FolderListing, FolderNode,
+    HeadshotFramingItem, HeadshotFramingRequest, HeadshotFramingResult, ItemState, LibraryState,
+    MaskTarget, OpenedFolder, PhotoEntry, PhotoInfo, PhotoQualityReport, PhotoSidecar,
+    PhotoTagsPatch, PortraitProfileBatchResult, PortraitProfileRequest, PortraitStyle,
+    SeriesMatchRequest, SeriesMatchResult,
 };
 use crate::photo_file::PhotoFile;
 use crate::photo_registry::{PhotoRegistry, SiblingEntry};
@@ -711,6 +712,174 @@ impl AppCore {
             items,
             applied,
             skipped,
+        })
+    }
+
+    /// Computes and optionally saves deterministic auto-headshot framing crops (`A83`, `E53`).
+    ///
+    /// - When `dry_run == true`: strictly read-only (`A69`), returns `suggestedOps` without writing.
+    /// - When `dry_run == false`: requires `writable == true` and saves updated sidecars atomically.
+    pub fn apply_headshot_framing(
+        &self,
+        request: HeadshotFramingRequest,
+    ) -> Result<HeadshotFramingResult, FsError> {
+        if !request.dry_run {
+            self.require_writable()?;
+        }
+        let max = image::detect::framing::MAX_HEADSHOT_BATCH;
+        if request.photo_ids.is_empty() || request.photo_ids.len() > max {
+            return Err(FsError::new(
+                FsErrorCode::InvalidArgument,
+                format!("photoIds must contain between 1 and {max} entries"),
+                None,
+            ));
+        }
+        let params = image::detect::framing::HeadshotFramingParams {
+            preset: request.preset,
+            eye_line: request.eye_line,
+            face_scale: request.face_scale,
+            straighten: request.straighten,
+        };
+        params.validate()?;
+
+        let mut applied = 0usize;
+        let mut skipped = 0usize;
+        let mut items = Vec::new();
+        let mut suggested_ops = Vec::new();
+
+        for photo_id in &request.photo_ids {
+            let src = self.registry.source(&request.scan_id, photo_id)?;
+            let current = self.get_sidecar(&request.scan_id, photo_id)?;
+            // Strip any prior crop op before detecting faces so switching presets re-frames the full photo.
+            let non_crop: Vec<crate::sidecar::EditOp> = current
+                .ops
+                .iter()
+                .filter(|o| o.op != "crop")
+                .cloned()
+                .collect();
+            let parsed = image::edit::ops::parse_ops(&non_crop)?;
+            let active_ops = image::edit::ops::active_known_ops(&parsed);
+            let work =
+                self.images
+                    .working_preview(&src, image::detect::DETECT_MAX_SIDE, &active_ops)?;
+
+            let Some(crop_op) = image::detect::framing::detect_headshot_crop(&work, params)? else {
+                skipped += 1;
+                continue;
+            };
+            suggested_ops.push(HeadshotFramingItem {
+                photo_id: photo_id.clone(),
+                crop_op: crop_op.clone(),
+            });
+
+            if !request.dry_run {
+                let merged = image::detect::framing::merge_headshot_crop_op(&current.ops, crop_op);
+                let saved = self.save_sidecar(&request.scan_id, photo_id, merged, None)?;
+                let op_count = saved.ops.iter().filter(|o| o.enabled).count();
+                items.push(ItemState {
+                    id: photo_id.clone(),
+                    tags: saved.tags,
+                    edit_hash: saved.edit_hash,
+                    op_count,
+                    variant_label: saved.label,
+                });
+            }
+            applied += 1;
+        }
+
+        Ok(HeadshotFramingResult {
+            applied,
+            skipped,
+            items,
+            suggested_ops,
+        })
+    }
+
+    /// Matches exposure and skin-tone white balance of target photos to a reference portrait (`A84`).
+    /// Always requires `writable == true` and writes only sidecar JSONs (originals untouched, `A46`).
+    pub fn match_series_look(
+        &self,
+        request: SeriesMatchRequest,
+    ) -> Result<SeriesMatchResult, FsError> {
+        self.require_writable()?;
+        let max = image::detect::series_match::MAX_SERIES_BATCH;
+        if request.target_photo_ids.is_empty() || request.target_photo_ids.len() > max {
+            return Err(FsError::new(
+                FsErrorCode::InvalidArgument,
+                format!("targetPhotoIds must contain between 1 and {max} entries"),
+                None,
+            ));
+        }
+        if !request.strength.is_finite() || !(0.0..=100.0).contains(&request.strength) {
+            return Err(FsError::new(
+                FsErrorCode::InvalidArgument,
+                "strength must be finite in [0, 100]",
+                None,
+            ));
+        }
+
+        let ref_src = self
+            .registry
+            .source(&request.scan_id, &request.reference_photo_id)?;
+        let ref_sidecar = self.get_sidecar(&request.scan_id, &request.reference_photo_id)?;
+        let ref_parsed = image::edit::ops::parse_ops(&ref_sidecar.ops)?;
+        let ref_active = image::edit::ops::active_known_ops(&ref_parsed);
+        let ref_work =
+            self.images
+                .working_preview(&ref_src, image::detect::DETECT_MAX_SIDE, &ref_active)?;
+        let Some(ref_sample) = image::detect::series_match::measure_look(&ref_work) else {
+            return Ok(SeriesMatchResult {
+                applied: 0,
+                skipped: request.target_photo_ids.len(),
+                items: Vec::new(),
+            });
+        };
+
+        let mut applied = 0usize;
+        let mut skipped = 0usize;
+        let mut items = Vec::with_capacity(request.target_photo_ids.len());
+
+        for target_id in &request.target_photo_ids {
+            if target_id == &request.reference_photo_id {
+                skipped += 1;
+                continue;
+            }
+            let src = self.registry.source(&request.scan_id, target_id)?;
+            let current = self.get_sidecar(&request.scan_id, target_id)?;
+            let stripped = image::detect::series_match::strip_series_match_ops(&current.ops);
+            let parsed = image::edit::ops::parse_ops(&stripped)?;
+            let active_ops = image::edit::ops::active_known_ops(&parsed);
+            let work =
+                self.images
+                    .working_preview(&src, image::detect::DETECT_MAX_SIDE, &active_ops)?;
+            let Some(cur_sample) = image::detect::series_match::measure_look(&work) else {
+                skipped += 1;
+                continue;
+            };
+            let deltas = image::detect::series_match::compute_series_deltas(
+                ref_sample,
+                cur_sample,
+                request.match_exposure,
+                request.match_white_balance,
+                request.strength,
+            );
+            let merged = image::detect::series_match::merge_series_match_ops(&stripped, deltas);
+            let saved = self.save_sidecar(&request.scan_id, target_id, merged, None)?;
+            let op_count = saved.ops.iter().filter(|o| o.enabled).count();
+            items.push(ItemState {
+                id: target_id.clone(),
+                tags: saved.tags,
+                edit_hash: saved.edit_hash,
+                op_count,
+                variant_label: saved.label,
+            });
+            applied += 1;
+        }
+
+        Ok(SeriesMatchResult {
+            applied,
+            skipped,
+            items,
         })
     }
 

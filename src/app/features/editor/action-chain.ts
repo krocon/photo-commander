@@ -24,6 +24,7 @@ const ADDABLE_OPS: readonly KnownOpType[] = [
   'brightness',
   'vibrance',
   'saturation',
+  'colorGrading',
   'monochrome',
   'sharpen',
 ];
@@ -114,6 +115,13 @@ export class ActionChain {
         return this.t.sharpenSummary(num('amount'), num('radius', 1));
       case 'neutralize':
         return `${this.t.percentInt(num('yellowReduce'))} · ${this.t.signedInt(num('lift'))}`;
+      case 'colorGrading': {
+        const zSat = (k: string) => {
+          const z = p[k] as { sat?: number } | undefined;
+          return typeof z?.sat === 'number' ? Math.round(z.sat) : 0;
+        };
+        return `${zSat('shadows')} / ${zSat('midtones')} / ${zSat('highlights')}`;
+      }
       case 'spotHeal': {
         const spots = p['spots'];
         const count = Array.isArray(spots) ? spots.length : 0;
@@ -159,6 +167,8 @@ export class ActionChain {
       this.editor.openContourSection();
     } else if (op.op === 'masked') {
       this.editor.openMasksSection(op.id);
+    } else if (op.op === 'colorGrading') {
+      this.editor.openColorGradingSection();
     } else if (isKnownOp(op.op)) {
       this.editor.setDockTab('edit');
     }

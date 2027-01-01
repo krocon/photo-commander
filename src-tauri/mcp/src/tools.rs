@@ -13,8 +13,9 @@ use pc_lib::listener::Listener;
 use pc_lib::model::{
     AnalyzeQualityRequest, BatchOpMode, ColorLabel, ConflictPolicy, DetectMasksRequest,
     EditOpTemplate, ExportColorSpace, ExportDestination, ExportEvent, ExportFormat, ExportRequest,
-    ItemState, MaskSeedPoint, MaskTarget, PhotoEntry, PhotoFormat, PhotoTagsPatch,
-    PortraitProfileRequest, PortraitStyle, ScanEvent,
+    HeadshotFramingRequest, HeadshotPreset, ItemState, MaskSeedPoint, MaskTarget, PhotoEntry,
+    PhotoFormat, PhotoTagsPatch, PortraitProfileRequest, PortraitStyle, ScanEvent,
+    SeriesMatchRequest,
 };
 use pc_lib::sidecar::EditOp;
 use serde::Deserialize;
@@ -321,7 +322,7 @@ pub fn list(writable: bool) -> Value {
             ),
             tool_def(
                 "batch_apply_ops",
-                "Apply edit operation templates, a saved preset, or a coordinate-free Smart Portrait Profile onto one or more photos/variants.",
+                "Apply edit operation templates, a saved preset, a Smart Portrait Profile, Auto-Headshot Framing, or Series Look Matching onto one or more photos/variants.",
                 json!({
                     "type": "object",
                     "required": ["scanId", "photoIds"],
@@ -337,6 +338,30 @@ pub fn list(writable: bool) -> Value {
                                 "target": { "type": "string", "enum": ["quickPortrait", "beautySuite"], "default": "quickPortrait" },
                                 "style": { "type": "string", "enum": ["natural", "studio", "editorial"], "default": "natural" },
                                 "intensity": { "type": "number", "minimum": 0, "maximum": 100, "default": 60 }
+                            },
+                            "additionalProperties": false
+                        },
+                        "headshotFraming": {
+                            "type": "object",
+                            "description": "Deterministic Auto-Headshot Framing & eye-line straightening applied per photo (A83).",
+                            "properties": {
+                                "preset": { "type": "string", "enum": ["square1x1", "portrait4x5", "classic2x3", "passport"], "default": "square1x1" },
+                                "eyeLine": { "type": "number", "minimum": 0.25, "maximum": 0.5, "default": 0.36 },
+                                "faceScale": { "type": "number", "minimum": 0.18, "maximum": 0.55, "default": 0.34 },
+                                "straighten": { "type": "boolean", "default": true },
+                                "dryRun": { "type": "boolean", "default": false }
+                            },
+                            "additionalProperties": false
+                        },
+                        "seriesMatch": {
+                            "type": "object",
+                            "description": "Match exposure and skin-tone white balance of photoIds to a reference portrait (A84).",
+                            "required": ["referencePhotoId"],
+                            "properties": {
+                                "referencePhotoId": { "type": "string" },
+                                "matchExposure": { "type": "boolean", "default": true },
+                                "matchWhiteBalance": { "type": "boolean", "default": true },
+                                "strength": { "type": "number", "minimum": 0, "maximum": 100, "default": 85 }
                             },
                             "additionalProperties": false
                         },
@@ -1222,12 +1247,53 @@ fn default_profile_intensity() -> f32 {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
+struct HeadshotFramingArgs {
+    #[serde(default)]
+    preset: HeadshotPreset,
+    #[serde(default = "default_headshot_eye_line")]
+    eye_line: f32,
+    #[serde(default = "default_headshot_face_scale")]
+    face_scale: f32,
+    #[serde(default = "default_true")]
+    straighten: bool,
+    #[serde(default)]
+    dry_run: bool,
+}
+
+fn default_headshot_eye_line() -> f32 {
+    0.36
+}
+
+fn default_headshot_face_scale() -> f32 {
+    0.34
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SeriesMatchArgs {
+    reference_photo_id: String,
+    #[serde(default = "default_true")]
+    match_exposure: bool,
+    #[serde(default = "default_true")]
+    match_white_balance: bool,
+    #[serde(default = "default_series_strength")]
+    strength: f32,
+}
+
+fn default_series_strength() -> f32 {
+    85.0
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct BatchApplyArgs {
     scan_id: String,
     photo_ids: Vec<String>,
     ops: Option<Vec<EditOpTemplate>>,
     preset: Option<String>,
     portrait_profile: Option<PortraitProfileArgs>,
+    headshot_framing: Option<HeadshotFramingArgs>,
+    series_match: Option<SeriesMatchArgs>,
     #[serde(default = "default_batch_mode")]
     mode: BatchOpMode,
 }
@@ -1244,10 +1310,12 @@ fn tool_batch_apply_ops(core: &AppCore, args: Value) -> Result<Value, ToolRpcErr
     }
     let source_count = usize::from(input.ops.is_some())
         + usize::from(input.preset.is_some())
-        + usize::from(input.portrait_profile.is_some());
+        + usize::from(input.portrait_profile.is_some())
+        + usize::from(input.headshot_framing.is_some())
+        + usize::from(input.series_match.is_some());
     if source_count != 1 {
         return Err(ToolRpcError::invalid_params(
-            "specify exactly one of \"ops\", \"preset\", or \"portraitProfile\"",
+            "specify exactly one of \"ops\", \"preset\", \"portraitProfile\", \"headshotFraming\", or \"seriesMatch\"",
         ));
     }
     if let Some(profile) = input.portrait_profile {
@@ -1259,6 +1327,35 @@ fn tool_batch_apply_ops(core: &AppCore, args: Value) -> Result<Value, ToolRpcErr
             intensity: profile.intensity,
         };
         return match core.apply_portrait_profile(req) {
+            Ok(res) => Ok(ok_json(serde_json::to_value(res).unwrap_or(Value::Null))),
+            Err(e) => Ok(err_fs(e)),
+        };
+    }
+    if let Some(framing) = input.headshot_framing {
+        let req = HeadshotFramingRequest {
+            scan_id: input.scan_id,
+            photo_ids: input.photo_ids,
+            preset: framing.preset,
+            eye_line: framing.eye_line,
+            face_scale: framing.face_scale,
+            straighten: framing.straighten,
+            dry_run: framing.dry_run,
+        };
+        return match core.apply_headshot_framing(req) {
+            Ok(res) => Ok(ok_json(serde_json::to_value(res).unwrap_or(Value::Null))),
+            Err(e) => Ok(err_fs(e)),
+        };
+    }
+    if let Some(series) = input.series_match {
+        let req = SeriesMatchRequest {
+            scan_id: input.scan_id,
+            reference_photo_id: series.reference_photo_id,
+            target_photo_ids: input.photo_ids,
+            match_exposure: series.match_exposure,
+            match_white_balance: series.match_white_balance,
+            strength: series.strength,
+        };
+        return match core.match_series_look(req) {
             Ok(res) => Ok(ok_json(serde_json::to_value(res).unwrap_or(Value::Null))),
             Err(e) => Ok(err_fs(e)),
         };

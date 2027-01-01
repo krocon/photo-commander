@@ -6,6 +6,7 @@ import type {
   EditOp,
   FaceContourFace,
   FaceContourSliderKey,
+  HeadshotPreset,
   LineHealStroke,
   MaskShape,
   MaskTarget,
@@ -209,6 +210,28 @@ export class EditorStore {
   readonly portraitBusy = signal(false);
   readonly portraitBatchBusy = signal(false);
   readonly portraitSectionFocusTick = signal(0);
+
+  // 3-Way Color Grading section state (`Shift+k`, `A85`, `E55`)
+  readonly colorGradingSectionOpen = signal(false);
+  readonly colorGradingSectionFocusTick = signal(0);
+
+  // Auto-Headshot Framing state (`Shift+a`, `A83`, `E53`)
+  readonly headshotPreset = signal<HeadshotPreset>('square1x1');
+  readonly headshotEyeLine = signal(0.36);
+  readonly headshotFaceScale = signal(0.34);
+  readonly headshotStraighten = signal(true);
+  readonly headshotBusy = signal(false);
+
+  // Series Look Match state (`A84`, `E54`)
+  readonly seriesReference = signal<{
+    readonly scanId: string;
+    readonly photoId: string;
+    readonly name: string;
+  } | null>(null);
+  readonly seriesMatchExposure = signal(true);
+  readonly seriesMatchWhiteBalance = signal(true);
+  readonly seriesStrength = signal(85);
+  readonly seriesBusy = signal(false);
 
   private readonly history = new EditHistory();
   private readonly historyTick = signal(0);
@@ -1845,6 +1868,162 @@ export class EditorStore {
     const count = this.selection.count();
     return count > 0 ? count : this.viewer.photo() ? 1 : 0;
   });
+
+  // ---- Color Grading section, Auto-Headshot Framing & Series Match (`A83`–`A85`) ------------
+
+  openColorGradingSection(): void {
+    if (!this.viewer.open()) return;
+    if (!this.active() || this.dockTab() !== 'edit') this.openEditor('edit');
+    this.colorGradingSectionOpen.set(true);
+    this.colorGradingSectionFocusTick.update((n) => n + 1);
+  }
+
+  openHeadshotSection(): void {
+    if (!this.viewer.open()) return;
+    if (!this.active() || this.dockTab() !== 'edit') this.openEditor('edit');
+    this.portraitSectionOpen.set(true);
+    this.portraitSectionFocusTick.update((n) => n + 1);
+  }
+
+  setHeadshotPreset(preset: HeadshotPreset): void {
+    this.headshotPreset.set(preset);
+  }
+
+  setHeadshotEyeLine(val: number): void {
+    if (Number.isFinite(val)) this.headshotEyeLine.set(round2(clamp(val, 0.25, 0.5)));
+  }
+
+  setHeadshotFaceScale(val: number): void {
+    if (Number.isFinite(val)) this.headshotFaceScale.set(round2(clamp(val, 0.18, 0.55)));
+  }
+
+  /** Applies Auto-Headshot Framing to the current photo in the editor (`A83`, `E53`). */
+  async applyHeadshotToCurrent(): Promise<void> {
+    if (!this.writable() || this.headshotBusy()) return;
+    const scanId = this.loadedScanId ?? this.photos.opened()?.scanId ?? null;
+    const photoId = this.loadedPhotoId ?? this.viewer.photo()?.id ?? null;
+    if (!scanId || !photoId) return;
+
+    this.headshotBusy.set(true);
+    try {
+      await this.flushSave();
+      const res = await this.sidecar.applyHeadshotFraming({
+        scanId,
+        photoIds: [photoId],
+        preset: this.headshotPreset(),
+        eyeLine: this.headshotEyeLine(),
+        faceScale: this.headshotFaceScale(),
+        straighten: this.headshotStraighten(),
+        dryRun: false,
+      });
+      if (res.applied === 0) {
+        this.notices.show(EDITOR_TEXTS.headshotNoneFound, 'info');
+        return;
+      }
+      this.photos.applyItemStates(res.items);
+      const refreshed = await this.sidecar.getSidecar(scanId, photoId);
+      const before = this.ops();
+      this.history.record(before, refreshed.ops);
+      this.bumpHistory();
+      this.ops.set(cloneOps(refreshed.ops));
+      this.dirty.set(false);
+      this.notices.show(EDITOR_TEXTS.headshotApplied(res.applied, res.skipped), 'info');
+    } catch (e) {
+      this.notices.show(describeFsError(toFsError(e)), 'error');
+    } finally {
+      this.headshotBusy.set(false);
+    }
+  }
+
+  /** Applies Auto-Headshot Framing individually across all selected photos (`A83`, `E53`). */
+  async applyHeadshotToSelection(): Promise<void> {
+    if (!this.writable() || this.headshotBusy()) return;
+    const scanId = this.loadedScanId ?? this.photos.opened()?.scanId ?? null;
+    if (!scanId) return;
+    const selected = [...this.selection.selectedIds()];
+    const curId = this.viewer.photo()?.id;
+    const photoIds = selected.length > 0 ? selected : curId ? [curId] : [];
+    if (photoIds.length === 0) return;
+
+    this.headshotBusy.set(true);
+    try {
+      await this.flushSave();
+      const res = await this.sidecar.applyHeadshotFraming({
+        scanId,
+        photoIds,
+        preset: this.headshotPreset(),
+        eyeLine: this.headshotEyeLine(),
+        faceScale: this.headshotFaceScale(),
+        straighten: this.headshotStraighten(),
+        dryRun: false,
+      });
+      this.photos.applyItemStates(res.items);
+      if (curId && res.items.some((st) => st.id === curId)) {
+        const refreshed = await this.sidecar.getSidecar(scanId, curId);
+        this.ops.set(cloneOps(refreshed.ops));
+        this.dirty.set(false);
+        this.history.reset();
+        this.bumpHistory();
+      }
+      this.notices.show(EDITOR_TEXTS.headshotApplied(res.applied, res.skipped), 'info');
+    } catch (e) {
+      this.notices.show(describeFsError(toFsError(e)), 'error');
+    } finally {
+      this.headshotBusy.set(false);
+    }
+  }
+
+  setSeriesReferenceFromCurrent(): void {
+    const scanId = this.photos.opened()?.scanId ?? this.loadedScanId;
+    const photo = this.viewer.open() ? this.viewer.photo() : this.photos.currentPhoto();
+    if (!scanId || !photo) return;
+    this.seriesReference.set({ scanId, photoId: photo.id, name: photo.name });
+    this.notices.show(EDITOR_TEXTS.seriesRefSaved(photo.name), 'info');
+  }
+
+  clearSeriesReference(): void {
+    this.seriesReference.set(null);
+  }
+
+  async matchSeriesLookOnSelection(): Promise<void> {
+    if (!this.writable() || this.seriesBusy()) return;
+    const scanId = this.photos.opened()?.scanId ?? this.loadedScanId;
+    const ref = this.seriesReference();
+    if (!scanId || !ref || ref.scanId !== scanId) {
+      this.notices.show(EDITOR_TEXTS.seriesNeedRef, 'info');
+      return;
+    }
+    const selected = [...this.selection.selectedIds()];
+    const curId = this.viewer.open() ? this.viewer.photo()?.id : this.photos.currentPhoto()?.id;
+    const targetPhotoIds = selected.length > 0 ? selected : curId ? [curId] : [];
+    if (targetPhotoIds.length === 0) return;
+
+    this.seriesBusy.set(true);
+    try {
+      await this.flushSave();
+      const res = await this.sidecar.matchSeriesLook({
+        scanId,
+        referencePhotoId: ref.photoId,
+        targetPhotoIds,
+        matchExposure: this.seriesMatchExposure(),
+        matchWhiteBalance: this.seriesMatchWhiteBalance(),
+        strength: this.seriesStrength(),
+      });
+      this.photos.applyItemStates(res.items);
+      if (this.active() && curId && res.items.some((st) => st.id === curId)) {
+        const refreshed = await this.sidecar.getSidecar(scanId, curId);
+        this.ops.set(cloneOps(refreshed.ops));
+        this.dirty.set(false);
+        this.history.reset();
+        this.bumpHistory();
+      }
+      this.notices.show(EDITOR_TEXTS.seriesMatchDone(res.applied, res.skipped), 'info');
+    } catch (e) {
+      this.notices.show(describeFsError(toFsError(e)), 'error');
+    } finally {
+      this.seriesBusy.set(false);
+    }
+  }
 
   selectOp(id: string | null): void {
     this.selectedOpId.set(id);

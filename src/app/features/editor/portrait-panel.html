@@ -210,3 +210,167 @@
     }}</span>
   </button>
 </div>
+
+<!-- Auto-Headshot Framing (`Shift+a`, `A83`, `E53`) -->
+<div class="series-block">
+  <span class="sub-label">{{ t.sectionHeadshot }}</span>
+  <div class="preset-grid" role="radiogroup" [attr.aria-label]="t.sectionHeadshot">
+    @for (preset of headshotPresets; track preset) {
+      <button
+        type="button"
+        role="radio"
+        class="btn quiet style-chip headshot-preset-btn"
+        [class.active]="editor.headshotPreset() === preset"
+        [attr.aria-checked]="editor.headshotPreset() === preset"
+        (click)="editor.setHeadshotPreset(preset)"
+      >
+        {{ t.headshotPresets[preset] }}
+      </button>
+    }
+  </div>
+
+  <div class="slider-row">
+    <div class="slider-meta">
+      <label
+        for="pc-headshot-eyeline"
+        [title]="t.doubleClickReset"
+        (dblclick)="editor.setHeadshotEyeLine(0.36)"
+      >
+        {{ t.headshotEyeLine }}
+      </label>
+      <span class="val">{{ t.percentInt(editor.headshotEyeLine() * 100) }}</span>
+    </div>
+    <input
+      id="pc-headshot-eyeline"
+      type="range"
+      min="25"
+      max="50"
+      step="1"
+      [value]="editor.headshotEyeLine() * 100"
+      [disabled]="!editor.writable()"
+      (input)="onEyeLineInput($event)"
+      (dblclick)="editor.setHeadshotEyeLine(0.36)"
+    />
+  </div>
+
+  <label class="toggle-chip">
+    <input
+      type="checkbox"
+      [checked]="editor.headshotStraighten()"
+      [disabled]="!editor.writable()"
+      (change)="editor.headshotStraighten.set($any($event.target).checked)"
+    />
+    <span>{{ t.headshotStraighten }}</span>
+  </label>
+
+  <div class="series-actions">
+    <button
+      type="button"
+      class="btn quiet headshot-apply-btn"
+      [disabled]="!editor.writable() || editor.headshotBusy()"
+      (click)="editor.applyHeadshotToCurrent()"
+    >
+      <app-icon name="crop" [size]="14" />
+      <span>{{ editor.headshotBusy() ? t.maskDetecting : t.headshotApplyCurrent }}</span>
+    </button>
+    <button
+      type="button"
+      class="btn quiet headshot-batch-btn"
+      [disabled]="
+        !editor.writable() || editor.headshotBusy() || editor.portraitBatchTargetCount() === 0
+      "
+      (click)="editor.applyHeadshotToSelection()"
+    >
+      <span>{{ t.headshotApplyBatch(editor.portraitBatchTargetCount()) }}</span>
+    </button>
+  </div>
+</div>
+
+<!-- Series Look Matching (`A84`, `E54`) -->
+<div class="series-block">
+  <span class="sub-label">{{ t.sectionSeriesMatch }}</span>
+  <p class="series-ref-label">
+    @if (editor.seriesReference(); as ref) {
+      {{ t.seriesRefActive(ref.name) }}
+    } @else {
+      {{ t.seriesRefNone }}
+    }
+  </p>
+
+  <div class="series-ref-row">
+    <button
+      type="button"
+      class="btn quiet series-ref-btn"
+      (click)="editor.setSeriesReferenceFromCurrent()"
+    >
+      {{ t.seriesSetRef }}
+    </button>
+    @if (editor.seriesReference()) {
+      <button type="button" class="btn quiet" (click)="editor.clearSeriesReference()">
+        {{ t.seriesClearRef }}
+      </button>
+    }
+  </div>
+
+  <div class="toggle-grid">
+    <label class="toggle-chip">
+      <input
+        type="checkbox"
+        [checked]="editor.seriesMatchExposure()"
+        [disabled]="!editor.writable()"
+        (change)="editor.seriesMatchExposure.set($any($event.target).checked)"
+      />
+      <span>{{ t.seriesMatchExposure }}</span>
+    </label>
+    <label class="toggle-chip">
+      <input
+        type="checkbox"
+        [checked]="editor.seriesMatchWhiteBalance()"
+        [disabled]="!editor.writable()"
+        (change)="editor.seriesMatchWhiteBalance.set($any($event.target).checked)"
+      />
+      <span>{{ t.seriesMatchWhiteBalance }}</span>
+    </label>
+  </div>
+
+  <div class="slider-row">
+    <div class="slider-meta">
+      <label
+        for="pc-series-strength"
+        [title]="t.doubleClickReset"
+        (dblclick)="editor.seriesStrength.set(85)"
+      >
+        {{ t.seriesStrength }}
+      </label>
+      <span class="val">{{ t.percentInt(editor.seriesStrength()) }}</span>
+    </div>
+    <input
+      id="pc-series-strength"
+      type="range"
+      min="0"
+      max="100"
+      step="5"
+      [value]="editor.seriesStrength()"
+      [disabled]="!editor.writable()"
+      (input)="onSeriesStrengthInput($event)"
+      (dblclick)="editor.seriesStrength.set(85)"
+    />
+  </div>
+
+  <button
+    type="button"
+    class="btn quiet series-match-btn"
+    [disabled]="
+      !editor.writable() ||
+      editor.seriesBusy() ||
+      editor.seriesReference() === null ||
+      editor.portraitBatchTargetCount() === 0
+    "
+    (click)="editor.matchSeriesLookOnSelection()"
+  >
+    <app-icon name="sparkle" [size]="14" />
+    <span>{{
+      editor.seriesBusy() ? t.maskDetecting : t.seriesMatchRun(editor.portraitBatchTargetCount())
+    }}</span>
+  </button>
+</div>

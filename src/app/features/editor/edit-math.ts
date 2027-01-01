@@ -78,6 +78,12 @@ export const DEFAULT_AUTO_MASK_TOLERANCE = 0.14;
 
 export const DEFAULT_SKIN_TONE_TARGET_HUE_RAD = 0.78;
 export const DEFAULT_SKIN_TONE_TARGET_CHROMA = 0.085;
+
+export const DEFAULT_COLOR_GRADING_BLENDING = 50;
+export const COLOR_GRADING_CHROMA_SCALE = 0.1;
+export const COLOR_GRADING_LUMA_SCALE = 0.15;
+export const COLOR_GRADING_ROLLOFF_LO = 0.08;
+export const COLOR_GRADING_ROLLOFF_HI = 0.92;
 export const SKIN_TONE_UNIFORMITY_SCALE = 0.65;
 export const SKIN_TONE_REDNESS_SCALE = 0.6;
 export const SKIN_SECTOR_THETA_LO_0 = 0.05;
@@ -269,6 +275,93 @@ export function applySkinTonePixel(
   const excessA = Math.max(aP - aRef, 0);
   const aOut = aP - rednessFactor * w * excessA;
   return oklabToLinearRgb(okL, aOut, bP);
+}
+
+export interface PreparedColorGrading {
+  readonly aS: number;
+  readonly bS: number;
+  readonly dlS: number;
+  readonly aM: number;
+  readonly bM: number;
+  readonly dlM: number;
+  readonly aH: number;
+  readonly bH: number;
+  readonly dlH: number;
+  readonly sLo: number;
+  readonly mid: number;
+  readonly hHi: number;
+}
+
+function readGradeZone(raw: unknown): { hue: number; sat: number; lum: number } {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return { hue: 0, sat: 0, lum: 0 };
+  }
+  const o = raw as Record<string, unknown>;
+  return {
+    hue: clamp(num(o, 'hue', 0), 0, 360),
+    sat: clamp(num(o, 'sat', 0), 0, 100),
+    lum: clamp(num(o, 'lum', 0), -100, 100),
+  };
+}
+
+/** Precomputes 3-way Color Grading parameters (`A85`, Design 011 §4.4); returns `null` when neutral. */
+export function prepareColorGrading(params: Record<string, unknown>): PreparedColorGrading | null {
+  const s = readGradeZone(params['shadows']);
+  const m = readGradeZone(params['midtones']);
+  const h = readGradeZone(params['highlights']);
+  if (s.sat === 0 && s.lum === 0 && m.sat === 0 && m.lum === 0 && h.sat === 0 && h.lum === 0) {
+    return null;
+  }
+  const zoneVec = (z: { hue: number; sat: number; lum: number }): [number, number, number] => {
+    const rad = (z.hue * Math.PI) / 180;
+    const amp = (z.sat / 100) * COLOR_GRADING_CHROMA_SCALE;
+    const dl = (z.lum / 100) * COLOR_GRADING_LUMA_SCALE;
+    return [Math.cos(rad) * amp, Math.sin(rad) * amp, dl];
+  };
+  const [aS, bS, dlS] = zoneVec(s);
+  const [aM, bM, dlM] = zoneVec(m);
+  const [aH, bH, dlH] = zoneVec(h);
+  const balance = clamp(num(params, 'balance', 0), -100, 100) / 100;
+  const blending = clamp(num(params, 'blending', DEFAULT_COLOR_GRADING_BLENDING), 0, 100) / 100;
+  const mid = 0.5 - 0.25 * balance;
+  const bw = 0.15 + 0.35 * blending;
+  return {
+    aS,
+    bS,
+    dlS,
+    aM,
+    bM,
+    dlM,
+    aH,
+    bH,
+    dlH,
+    sLo: Math.max(mid - bw, 0),
+    mid,
+    hHi: Math.min(mid + bw, 1),
+  };
+}
+
+export function applyColorGradingPixel(
+  r: number,
+  g: number,
+  b: number,
+  cg: PreparedColorGrading,
+): [number, number, number] {
+  const y = clamp(luma(r, g, b), 0, 1);
+  const wS = 1 - smoothstep(cg.sLo, cg.mid, y);
+  const wH = smoothstep(cg.mid, cg.hHi, y);
+  const wM = Math.max(1 - wS - wH, 0);
+
+  const [okL, okA, okB] = linearRgbToOklab(r, g, b);
+  const rolloff =
+    smoothstep(0, COLOR_GRADING_ROLLOFF_LO, okL) *
+    (1 - smoothstep(COLOR_GRADING_ROLLOFF_HI, 1, okL));
+  if (rolloff <= 0) return [r, g, b];
+
+  const da = (wS * cg.aS + wM * cg.aM + wH * cg.aH) * rolloff;
+  const db = (wS * cg.bS + wM * cg.bM + wH * cg.bH) * rolloff;
+  const dl = (wS * cg.dlS + wM * cg.dlM + wH * cg.dlH) * rolloff;
+  return oklabToLinearRgb(Math.max(okL + dl, 0), okA + da, okB + db);
 }
 
 const SRGB_U8_LUT = new Float32Array(256);
@@ -782,6 +875,18 @@ function makePointOp(op: EditOp): PointFn | 'spatial' | null {
             bTarget,
             liftFactor,
           );
+          data[i] = nr;
+          data[i + 1] = ng;
+          data[i + 2] = nb;
+        }
+      };
+    }
+    case 'colorGrading': {
+      const cg = prepareColorGrading(p);
+      if (!cg) return null;
+      return (data) => {
+        for (let i = 0; i < data.length; i += 3) {
+          const [nr, ng, nb] = applyColorGradingPixel(data[i], data[i + 1], data[i + 2], cg);
           data[i] = nr;
           data[i + 1] = ng;
           data[i + 2] = nb;

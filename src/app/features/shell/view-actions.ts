@@ -197,6 +197,18 @@ export class ViewActions {
         },
         enabled: canWritePhoto,
       },
+      'editor.setSeriesReference': {
+        run: () => this.editor.setSeriesReferenceFromCurrent(),
+        enabled: () => photos.currentPhoto() !== null && photos.opened() !== null,
+      },
+      'editor.matchSeriesLook': {
+        run: () => void this.editor.matchSeriesLookOnSelection(),
+        enabled: () =>
+          library.writable() &&
+          photos.opened() !== null &&
+          this.editor.seriesReference() !== null &&
+          targetIds().length > 0,
+      },
       'photo.export': {
         run: () => {
           if (photos.opened() === null || targetIds().length === 0) return;

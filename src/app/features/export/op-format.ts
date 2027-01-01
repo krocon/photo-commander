@@ -91,6 +91,13 @@ export function opDisplaySummary(op: Pick<EditOpTemplate, 'op' | 'params'>): str
       return EDITOR_TEXTS.sharpenSummary(num('amount'), num('radius', 1));
     case 'neutralize':
       return `${EDITOR_TEXTS.percentInt(num('yellowReduce'))} · ${EDITOR_TEXTS.signedInt(num('lift'))}`;
+    case 'colorGrading': {
+      const zSat = (k: string) => {
+        const z = p[k] as { sat?: number } | undefined;
+        return typeof z?.sat === 'number' ? Math.round(z.sat) : 0;
+      };
+      return `${zSat('shadows')} / ${zSat('midtones')} / ${zSat('highlights')}`;
+    }
     case 'spotHeal': {
       const spots = p['spots'];
       const count = Array.isArray(spots) ? spots.length : 0;

@@ -4,6 +4,7 @@
 //! Every constant and formula is documented explicitly so M4's WebGL2 GLSL shader and TypeScript
 //! fallback replicate these operations to `<= 1/255` (`A54`).
 
+use super::color_grading::{PreparedColorGrading, apply_color_grading};
 use super::curves::PreparedCurves;
 use super::oklab::{PreparedNeutralize, apply_neutralize};
 use super::ops::TypedOp;
@@ -94,6 +95,7 @@ pub enum PreparedPointOp {
     Vibrance(f32),
     Monochrome([f32; 3]),
     Neutralize(PreparedNeutralize),
+    ColorGrading(PreparedColorGrading),
     SkinTone(PreparedSkinTone),
 }
 
@@ -217,6 +219,22 @@ impl PreparedPointOp {
                     *lift,
                 )
                 .map(Self::Neutralize),
+            ),
+            TypedOp::ColorGrading {
+                shadows,
+                midtones,
+                highlights,
+                balance,
+                blending,
+            } => Some(
+                PreparedColorGrading::from_params(
+                    *shadows,
+                    *midtones,
+                    *highlights,
+                    *balance,
+                    *blending,
+                )
+                .map(Self::ColorGrading),
             ),
             TypedOp::SkinTone {
                 uniformity,
@@ -380,6 +398,7 @@ impl PreparedPointOp {
                 [lin, lin, lin]
             }
             Self::Neutralize(p) => apply_neutralize(c, *p),
+            Self::ColorGrading(p) => apply_color_grading(c, p),
             Self::SkinTone(p) => apply_skin_tone(c, *p),
         }
     }

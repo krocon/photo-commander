@@ -1,10 +1,17 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { ActionService } from '../../core/actions/action.service';
+import type { ColorGradeZone } from '../../core/sidecar/sidecar.models';
 import { Icon } from '../../shared/icon';
 import { KnownOpType } from './action-chain.logic';
+import { ColorWheel } from './color-wheel';
 import { ContourPanel } from './contour-panel';
 import { CurvesEditor } from './curves-editor';
-import { DEFAULT_MONO_BLUE, DEFAULT_MONO_GREEN, DEFAULT_MONO_RED } from './edit-math';
+import {
+  DEFAULT_COLOR_GRADING_BLENDING,
+  DEFAULT_MONO_BLUE,
+  DEFAULT_MONO_GREEN,
+  DEFAULT_MONO_RED,
+} from './edit-math';
 import { EDITOR_TEXTS } from './editor-texts';
 import { EditorStore } from './editor.store';
 import { MaskPanel } from './mask-panel';
@@ -179,7 +186,7 @@ const SHARPEN_SLIDERS: readonly SliderDef[] = [
  */
 @Component({
   selector: 'app-editor-panel',
-  imports: [ContourPanel, CurvesEditor, Icon, MaskPanel, PortraitPanel],
+  imports: [ColorWheel, ContourPanel, CurvesEditor, Icon, MaskPanel, PortraitPanel],
   templateUrl: './editor-panel.html',
   styleUrl: './editor-panel.css',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -265,6 +272,55 @@ export class EditorPanel {
   });
 
   protected readonly curveParams = computed(() => this.editor.sliderParams('curves'));
+
+  protected readonly colorGradingParams = computed(() => {
+    const p = this.editor.sliderParams('colorGrading');
+    const readZone = (raw: unknown): ColorGradeZone => {
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+        return { hue: 0, sat: 0, lum: 0 };
+      }
+      const o = raw as Record<string, unknown>;
+      return {
+        hue: typeof o['hue'] === 'number' && Number.isFinite(o['hue']) ? o['hue'] : 0,
+        sat: typeof o['sat'] === 'number' && Number.isFinite(o['sat']) ? o['sat'] : 0,
+        lum: typeof o['lum'] === 'number' && Number.isFinite(o['lum']) ? o['lum'] : 0,
+      };
+    };
+    return {
+      shadows: readZone(p['shadows']),
+      midtones: readZone(p['midtones']),
+      highlights: readZone(p['highlights']),
+      balance: typeof p['balance'] === 'number' && Number.isFinite(p['balance']) ? p['balance'] : 0,
+      blending:
+        typeof p['blending'] === 'number' && Number.isFinite(p['blending'])
+          ? p['blending']
+          : DEFAULT_COLOR_GRADING_BLENDING,
+    };
+  });
+
+  protected onColorGradeZoneChange(
+    zone: 'shadows' | 'midtones' | 'highlights',
+    value: ColorGradeZone,
+  ): void {
+    const cur = this.colorGradingParams();
+    this.editor.updateSlider('colorGrading', { ...cur, [zone]: value });
+  }
+
+  protected onColorGradeScalarInput(key: 'balance' | 'blending', event: Event): void {
+    const raw = Number((event.target as HTMLInputElement).value);
+    if (!Number.isFinite(raw)) return;
+    const cur = this.colorGradingParams();
+    this.editor.updateSlider('colorGrading', { ...cur, [key]: raw });
+  }
+
+  protected resetColorGradeScalar(key: 'balance' | 'blending'): void {
+    if (!this.editor.writable()) return;
+    const cur = this.colorGradingParams();
+    this.editor.updateSlider('colorGrading', {
+      ...cur,
+      [key]: key === 'balance' ? 0 : DEFAULT_COLOR_GRADING_BLENDING,
+    });
+  }
 
   protected sliderValue(def: SliderDef): number {
     const params = this.editor.sliderParams(def.op);

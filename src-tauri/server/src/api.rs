@@ -23,7 +23,8 @@ use pc_lib::error::{FsError, FsErrorCode};
 use pc_lib::listener::Listener;
 use pc_lib::model::{
     AnalyzeQualityRequest, BatchOpMode, CacheKind, DetectMasksRequest, EditOpTemplate,
-    ExportRequest, PhotoTagsPatch, PortraitProfileRequest,
+    ExportRequest, HeadshotFramingRequest, PhotoTagsPatch, PortraitProfileRequest,
+    SeriesMatchRequest,
 };
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -254,6 +255,16 @@ struct ApplyPortraitProfile {
 }
 
 #[derive(Deserialize)]
+struct ApplyHeadshotFraming {
+    request: HeadshotFramingRequest,
+}
+
+#[derive(Deserialize)]
+struct MatchSeriesLook {
+    request: SeriesMatchRequest,
+}
+
+#[derive(Deserialize)]
 struct SaveSettings {
     settings: serde_json::Map<String, serde_json::Value>,
 }
@@ -394,6 +405,14 @@ pub async fn command(
         "apply_portrait_profile" => {
             let a = args!(ApplyPortraitProfile);
             run(move || core.apply_portrait_profile(a.request)).await
+        }
+        "apply_headshot_framing" => {
+            let a = args!(ApplyHeadshotFraming);
+            run(move || core.apply_headshot_framing(a.request)).await
+        }
+        "match_series_look" => {
+            let a = args!(MatchSeriesLook);
+            run(move || core.match_series_look(a.request)).await
         }
         "batch_apply_ops" => {
             let a = args!(BatchApplyOps);
@@ -1731,5 +1750,151 @@ mod tests {
             std::fs::read(ro.lib.join("portrait.jpg")).unwrap(),
             original
         );
+    }
+
+    #[tokio::test]
+    async fn headshot_framing_and_series_match_respect_writable_and_protect_originals() {
+        let ro = server();
+        let orig_ref = jpeg(64, 48, 200);
+        let orig_dark = jpeg(64, 48, 70);
+        std::fs::write(ro.lib.join("ref.jpg"), &orig_ref).unwrap();
+        std::fs::write(ro.lib.join("dark.jpg"), &orig_dark).unwrap();
+        let scan = frames(
+            ro.send(post(
+                "open_folder",
+                json!({ "path": ro.lib, "recursive": false }),
+            ))
+            .await,
+        )
+        .await;
+        let scan_id = scan[0].1["scanId"].as_str().unwrap().to_owned();
+        let photos = scan[2].1["photos"].as_array().unwrap();
+        let ref_id = photos.iter().find(|p| p["name"] == "ref.jpg").unwrap()["id"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let dark_id = photos.iter().find(|p| p["name"] == "dark.jpg").unwrap()["id"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+
+        // Read-only: apply_headshot_framing without dryRun -> 403 read_only
+        let (status, err) = ro
+            .call(
+                "apply_headshot_framing",
+                json!({
+                    "request": {
+                        "scanId": scan_id,
+                        "photoIds": [ref_id],
+                        "preset": "square1x1",
+                        "dryRun": false
+                    }
+                }),
+            )
+            .await;
+        assert_eq!(
+            (status, err["code"].as_str()),
+            (StatusCode::FORBIDDEN, Some("read_only"))
+        );
+
+        // Read-only: apply_headshot_framing WITH dryRun=true is allowed (A69)
+        let (status, dry_body) = ro
+            .call(
+                "apply_headshot_framing",
+                json!({
+                    "request": {
+                        "scanId": scan_id,
+                        "photoIds": [ref_id],
+                        "preset": "portrait4x5",
+                        "dryRun": true
+                    }
+                }),
+            )
+            .await;
+        #[cfg(feature = "face-detect")]
+        assert_eq!(status, StatusCode::OK, "{dry_body}");
+        #[cfg(not(feature = "face-detect"))]
+        assert_eq!(
+            (status, dry_body["code"].as_str()),
+            (StatusCode::NOT_IMPLEMENTED, Some("detection_unavailable"))
+        );
+
+        // Read-only: match_series_look -> 403 read_only
+        let (status, err) = ro
+            .call(
+                "match_series_look",
+                json!({
+                    "request": {
+                        "scanId": scan_id,
+                        "referencePhotoId": ref_id,
+                        "targetPhotoIds": [dark_id]
+                    }
+                }),
+            )
+            .await;
+        assert_eq!(
+            (status, err["code"].as_str()),
+            (StatusCode::FORBIDDEN, Some("read_only"))
+        );
+
+        // Writable: match_series_look lifts dark target via sidecar while keeping originals untouched (A46, A84)
+        let rw = server_with(|c| c.writable = true);
+        std::fs::write(rw.lib.join("ref.jpg"), &orig_ref).unwrap();
+        std::fs::write(rw.lib.join("dark.jpg"), &orig_dark).unwrap();
+        let rw_scan = frames(
+            rw.send(post(
+                "open_folder",
+                json!({ "path": rw.lib, "recursive": false }),
+            ))
+            .await,
+        )
+        .await;
+        let rw_scan_id = rw_scan[0].1["scanId"].as_str().unwrap().to_owned();
+        let rw_photos = rw_scan[2].1["photos"].as_array().unwrap();
+        let rw_ref_id = rw_photos.iter().find(|p| p["name"] == "ref.jpg").unwrap()["id"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let rw_dark_id = rw_photos.iter().find(|p| p["name"] == "dark.jpg").unwrap()["id"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+
+        let (status, res) = rw
+            .call(
+                "match_series_look",
+                json!({
+                    "request": {
+                        "scanId": rw_scan_id,
+                        "referencePhotoId": rw_ref_id,
+                        "targetPhotoIds": [rw_ref_id, rw_dark_id],
+                        "strength": 100
+                    }
+                }),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{res}");
+        assert_eq!(res["applied"], 1);
+        assert_eq!(res["skipped"], 1);
+
+        let (sc_status, dark_sc) = rw
+            .call(
+                "get_sidecar",
+                json!({ "scanId": rw_scan_id, "photoId": rw_dark_id }),
+            )
+            .await;
+        assert_eq!(sc_status, StatusCode::OK);
+        let exp_op = dark_sc["ops"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|o| o["op"] == "exposure")
+            .expect("dark photo should receive exposure boost");
+        assert!(
+            exp_op["params"]["ev"].as_f64().unwrap() > 0.5,
+            "got {exp_op}"
+        );
+        assert_eq!(std::fs::read(rw.lib.join("ref.jpg")).unwrap(), orig_ref);
+        assert_eq!(std::fs::read(rw.lib.join("dark.jpg")).unwrap(), orig_dark);
     }
 }

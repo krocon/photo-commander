@@ -158,6 +158,8 @@ export const ACTIONS: readonly ActionDef[] = [
   photo('editor.pasteOps', 'Paste edits…'),
   photo('editor.savePreset', 'Save preset…'),
   photo('editor.applyPreset', 'Presets…'),
+  photo('editor.setSeriesReference', 'Set as series look reference'),
+  photo('editor.matchSeriesLook', 'Match exposure & skin to reference'),
   photo('photo.export', 'Export photos…'),
   photo('photo.download', 'Download original'),
   photo('photo.reveal', revealText()),
@@ -202,6 +204,8 @@ export const ACTIONS: readonly ActionDef[] = [
   // editor (E28–E31, E35–E38, E43, E45, E46)
   editor('editor.toggle', 'Edit photo'),
   editor('editor.portrait', 'Portrait studio'),
+  editor('editor.autoHeadshot', 'Auto headshot framing'),
+  editor('editor.colorGrading', 'Color grading'),
   editor('editor.crop', 'Crop & straighten'),
   editor('editor.spotHeal', 'Spot heal (remove blemishes)'),
   editor('editor.spotPins', 'Toggle spot pins'),

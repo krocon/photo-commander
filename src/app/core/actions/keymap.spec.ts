@@ -11,7 +11,7 @@ const WITHOUT_KEY = [
   /^photos\.(sort|format)\./,
   /^photos\.analyzeEyes$/,
   /^photo\.(duplicateVariant|renameVariant|deleteVariant)$/,
-  /^editor\.(reset|savePreset|applyPreset)$/,
+  /^editor\.(reset|savePreset|applyPreset|setSeriesReference|matchSeriesLook)$/,
   /^app\.(about|exportSettings|importSettings)$/,
   /^app\.focusMenu$/,
 ];
@@ -182,6 +182,8 @@ describe('keymap', () => {
       expect(k.byContext.viewer.get('c')).toBe('editor.crop');
       expect(k.byContext.viewer.get('Shift+z')).toBe('viewer.zoomNextEye');
       expect(k.byContext.viewer.get('Shift+f')).toBe('viewer.toggleFaceFollow');
+      expect(k.byContext.viewer.get('Shift+a')).toBe('editor.autoHeadshot');
+      expect(k.byContext.viewer.get('Shift+k')).toBe('editor.colorGrading');
     }
   });
 });

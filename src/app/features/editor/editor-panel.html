@@ -639,6 +639,108 @@
   }
 </section>
 
+<!-- 3-Way Color Grading (`Shift+k`, `A85`, `E55`) -->
+<section class="group">
+  <button
+    type="button"
+    class="group-head"
+    [attr.aria-expanded]="editor.colorGradingSectionOpen()"
+    (click)="editor.colorGradingSectionOpen.set(!editor.colorGradingSectionOpen())"
+  >
+    <app-icon [name]="editor.colorGradingSectionOpen() ? 'expanded' : 'collapsed'" [size]="14" />
+    <span>{{ t.sectionColorGrading }}</span>
+  </button>
+  @if (editor.colorGradingSectionOpen()) {
+    @let cg = colorGradingParams();
+    <div class="group-body">
+      <div class="grade-wheels">
+        <app-color-wheel
+          [label]="t.gradeShadows"
+          [value]="cg.shadows"
+          [disabled]="!editor.writable()"
+          (gestureStart)="editor.beginGesture()"
+          (valueChange)="onColorGradeZoneChange('shadows', $event)"
+          (gestureEnd)="editor.commitGesture()"
+        />
+        <app-color-wheel
+          [label]="t.gradeMidtones"
+          [value]="cg.midtones"
+          [disabled]="!editor.writable()"
+          (gestureStart)="editor.beginGesture()"
+          (valueChange)="onColorGradeZoneChange('midtones', $event)"
+          (gestureEnd)="editor.commitGesture()"
+        />
+        <app-color-wheel
+          [label]="t.gradeHighlights"
+          [value]="cg.highlights"
+          [disabled]="!editor.writable()"
+          (gestureStart)="editor.beginGesture()"
+          (valueChange)="onColorGradeZoneChange('highlights', $event)"
+          (gestureEnd)="editor.commitGesture()"
+        />
+      </div>
+
+      <div class="slider-row">
+        <div class="slider-meta">
+          <label
+            for="pc-ed-cg-balance"
+            [title]="t.doubleClickReset"
+            (dblclick)="resetColorGradeScalar('balance')"
+          >
+            {{ t.gradeBalance }}
+          </label>
+          <span class="val" (dblclick)="resetColorGradeScalar('balance')">
+            {{ t.signedInt(cg.balance) }}
+          </span>
+        </div>
+        <input
+          id="pc-ed-cg-balance"
+          type="range"
+          min="-100"
+          max="100"
+          step="1"
+          [value]="cg.balance"
+          [disabled]="!editor.writable()"
+          (pointerdown)="editor.beginGesture()"
+          (pointerup)="editor.commitGesture()"
+          (pointercancel)="editor.commitGesture()"
+          (input)="onColorGradeScalarInput('balance', $event)"
+          (dblclick)="resetColorGradeScalar('balance')"
+        />
+      </div>
+
+      <div class="slider-row">
+        <div class="slider-meta">
+          <label
+            for="pc-ed-cg-blending"
+            [title]="t.doubleClickReset"
+            (dblclick)="resetColorGradeScalar('blending')"
+          >
+            {{ t.gradeBlending }}
+          </label>
+          <span class="val" (dblclick)="resetColorGradeScalar('blending')">
+            {{ t.percentInt(cg.blending) }}
+          </span>
+        </div>
+        <input
+          id="pc-ed-cg-blending"
+          type="range"
+          min="0"
+          max="100"
+          step="1"
+          [value]="cg.blending"
+          [disabled]="!editor.writable()"
+          (pointerdown)="editor.beginGesture()"
+          (pointerup)="editor.commitGesture()"
+          (pointercancel)="editor.commitGesture()"
+          (input)="onColorGradeScalarInput('blending', $event)"
+          (dblclick)="resetColorGradeScalar('blending')"
+        />
+      </div>
+    </div>
+  }
+</section>
+
 <!-- Tone Curve -->
 <section class="group">
   <button

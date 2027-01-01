@@ -245,3 +245,9 @@
   color: var(--color-text-muted);
   font-size: var(--font-size-small);
 }
+
+.grade-wheels {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}

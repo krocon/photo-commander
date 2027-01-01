@@ -19,9 +19,10 @@ use crate::listener::Listener;
 use crate::model::{
     AnalyzeQualityRequest, AnalyzeQualityResponse, AppInfo, BatchOpMode, CacheKind, CacheUsage,
     CreatedVariant, DetectMasksRequest, DetectMasksResponse, EditOpTemplate, EditPreset,
-    ExportEvent, ExportRequest, ExportStarted, FolderListing, ItemState, LibraryState, MetaEvent,
-    OpenedFolder, PhotoInfo, PhotoSidecar, PhotoTagsPatch, PortraitProfileBatchResult,
-    PortraitProfileRequest, ScanEvent,
+    ExportEvent, ExportRequest, ExportStarted, FolderListing, HeadshotFramingRequest,
+    HeadshotFramingResult, ItemState, LibraryState, MetaEvent, OpenedFolder, PhotoInfo,
+    PhotoSidecar, PhotoTagsPatch, PortraitProfileBatchResult, PortraitProfileRequest, ScanEvent,
+    SeriesMatchRequest, SeriesMatchResult,
 };
 use crate::paths;
 use crate::settings::{LoadedSettings, SettingsWarning};
@@ -310,6 +311,24 @@ pub async fn apply_portrait_profile(
     blocking(move || core(&app)?.apply_portrait_profile(request)).await
 }
 
+/// Computes and optionally saves auto-headshot framing crops (`A83`, `E53`).
+#[tauri::command]
+pub async fn apply_headshot_framing(
+    app: AppHandle,
+    request: HeadshotFramingRequest,
+) -> Result<HeadshotFramingResult, FsError> {
+    blocking(move || core(&app)?.apply_headshot_framing(request)).await
+}
+
+/// Matches exposure and white balance of target photos to a reference portrait (`A84`, `E54`).
+#[tauri::command]
+pub async fn match_series_look(
+    app: AppHandle,
+    request: SeriesMatchRequest,
+) -> Result<SeriesMatchResult, FsError> {
+    blocking(move || core(&app)?.match_series_look(request)).await
+}
+
 /// Applies edit op templates onto one or more photos/variants (E32).
 #[tauri::command]
 pub async fn batch_apply_ops(
@@ -577,6 +596,6 @@ mod command_rules {
                 count += 1;
             }
         }
-        assert_eq!(count, 38);
+        assert_eq!(count, 40);
     }
 }

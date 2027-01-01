@@ -152,6 +152,52 @@ describe('BackendSidecarApi', () => {
       },
     });
 
+    await api.applyHeadshotFraming({
+      scanId: 'scan-1',
+      photoIds: ['id-a.jpg'],
+      preset: 'portrait4x5',
+      eyeLine: 0.36,
+      faceScale: 0.34,
+      straighten: true,
+      dryRun: false,
+    });
+    expect(calls[11]).toEqual({
+      url: 'api/apply_headshot_framing',
+      body: {
+        request: {
+          scanId: 'scan-1',
+          photoIds: ['id-a.jpg'],
+          preset: 'portrait4x5',
+          eyeLine: 0.36,
+          faceScale: 0.34,
+          straighten: true,
+          dryRun: false,
+        },
+      },
+    });
+
+    await api.matchSeriesLook({
+      scanId: 'scan-1',
+      referencePhotoId: 'id-a.jpg',
+      targetPhotoIds: ['id-b.jpg'],
+      matchExposure: true,
+      matchWhiteBalance: true,
+      strength: 85,
+    });
+    expect(calls[12]).toEqual({
+      url: 'api/match_series_look',
+      body: {
+        request: {
+          scanId: 'scan-1',
+          referencePhotoId: 'id-a.jpg',
+          targetPhotoIds: ['id-b.jpg'],
+          matchExposure: true,
+          matchWhiteBalance: true,
+          strength: 85,
+        },
+      },
+    });
+
     expect(api.exportDownloadUrl('abc123')).toBe('export/abc123');
   });
 });

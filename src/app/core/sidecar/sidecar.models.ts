@@ -136,6 +136,20 @@ export interface NeutralizeOpParams {
   readonly lift?: number;
 }
 
+export interface ColorGradeZone {
+  readonly hue: number;
+  readonly sat: number;
+  readonly lum: number;
+}
+
+export interface ColorGradingOpParams {
+  readonly shadows?: ColorGradeZone;
+  readonly midtones?: ColorGradeZone;
+  readonly highlights?: ColorGradeZone;
+  readonly balance?: number;
+  readonly blending?: number;
+}
+
 export type SpotHealMode = 'heal' | 'clone';
 
 export interface SpotHealEntry {
@@ -292,6 +306,51 @@ export interface PortraitProfileBatchResult {
   readonly items: readonly ItemState[];
   readonly applied: number;
   readonly skipped: number;
+}
+
+/** Standardized headshot aspect presets (`A83`, `E53`). */
+export type HeadshotPreset = 'square1x1' | 'portrait4x5' | 'classic2x3' | 'passport';
+
+/** Request payload for `apply_headshot_framing` (`A83`, `E53`). */
+export interface HeadshotFramingRequest {
+  readonly scanId: string;
+  readonly photoIds: readonly string[];
+  readonly preset: HeadshotPreset;
+  readonly eyeLine?: number;
+  readonly faceScale?: number;
+  readonly straighten?: boolean;
+  readonly dryRun?: boolean;
+}
+
+/** Per-photo suggested `crop` op returned by `apply_headshot_framing` (`A83`). */
+export interface HeadshotFramingItem {
+  readonly photoId: string;
+  readonly cropOp: EditOp;
+}
+
+/** Response payload of `apply_headshot_framing` (`A83`). */
+export interface HeadshotFramingResult {
+  readonly applied: number;
+  readonly skipped: number;
+  readonly items: readonly ItemState[];
+  readonly suggestedOps: readonly HeadshotFramingItem[];
+}
+
+/** Request payload for `match_series_look` (`A84`, `E54`). */
+export interface SeriesMatchRequest {
+  readonly scanId: string;
+  readonly referencePhotoId: string;
+  readonly targetPhotoIds: readonly string[];
+  readonly matchExposure?: boolean;
+  readonly matchWhiteBalance?: boolean;
+  readonly strength?: number;
+}
+
+/** Response payload of `match_series_look` (`A84`). */
+export interface SeriesMatchResult {
+  readonly applied: number;
+  readonly skipped: number;
+  readonly items: readonly ItemState[];
 }
 
 export interface DetectedMaskBounds {

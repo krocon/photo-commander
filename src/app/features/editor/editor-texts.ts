@@ -36,6 +36,7 @@ const EN = {
   // Collapsible sections
   sectionLight: 'Light',
   sectionColor: 'Color',
+  sectionColorGrading: 'Color grading',
   sectionCurves: 'Tone curve',
   sectionGeometry: 'Geometry',
   sectionDetails: 'Details',
@@ -187,6 +188,56 @@ const EN = {
   portraitNoneFound: 'No face detected in this photo.',
   portraitApplied: (n: number) =>
     n === 1 ? 'Applied 1 portrait adjustment.' : `Applied ${num(n)} portrait adjustments.`,
+
+  // Auto-Headshot Framing (`A83`, `E53`)
+  sectionHeadshot: 'Auto headshot framing',
+  headshotPresets: {
+    square1x1: 'LinkedIn 1:1',
+    portrait4x5: 'Social 4:5',
+    classic2x3: 'Print 2:3',
+    passport: 'Passport',
+  },
+  headshotEyeLine: 'Eye line height',
+  headshotFaceScale: 'Face framing scale',
+  headshotStraighten: 'Auto-level eyes',
+  headshotApplyCurrent: 'Frame current photo',
+  headshotApplyBatch: (n: number) =>
+    n === 1 ? 'Frame selection (1 photo)' : `Frame selection (${num(n)} photos)`,
+  headshotApplied: (applied: number, skipped: number) =>
+    skipped > 0
+      ? `Framed ${num(applied)} photo(s) (${num(skipped)} skipped — no face detected).`
+      : `Framed ${num(applied)} photo(s).`,
+  headshotNoneFound: 'No face detected for headshot framing.',
+
+  // Series Look Matching (`A84`, `E54`)
+  sectionSeriesMatch: 'Series look match',
+  seriesSetRef: 'Set as reference',
+  seriesClearRef: 'Clear reference',
+  seriesRefActive: (name: string) => `Reference: ${name}`,
+  seriesRefNone: 'No reference portrait selected yet.',
+  seriesRefSaved: (name: string) => `Set “${name}” as series reference.`,
+  seriesNeedRef: 'Select a reference portrait first.',
+  seriesMatchExposure: 'Match exposure',
+  seriesMatchWhiteBalance: 'Match skin white balance',
+  seriesStrength: 'Match strength',
+  seriesMatchRun: (n: number) =>
+    n === 1 ? 'Match look (1 photo)' : `Match look (${num(n)} photos)`,
+  seriesMatchDone: (applied: number, skipped: number) =>
+    skipped > 0
+      ? `Matched look on ${num(applied)} photo(s) (${num(skipped)} skipped).`
+      : `Matched look on ${num(applied)} photo(s).`,
+
+  // 3-Way Color Grading (`A85`, `E55`)
+  gradeShadows: 'Shadows',
+  gradeMidtones: 'Midtones',
+  gradeHighlights: 'Highlights',
+  gradeBalance: 'Balance',
+  gradeBlending: 'Blending',
+  gradeLuminance: 'Luminance',
+  gradeResetZone: 'Reset wheel',
+  gradeWheelHint: 'Drag or use arrow keys to adjust tint · Double-click to reset',
+  gradeWheelAria: (zone: string, hue: number, sat: number) =>
+    `${zone} color wheel: hue ${Math.round(hue)}°, saturation ${Math.round(sat)} %`,
   maskEmpty: 'No masks yet. Auto-detect teeth or eyes, or start with a mask tool above.',
   maskOverlayToggle: 'Overlay',
   maskOverlayRed: 'Red',
@@ -381,6 +432,7 @@ const EN = {
     vibrance: 'Vibrance',
     monochrome: 'Black & White',
     neutralize: 'Neutralize',
+    colorGrading: 'Color grading',
     rotate: 'Rotate',
     flip: 'Flip',
     crop: 'Crop',

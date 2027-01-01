@@ -32,6 +32,7 @@ export const EDITOR_TEXTS_DE: Translation<EditorTextsEn> = {
 
   sectionLight: 'Licht',
   sectionColor: 'Farbe',
+  sectionColorGrading: 'Color Grading',
   sectionCurves: 'Farbkurven',
   sectionGeometry: 'Geometrie',
   sectionDetails: 'Details',
@@ -180,6 +181,53 @@ export const EDITOR_TEXTS_DE: Translation<EditorTextsEn> = {
   portraitNoneFound: 'Kein Gesicht auf diesem Foto erkannt.',
   portraitApplied: (n) =>
     n === 1 ? '1 Porträt-Anpassung angewendet.' : `${num(n)} Porträt-Anpassungen angewendet.`,
+
+  sectionHeadshot: 'Auto-Headshot-Framing',
+  headshotPresets: {
+    square1x1: 'LinkedIn 1:1',
+    portrait4x5: 'Social 4:5',
+    classic2x3: 'Print 2:3',
+    passport: 'Passbild',
+  },
+  headshotEyeLine: 'Augenhöhe',
+  headshotFaceScale: 'Gesichtsanteil',
+  headshotStraighten: 'Augen automatisch begradigen',
+  headshotApplyCurrent: 'Aktuelles Foto zuschneiden',
+  headshotApplyBatch: (n) =>
+    n === 1 ? 'Auf Auswahl anwenden (1 Foto)' : `Auf Auswahl anwenden (${num(n)} Fotos)`,
+  headshotApplied: (applied, skipped) =>
+    skipped > 0
+      ? `${num(applied)} Foto(s) zugeschnitten (${num(skipped)} übersprungen – kein Gesicht erkannt).`
+      : `${num(applied)} Foto(s) zugeschnitten.`,
+  headshotNoneFound: 'Kein Gesicht für Headshot-Framing erkannt.',
+
+  sectionSeriesMatch: 'Serien-Angleichung',
+  seriesSetRef: 'Als Referenz merken',
+  seriesClearRef: 'Referenz löschen',
+  seriesRefActive: (name) => `Referenz: ${name}`,
+  seriesRefNone: 'Noch kein Referenz-Porträt gemerkt.',
+  seriesRefSaved: (name) => `„${name}“ als Serien-Referenz gemerkt.`,
+  seriesNeedRef: 'Bitte zuerst ein Referenz-Porträt merken.',
+  seriesMatchExposure: 'Belichtung angleichen',
+  seriesMatchWhiteBalance: 'Hautton-Weißabgleich angleichen',
+  seriesStrength: 'Stärke',
+  seriesMatchRun: (n) =>
+    n === 1 ? 'Look angleichen (1 Foto)' : `Look angleichen (${num(n)} Fotos)`,
+  seriesMatchDone: (applied, skipped) =>
+    skipped > 0
+      ? `${num(applied)} Foto(s) angeglichen (${num(skipped)} übersprungen).`
+      : `${num(applied)} Foto(s) angeglichen.`,
+
+  gradeShadows: 'Schatten',
+  gradeMidtones: 'Mitten',
+  gradeHighlights: 'Lichter',
+  gradeBalance: 'Balance',
+  gradeBlending: 'Übergang',
+  gradeLuminance: 'Luminanz',
+  gradeResetZone: 'Farbrad zurücksetzen',
+  gradeWheelHint: 'Ziehen oder Pfeiltasten für Farbton · Doppelklick setzt zurück',
+  gradeWheelAria: (zone, hue, sat) =>
+    `${zone}-Farbrad: Farbton ${Math.round(hue)}°, Sättigung ${Math.round(sat)} %`,
   maskEmpty:
     'Noch keine Masken. Zähne oder Augen automatisch erkennen oder oben ein Werkzeug wählen.',
   maskOverlayToggle: 'Overlay',
@@ -372,6 +420,7 @@ export const EDITOR_TEXTS_DE: Translation<EditorTextsEn> = {
     vibrance: 'Dynamik',
     monochrome: 'Schwarzweiß',
     neutralize: 'Neutralisieren',
+    colorGrading: 'Color Grading',
     rotate: 'Drehen',
     flip: 'Spiegeln',
     crop: 'Zuschnitt',

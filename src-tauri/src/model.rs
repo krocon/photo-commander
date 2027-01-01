@@ -677,6 +677,89 @@ pub struct PortraitProfileBatchResult {
     pub skipped: usize,
 }
 
+/// Standardized headshot aspect presets (`A83`, `E53`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum HeadshotPreset {
+    #[default]
+    Square1x1,
+    Portrait4x5,
+    Classic2x3,
+    Passport,
+}
+
+fn default_headshot_eye_line() -> f32 {
+    0.36
+}
+
+fn default_headshot_face_scale() -> f32 {
+    0.34
+}
+
+fn default_series_strength() -> f32 {
+    85.0
+}
+
+/// Request payload for `apply_headshot_framing` (`A83`, `E53`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HeadshotFramingRequest {
+    pub scan_id: String,
+    pub photo_ids: Vec<String>,
+    #[serde(default)]
+    pub preset: HeadshotPreset,
+    #[serde(default = "default_headshot_eye_line")]
+    pub eye_line: f32,
+    #[serde(default = "default_headshot_face_scale")]
+    pub face_scale: f32,
+    #[serde(default = "default_true")]
+    pub straighten: bool,
+    #[serde(default)]
+    pub dry_run: bool,
+}
+
+/// Per-photo suggested `crop` op returned by `apply_headshot_framing` (`A83`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HeadshotFramingItem {
+    pub photo_id: String,
+    pub crop_op: crate::sidecar::EditOp,
+}
+
+/// Response payload of `apply_headshot_framing` (`A83`).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HeadshotFramingResult {
+    pub applied: usize,
+    pub skipped: usize,
+    pub items: Vec<ItemState>,
+    pub suggested_ops: Vec<HeadshotFramingItem>,
+}
+
+/// Request payload for `match_series_look` (`A84`, `E54`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SeriesMatchRequest {
+    pub scan_id: String,
+    pub reference_photo_id: String,
+    pub target_photo_ids: Vec<String>,
+    #[serde(default = "default_true")]
+    pub match_exposure: bool,
+    #[serde(default = "default_true")]
+    pub match_white_balance: bool,
+    #[serde(default = "default_series_strength")]
+    pub strength: f32,
+}
+
+/// Response payload of `match_series_look` (`A84`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SeriesMatchResult {
+    pub applied: usize,
+    pub skipped: usize,
+    pub items: Vec<ItemState>,
+}
+
 /// Normalized bounding box of a detected mask region in `[0, 1]²`.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -879,5 +962,30 @@ mod tests {
         assert_eq!(v["items"][0]["bestSharpness"], 82.5);
         assert_eq!(v["items"][0]["faces"][0]["blink"], "squinting");
         assert_eq!(v["items"][0]["faces"][0]["faceIndex"], 0);
+    }
+
+    #[test]
+    fn headshot_and_series_dtos_serialise_in_camel_case() {
+        let req: HeadshotFramingRequest = serde_json::from_value(serde_json::json!({
+            "scanId": "s1",
+            "photoIds": ["p1"],
+            "preset": "portrait4x5",
+            "dryRun": true
+        }))
+        .unwrap();
+        assert_eq!(req.preset, HeadshotPreset::Portrait4x5);
+        assert!(req.dry_run);
+        assert!(req.straighten);
+        assert!((req.eye_line - 0.36).abs() < 1e-6);
+
+        let sreq: SeriesMatchRequest = serde_json::from_value(serde_json::json!({
+            "scanId": "s1",
+            "referencePhotoId": "p1",
+            "targetPhotoIds": ["p2"]
+        }))
+        .unwrap();
+        assert!(sreq.match_exposure);
+        assert!(sreq.match_white_balance);
+        assert!((sreq.strength - 85.0).abs() < 1e-6);
     }
 }

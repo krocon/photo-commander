@@ -4,6 +4,7 @@
 //! `docs/schemas/sidecar-v1.schema.json`. Unknown operation names are preserved as
 //! [`TypedOp::Unknown`] for forward compatibility (`A50`) and skipped during rendering.
 
+use super::color_grading::DEFAULT_COLOR_GRADING_BLENDING;
 pub use super::contour::{
     FaceContourAnchors, FaceContourFace, FaceContourSliders, MAX_CONTOUR_FACES,
 };
@@ -116,6 +117,21 @@ pub struct BrushAutoMask {
     pub strength: f32,
     pub ref_lab: [f32; 3],
     pub tolerance: f32,
+}
+
+/// Single tonal zone vector inside [`TypedOp::ColorGrading`] (`A85`, Design 011 §3.5).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ColorGradeZone {
+    pub hue: f32,
+    pub sat: f32,
+    pub lum: f32,
+}
+
+impl ColorGradeZone {
+    pub fn is_neutral(self) -> bool {
+        self.sat == 0.0 && self.lum == 0.0
+    }
 }
 
 /// Optional UI workflow role attached to a [`TypedOp::Masked`] (`E36`; excluded from `editHash`).
@@ -371,6 +387,13 @@ pub enum TypedOp {
         warmth_preserve: f32,
         lift: f32,
     },
+    ColorGrading {
+        shadows: ColorGradeZone,
+        midtones: ColorGradeZone,
+        highlights: ColorGradeZone,
+        balance: f32,
+        blending: f32,
+    },
     Rotate {
         degrees: u16,
     },
@@ -465,6 +488,7 @@ impl TypedOp {
             Self::Vibrance { .. } => "vibrance",
             Self::Monochrome { .. } => "monochrome",
             Self::Neutralize { .. } => "neutralize",
+            Self::ColorGrading { .. } => "colorGrading",
             Self::Rotate { .. } => "rotate",
             Self::Flip { .. } => "flip",
             Self::Crop { .. } => "crop",
@@ -555,6 +579,40 @@ impl TypedOp {
                 check_range("neutralize.floorB", *floor_b, 0.0, 0.25)?;
                 check_range("neutralize.warmthPreserve", *warmth_preserve, 0.0, 100.0)?;
                 check_range("neutralize.lift", *lift, -100.0, 100.0)?;
+            }
+            Self::ColorGrading {
+                shadows,
+                midtones,
+                highlights,
+                balance,
+                blending,
+            } => {
+                for (zone_name, zone) in [
+                    ("shadows", shadows),
+                    ("midtones", midtones),
+                    ("highlights", highlights),
+                ] {
+                    check_range(
+                        &format!("colorGrading.{zone_name}.hue"),
+                        zone.hue,
+                        0.0,
+                        360.0,
+                    )?;
+                    check_range(
+                        &format!("colorGrading.{zone_name}.sat"),
+                        zone.sat,
+                        0.0,
+                        100.0,
+                    )?;
+                    check_range(
+                        &format!("colorGrading.{zone_name}.lum"),
+                        zone.lum,
+                        -100.0,
+                        100.0,
+                    )?;
+                }
+                check_range("colorGrading.balance", *balance, -100.0, 100.0)?;
+                check_range("colorGrading.blending", *blending, 0.0, 100.0)?;
             }
             Self::Rotate { degrees } => {
                 if !matches!(degrees, 90 | 180 | 270) {
@@ -850,6 +908,34 @@ impl TypedOp {
                     "lift": z(*lift)
                 }
             }),
+            Self::ColorGrading {
+                shadows,
+                midtones,
+                highlights,
+                balance,
+                blending,
+            } => {
+                if shadows.is_neutral() && midtones.is_neutral() && highlights.is_neutral() {
+                    return None;
+                }
+                let z_zone = |zone: &ColorGradeZone| {
+                    serde_json::json!({
+                        "hue": z(zone.hue),
+                        "sat": z(zone.sat),
+                        "lum": z(zone.lum),
+                    })
+                };
+                serde_json::json!({
+                    "op": "colorGrading",
+                    "params": {
+                        "shadows": z_zone(shadows),
+                        "midtones": z_zone(midtones),
+                        "highlights": z_zone(highlights),
+                        "balance": z(*balance),
+                        "blending": z(*blending),
+                    }
+                })
+            }
             Self::Rotate { degrees } => serde_json::json!({
                 "op": "rotate",
                 "params": { "degrees": degrees }
@@ -1104,6 +1190,7 @@ pub fn is_known_op(name: &str) -> bool {
             | "vibrance"
             | "monochrome"
             | "neutralize"
+            | "colorGrading"
             | "rotate"
             | "flip"
             | "crop"
@@ -1196,6 +1283,18 @@ pub fn parse_op(raw: &sidecar::EditOp) -> Result<ParsedOp, FsError> {
                 DEFAULT_NEUTRALIZE_WARMTH_PRESERVE,
             )?,
             lift: opt_f32(obj, "neutralize", "lift", 0.0)?,
+        },
+        "colorGrading" => TypedOp::ColorGrading {
+            shadows: opt_color_grade_zone(obj, "shadows")?,
+            midtones: opt_color_grade_zone(obj, "midtones")?,
+            highlights: opt_color_grade_zone(obj, "highlights")?,
+            balance: opt_f32(obj, "colorGrading", "balance", 0.0)?,
+            blending: opt_f32(
+                obj,
+                "colorGrading",
+                "blending",
+                DEFAULT_COLOR_GRADING_BLENDING,
+            )?,
         },
         "rotate" => TypedOp::Rotate {
             degrees: req_rotate_degrees(obj)?,
@@ -1471,6 +1570,24 @@ fn opt_bool(
             .as_bool()
             .ok_or_else(|| invalid(format!("{op}.{field} must be a boolean"))),
     }
+}
+
+fn opt_color_grade_zone(obj: &Map<String, Value>, field: &str) -> Result<ColorGradeZone, FsError> {
+    let Some(v) = obj.get(field) else {
+        return Ok(ColorGradeZone::default());
+    };
+    if v.is_null() {
+        return Ok(ColorGradeZone::default());
+    }
+    let zobj = v
+        .as_object()
+        .ok_or_else(|| invalid(format!("colorGrading.{field} must be an object")))?;
+    let ctx = format!("colorGrading.{field}");
+    Ok(ColorGradeZone {
+        hue: opt_f32(zobj, &ctx, "hue", 0.0)?,
+        sat: opt_f32(zobj, &ctx, "sat", 0.0)?,
+        lum: opt_f32(zobj, &ctx, "lum", 0.0)?,
+    })
 }
 
 fn opt_mask_role(obj: &Map<String, Value>) -> Result<Option<MaskRole>, FsError> {

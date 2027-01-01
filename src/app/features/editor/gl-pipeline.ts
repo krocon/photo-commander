@@ -19,6 +19,8 @@ import {
   BRIGHTNESS_SHIFT,
   buildCombinedCurveTexture,
   clamp,
+  COLOR_GRADING_ROLLOFF_HI,
+  COLOR_GRADING_ROLLOFF_LO,
   compileContourFaceKernels,
   computeCropBounds,
   computeLineFlankGeometry,
@@ -63,6 +65,7 @@ import {
   parseLineHealStrokes,
   parseMaskSpec,
   parseSpotHealEntries,
+  prepareColorGrading,
   SHADOWS_EV_PER_UNIT,
   SHADOWS_HI,
   SHADOWS_LO,
@@ -212,6 +215,7 @@ uniform int uOutputSrgb;
 uniform int uOp;
 uniform vec4 uP0;
 uniform vec4 uP1;
+uniform vec4 uP2;
 ${COMMON_GLSL}
 
 void main() {
@@ -309,6 +313,21 @@ void main() {
         float aOut = aP - uP0.y * w * excessA;
         c = oklabToLinearRgb(vec3(lab.x, aOut, bP));
       }
+    }
+  } else if (uOp == 15) {
+    // colorGrading: uP0=(aS,bS,dlS,aM), uP1=(bM,dlM,aH,bH), uP2=(dlH,sLo,mid,hHi)
+    float y = clamp(luma(c), 0.0, 1.0);
+    float wS = 1.0 - smoothstep(uP2.y, uP2.z, y);
+    float wH = smoothstep(uP2.z, uP2.w, y);
+    float wM = max(1.0 - wS - wH, 0.0);
+    vec3 lab = linearRgbToOklab(c);
+    float rolloff = smoothstep(0.0, ${glslFloat(COLOR_GRADING_ROLLOFF_LO)}, lab.x) *
+                    (1.0 - smoothstep(${glslFloat(COLOR_GRADING_ROLLOFF_HI)}, 1.0, lab.x));
+    if (rolloff > 0.0) {
+      float da = (wS * uP0.x + wM * uP0.w + wH * uP1.z) * rolloff;
+      float db = (wS * uP0.y + wM * uP1.x + wH * uP1.w) * rolloff;
+      float dl = (wS * uP0.z + wM * uP1.y + wH * uP2.x) * rolloff;
+      c = oklabToLinearRgb(vec3(max(lab.x + dl, 0.0), lab.y + da, lab.z + db));
     }
   }
 
@@ -2099,6 +2118,8 @@ export class GlEditPipeline {
     );
     const p1 = pointSpec.p1 ?? [0, 0, 0, 0];
     gl.uniform4f(gl.getUniformLocation(this.pointProg, 'uP1'), p1[0], p1[1], p1[2], p1[3]);
+    const p2 = pointSpec.p2 ?? [0, 0, 0, 0];
+    gl.uniform4f(gl.getUniformLocation(this.pointProg, 'uP2'), p2[0], p2[1], p2[2], p2[3]);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
 
@@ -2668,6 +2689,7 @@ interface PointUniforms {
   code: number;
   p0: [number, number, number, number];
   p1?: [number, number, number, number];
+  p2?: [number, number, number, number];
   curveTex?: Uint8Array;
 }
 
@@ -2775,6 +2797,16 @@ function buildPointUniforms(op: EditOp): PointUniforms | null {
           aRef,
         ],
         p1: [protectLips ? 1 : 0, 0, 0, 0],
+      };
+    }
+    case 'colorGrading': {
+      const cg = prepareColorGrading(p);
+      if (!cg) return null;
+      return {
+        code: 15,
+        p0: [cg.aS, cg.bS, cg.dlS, cg.aM],
+        p1: [cg.bM, cg.dlM, cg.aH, cg.bH],
+        p2: [cg.dlH, cg.sLo, cg.mid, cg.hHi],
       };
     }
     default:

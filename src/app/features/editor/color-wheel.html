@@ -1,0 +1,59 @@
+<div class="wheel-head">
+  <span class="wheel-label" [title]="t.doubleClickReset" (dblclick)="resetAll()">{{
+    label()
+  }}</span>
+  <span class="wheel-readout">{{ wheelValueText() }}</span>
+</div>
+
+<div
+  #disc
+  class="wheel-disc"
+  role="slider"
+  [attr.tabindex]="disabled() ? -1 : 0"
+  [attr.aria-label]="wheelAria()"
+  aria-valuemin="0"
+  aria-valuemax="100"
+  [attr.aria-valuenow]="value().sat"
+  [attr.aria-valuetext]="wheelValueText()"
+  [attr.aria-disabled]="disabled()"
+  [title]="t.gradeWheelHint"
+  [class.disabled]="disabled()"
+  (pointerdown)="onPointerDown($event)"
+  (pointermove)="onPointerMove($event)"
+  (pointerup)="onPointerUp($event)"
+  (pointercancel)="onPointerUp($event)"
+  (keydown)="onWheelKey($event)"
+  (dblclick)="resetHueSat()"
+>
+  <span class="wheel-crosshair" aria-hidden="true"></span>
+  <span
+    class="wheel-knob"
+    [class.active]="!isNeutral()"
+    [style.left.%]="knobPos().x"
+    [style.top.%]="knobPos().y"
+    aria-hidden="true"
+  ></span>
+</div>
+
+<div class="lum-row">
+  <div class="lum-meta">
+    <label [for]="uid + '-lum'" [title]="t.doubleClickReset" (dblclick)="resetLum()">
+      {{ t.gradeLuminance }}
+    </label>
+    <span class="val" (dblclick)="resetLum()">{{ t.signedInt(value().lum) }}</span>
+  </div>
+  <input
+    [id]="uid + '-lum'"
+    type="range"
+    min="-100"
+    max="100"
+    step="1"
+    [value]="value().lum"
+    [disabled]="disabled()"
+    (pointerdown)="gestureStart.emit()"
+    (pointerup)="gestureEnd.emit()"
+    (pointercancel)="gestureEnd.emit()"
+    (input)="onLumInput($event)"
+    (dblclick)="resetLum()"
+  />
+</div>

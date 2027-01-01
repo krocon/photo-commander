@@ -160,6 +160,8 @@ pub fn run() {
             commands::detect_portrait_masks,
             commands::analyze_portrait_quality,
             commands::apply_portrait_profile,
+            commands::apply_headshot_framing,
+            commands::match_series_look,
             commands::batch_apply_ops,
             commands::list_presets,
             commands::save_preset,

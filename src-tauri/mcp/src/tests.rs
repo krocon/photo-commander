@@ -825,6 +825,51 @@ async fn writable_full_e2e_workflow_mid_chain_delete_export_and_original_protect
         .await;
     assert_eq!(batch["structuredContent"]["items"][0]["opCount"], 1);
 
+    // 5b. batch_apply_ops with seriesMatch (M3, A84) matches b.jpg to a.jpg without touching originals
+    let series = mcp
+        .call_tool(
+            "batch_apply_ops",
+            json!({
+                "scanId": scan_id,
+                "photoIds": [id_b],
+                "seriesMatch": {
+                    "referencePhotoId": id_a,
+                    "matchExposure": true,
+                    "matchWhiteBalance": true,
+                    "strength": 90
+                }
+            }),
+        )
+        .await;
+    assert!(series.get("isError").is_none(), "{series}");
+    assert_eq!(series["structuredContent"]["applied"], 1);
+    assert_eq!(series["structuredContent"]["skipped"], 0);
+
+    // 5c. batch_apply_ops with headshotFraming dryRun (M3, A83) validates cleanly
+    let framing = mcp
+        .call_tool(
+            "batch_apply_ops",
+            json!({
+                "scanId": scan_id,
+                "photoIds": [id_a],
+                "headshotFraming": {
+                    "preset": "portrait4x5",
+                    "eyeLine": 0.36,
+                    "faceScale": 0.34,
+                    "straighten": true,
+                    "dryRun": true
+                }
+            }),
+        )
+        .await;
+    #[cfg(feature = "face-detect")]
+    assert!(framing.get("isError").is_none(), "{framing}");
+    #[cfg(not(feature = "face-detect"))]
+    assert_eq!(
+        framing["structuredContent"]["code"],
+        "detection_unavailable"
+    );
+
     // 6. export_photos into subfolder `jpg-out` (default excludeRejected=true skips rejected b.jpg!)
     let exported = mcp
         .call_tool(

@@ -116,4 +116,39 @@ describe('PortraitPanel (Design 010 M6)', () => {
     expect(editor.ops().some((o) => o.params['retouchRole'] === 'glasses')).toBe(true);
     expect(editor.ops().some((o) => o.params['retouchRole'] === 'catchlight')).toBe(true);
   });
+
+  it('runs M3 Auto-Headshot Framing and Series Look Matching cleanly (A83, A84, E53, E54)', async () => {
+    const { fixture, el, editor, selection, api, list } = await setup();
+
+    // Select 4:5 Social headshot preset and frame current photo
+    const presets = Array.from(el.querySelectorAll<HTMLButtonElement>('.headshot-preset-btn'));
+    expect(presets).toHaveLength(4);
+    presets[1].click();
+    fixture.detectChanges();
+    expect(editor.headshotPreset()).toBe('portrait4x5');
+
+    el.querySelector<HTMLButtonElement>('.headshot-apply-btn')!.click();
+    await new Promise((r) => setTimeout(r, 0));
+    fixture.detectChanges();
+    expect(api.sidecar.headshotFramingCalls).toHaveLength(1);
+    expect(api.sidecar.headshotFramingCalls[0].preset).toBe('portrait4x5');
+    expect(editor.ops().some((o) => o.op === 'crop')).toBe(true);
+
+    // Mark current photo as series reference, select both photos, and match look
+    el.querySelector<HTMLButtonElement>('.series-ref-btn')!.click();
+    fixture.detectChanges();
+    expect(editor.seriesReference()?.photoId).toBe(list[0].id);
+    expect(el.querySelector('.series-ref-label')?.textContent).toContain(list[0].name);
+
+    selection.toggle(list[0].id);
+    selection.toggle(list[1].id);
+    fixture.detectChanges();
+
+    el.querySelector<HTMLButtonElement>('.series-match-btn')!.click();
+    await new Promise((r) => setTimeout(r, 0));
+    fixture.detectChanges();
+    expect(api.sidecar.seriesMatchCalls).toHaveLength(1);
+    expect(api.sidecar.seriesMatchCalls[0].referencePhotoId).toBe(list[0].id);
+    expect(api.sidecar.seriesMatchCalls[0].targetPhotoIds).toEqual([list[0].id, list[1].id]);
+  });
 });

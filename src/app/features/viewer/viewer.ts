@@ -248,6 +248,15 @@ export class Viewer {
         run: () => editor.openPortraitSection(),
         checked: () => editor.active() && editor.portraitSectionOpen(),
       },
+      'editor.autoHeadshot': {
+        run: () => editor.openHeadshotSection(),
+        enabled: () => editor.writable(),
+        checked: () => editor.active() && editor.portraitSectionOpen(),
+      },
+      'editor.colorGrading': {
+        run: () => editor.openColorGradingSection(),
+        checked: () => editor.active() && editor.colorGradingSectionOpen(),
+      },
       'editor.crop': {
         run: () => (editor.cropMode() ? editor.cancelCrop() : editor.openCrop()),
         enabled: () => editor.writable(),

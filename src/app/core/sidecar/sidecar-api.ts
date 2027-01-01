@@ -13,11 +13,15 @@ import {
   ExportEvent,
   ExportRequest,
   ExportStarted,
+  HeadshotFramingRequest,
+  HeadshotFramingResult,
   ItemState,
   PhotoSidecar,
   PhotoTagsPatch,
   PortraitProfileBatchResult,
   PortraitProfileRequest,
+  SeriesMatchRequest,
+  SeriesMatchResult,
 } from './sidecar.models';
 
 /** Typed facade for sidecar tag, variant, edit, preset and export commands; tests bind `FakeSidecarApi`. */
@@ -58,6 +62,12 @@ export abstract class SidecarApi {
   abstract applyPortraitProfile(
     request: PortraitProfileRequest,
   ): Promise<PortraitProfileBatchResult>;
+
+  /** Computes and optionally saves auto-headshot framing crops (`A83`, `E53`). */
+  abstract applyHeadshotFraming(request: HeadshotFramingRequest): Promise<HeadshotFramingResult>;
+
+  /** Matches exposure and skin-tone white balance to a reference portrait (`A84`, `E54`). */
+  abstract matchSeriesLook(request: SeriesMatchRequest): Promise<SeriesMatchResult>;
 
   abstract batchApplyOps(
     scanId: string,
@@ -142,6 +152,14 @@ export class BackendSidecarApi extends SidecarApi {
 
   applyPortraitProfile(request: PortraitProfileRequest): Promise<PortraitProfileBatchResult> {
     return call<PortraitProfileBatchResult>('apply_portrait_profile', { request });
+  }
+
+  applyHeadshotFraming(request: HeadshotFramingRequest): Promise<HeadshotFramingResult> {
+    return call<HeadshotFramingResult>('apply_headshot_framing', { request });
+  }
+
+  matchSeriesLook(request: SeriesMatchRequest): Promise<SeriesMatchResult> {
+    return call<SeriesMatchResult>('match_series_look', { request });
   }
 
   batchApplyOps(

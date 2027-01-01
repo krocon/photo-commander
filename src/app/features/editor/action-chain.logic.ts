@@ -17,6 +17,7 @@ import type {
   SpotHealEntry,
 } from '../../core/sidecar/sidecar.models';
 import {
+  DEFAULT_COLOR_GRADING_BLENDING,
   DEFAULT_MONO_BLUE,
   DEFAULT_MONO_GREEN,
   DEFAULT_MONO_RED,
@@ -48,6 +49,7 @@ export const KNOWN_OPS = [
   'vibrance',
   'monochrome',
   'neutralize',
+  'colorGrading',
   'rotate',
   'flip',
   'crop',
@@ -117,6 +119,14 @@ export function defaultParams(op: KnownOpType): Record<string, unknown> {
         floorB: 0,
         warmthPreserve: DEFAULT_NEUTRALIZE_WARMTH_PRESERVE,
         lift: 0,
+      };
+    case 'colorGrading':
+      return {
+        shadows: { hue: 0, sat: 0, lum: 0 },
+        midtones: { hue: 0, sat: 0, lum: 0 },
+        highlights: { hue: 0, sat: 0, lum: 0 },
+        balance: 0,
+        blending: DEFAULT_COLOR_GRADING_BLENDING,
       };
     case 'rotate':
       return { degrees: 90 };
@@ -207,6 +217,20 @@ export function isNeutralParams(op: string, params: Record<string, unknown>): bo
       return n('amount') === 0;
     case 'neutralize':
       return n('yellowReduce') === 0 && n('redReduce') === 0 && n('lift') === 0;
+    case 'colorGrading': {
+      const zoneNeutral = (raw: unknown) => {
+        if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return true;
+        const z = raw as Record<string, unknown>;
+        const sat = typeof z['sat'] === 'number' ? z['sat'] : 0;
+        const lum = typeof z['lum'] === 'number' ? z['lum'] : 0;
+        return sat === 0 && lum === 0;
+      };
+      return (
+        zoneNeutral(params['shadows']) &&
+        zoneNeutral(params['midtones']) &&
+        zoneNeutral(params['highlights'])
+      );
+    }
     case 'spotHeal':
       return !Array.isArray(params['spots']) || params['spots'].length === 0;
     case 'lineHeal':
