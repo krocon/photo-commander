@@ -356,4 +356,42 @@ describe('EditorStore', () => {
     editor.deleteMask(id);
     expect(editor.maskOps()).toHaveLength(0);
   });
+
+  it('supports momentary peekOriginal without losing split mode and widens split clamp', async () => {
+    const { editor } = await setup(true);
+    editor.openEditor('edit');
+    await pass(0);
+    editor.updateSlider('exposure', { ev: 1.0 });
+
+    expect(editor.effectiveCompareMode()).toBe('off');
+    expect(editor.renderOps()).toHaveLength(1);
+
+    // Holding original peeks unedited immediately and restores edited on release
+    editor.setPeekOriginal(true);
+    expect(editor.effectiveCompareMode()).toBe('original');
+    expect(editor.renderOps()).toEqual([]);
+    editor.setPeekOriginal(false);
+    expect(editor.effectiveCompareMode()).toBe('off');
+    expect(editor.renderOps()).toHaveLength(1);
+
+    // Peeking while split compare is active temporarily shows full original and restores split
+    editor.toggleSplitCompare();
+    expect(editor.effectiveCompareMode()).toBe('split');
+    editor.setPeekOriginal(true);
+    expect(editor.effectiveCompareMode()).toBe('original');
+    editor.setPeekOriginal(false);
+    expect(editor.effectiveCompareMode()).toBe('split');
+
+    // Crop mode ignores peek and clears any active peek
+    editor.openCrop();
+    editor.setPeekOriginal(true);
+    expect(editor.peekOriginal()).toBe(false);
+    editor.cancelCrop();
+
+    // Split slider sweeps nearly edge-to-edge (2%..98%)
+    editor.setSplitPos(0);
+    expect(editor.splitPos()).toBe(0.02);
+    editor.setSplitPos(1);
+    expect(editor.splitPos()).toBe(0.98);
+  });
 });

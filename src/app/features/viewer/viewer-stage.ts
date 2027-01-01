@@ -66,7 +66,7 @@ interface Press {
         <div #imgLayers class="img-layers" [class.hidden-layers]="showLiveCanvas()"></div>
         @if (editor.active()) {
           <canvas #liveCanvas class="live-canvas" [class.ready]="liveReady()"></canvas>
-          @if (editor.compareMode() === 'split') {
+          @if (editor.effectiveCompareMode() === 'split') {
             <canvas
               #origCanvas
               class="orig-canvas"
@@ -78,8 +78,8 @@ interface Press {
               role="slider"
               tabindex="0"
               [attr.aria-label]="et.splitSlider"
-              aria-valuemin="10"
-              aria-valuemax="90"
+              aria-valuemin="2"
+              aria-valuemax="98"
               [attr.aria-valuenow]="splitPercent()"
               [style.left.%]="splitPercent()"
               (pointerdown)="startSplitDrag($event)"
@@ -88,7 +88,11 @@ interface Press {
               (pointercancel)="endSplitDrag($event)"
               (keydown)="onSplitKey($event)"
             >
-              <span class="split-knob" aria-hidden="true"></span>
+              <span class="split-knob" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="16" height="16">
+                  <path d="M9 7l-5 5 5 5M15 7l5 5-5 5" />
+                </svg>
+              </span>
             </div>
           }
           @if (editor.cropMode()) {
@@ -106,7 +110,10 @@ interface Press {
                 (cancel)="editor.cancelCrop()"
               />
             </div>
-          } @else if (editor.spotHealMode() || (editor.spotPinsVisible() && editor.hasSpots())) {
+          } @else if (
+            editor.effectiveCompareMode() !== 'original' &&
+            (editor.spotHealMode() || (editor.spotPinsVisible() && editor.hasSpots()))
+          ) {
             <div
               class="spot-host"
               [class.interactive]="editor.spotHealMode()"
@@ -114,7 +121,10 @@ interface Press {
             >
               <app-spot-overlay [imageSize]="cropImageSize()" />
             </div>
-          } @else if (editor.maskTool() !== 'none' || editor.hoveredShapeId() !== null) {
+          } @else if (
+            editor.effectiveCompareMode() !== 'original' &&
+            (editor.maskTool() !== 'none' || editor.hoveredShapeId() !== null)
+          ) {
             <div
               class="mask-host"
               [class.interactive]="editor.maskTool() !== 'none'"
@@ -126,9 +136,9 @@ interface Press {
         }
       </div>
     </div>
-    @if (editor.active() && editor.compareMode() === 'original') {
+    @if (editor.active() && editor.effectiveCompareMode() === 'original') {
       <span class="compare-badge left" aria-live="polite">{{ et.originalBadge }}</span>
-    } @else if (editor.active() && editor.compareMode() === 'split') {
+    } @else if (editor.active() && editor.effectiveCompareMode() === 'split') {
       <span class="compare-badge left">{{ et.originalBadge }}</span>
       <span class="compare-badge right">{{ et.editedBadge }}</span>
     }
@@ -340,7 +350,7 @@ export class ViewerStage {
       const ready = this.liveReady();
       const ops = this.editor.renderOps();
       const overlay = this.editor.activeMaskOverlay();
-      const compare = this.editor.compareMode();
+      const compare = this.editor.effectiveCompareMode();
       const origEl = this.origCanvas()?.nativeElement ?? null;
 
       if (!active || !ready || !this.pipeline) return;

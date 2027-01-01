@@ -3,26 +3,36 @@
 }
 
 <div class="bar">
-  <div class="bar-group">
+  <div class="bar-group compare-group">
     <button
       type="button"
-      class="btn quiet"
-      [attr.aria-pressed]="editor.compareMode() === 'original'"
-      [attr.aria-label]="t.beforeAfter"
-      [title]="t.beforeAfter"
-      (click)="editor.toggleCompare()"
+      class="btn compare-btn"
+      [class.primary]="editor.effectiveCompareMode() === 'original'"
+      [attr.aria-pressed]="editor.effectiveCompareMode() === 'original'"
+      [attr.aria-label]="t.compareOriginalHint"
+      [title]="t.compareOriginalHint"
+      (pointerdown)="startOriginalHold($event)"
+      (pointerup)="endOriginalHold($event)"
+      (pointercancel)="cancelOriginalHold()"
+      (lostpointercapture)="cancelOriginalHold()"
+      (keydown)="onOriginalKeyDown($event)"
+      (keyup)="onOriginalKeyUp($event)"
+      (blur)="cancelOriginalHold()"
     >
-      <app-icon name="compare" [size]="16" />
+      <app-icon name="compare" [size]="14" />
+      <span>{{ t.compareOriginalBtn }}</span>
     </button>
     <button
       type="button"
-      class="btn quiet"
-      [attr.aria-pressed]="editor.compareMode() === 'split'"
-      [attr.aria-label]="t.splitCompare"
-      [title]="t.splitCompare"
+      class="btn compare-btn"
+      [class.primary]="editor.effectiveCompareMode() === 'split'"
+      [attr.aria-pressed]="editor.effectiveCompareMode() === 'split'"
+      [attr.aria-label]="t.compareSplitHint"
+      [title]="t.compareSplitHint"
       (click)="editor.toggleSplitCompare()"
     >
-      <app-icon name="split" [size]="16" />
+      <app-icon name="split" [size]="14" />
+      <span>{{ t.compareSplitBtn }}</span>
     </button>
   </div>
   <div class="bar-group">

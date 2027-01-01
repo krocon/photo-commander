@@ -12,6 +12,7 @@ import { ContextMenuService } from '../menus/context-menu.service';
 import { PhotosStore } from '../photos/photos.store';
 import { LayoutStore } from '../shell/layout.store';
 import { ViewActions } from '../shell/view-actions';
+import { EditorStore } from '../editor/editor.store';
 import { DOUBLE_MS } from './gestures';
 import { IDLE_MS, Viewer } from './viewer';
 import { CREATE_IMAGE, DEVELOP_MS, HURRY_MS, SETTLE_MS } from './viewer-images';
@@ -871,5 +872,60 @@ describe('Viewer: toolbar, filmstrip, focus', () => {
     expect(filmstripImg().getAttribute('src')).toBe(
       'thumb/scan-1.id-IMG_0001.jpg.256?v=1700000000000-1000-aabbccddeeff',
     );
+  });
+
+  it('peeks original while Option/Alt is held in editor mode and respects tool & combo guards', async () => {
+    const list = photos(6);
+    const { api } = await setup(list, list[0].id, 'desktop');
+    TestBed.inject(LibraryStore).state.set(api.library.state);
+    const editor = TestBed.inject(EditorStore);
+    editor.openEditor('edit');
+    await pass(0);
+
+    // Hold Alt -> original; release Alt -> edited
+    document.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Alt', altKey: true, bubbles: true }),
+    );
+    TestBed.tick();
+    expect(editor.effectiveCompareMode()).toBe('original');
+
+    document.dispatchEvent(
+      new KeyboardEvent('keyup', { key: 'Alt', altKey: false, bubbles: true }),
+    );
+    TestBed.tick();
+    expect(editor.effectiveCompareMode()).toBe('off');
+
+    // Pressing another key while holding Alt cancels peek immediately (e.g. Option+7 `|`)
+    document.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Alt', altKey: true, bubbles: true }),
+    );
+    expect(editor.peekOriginal()).toBe(true);
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: '|', altKey: true, bubbles: true }));
+    expect(editor.peekOriginal()).toBe(false);
+
+    // Window blur releases peek so it never gets stuck on Alt+Tab
+    document.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Alt', altKey: true, bubbles: true }),
+    );
+    expect(editor.peekOriginal()).toBe(true);
+    window.dispatchEvent(new Event('blur'));
+    expect(editor.peekOriginal()).toBe(false);
+
+    // Does not interfere with spot heal or mask brush Alt modifiers
+    editor.toggleSpotHeal();
+    expect(editor.spotHealMode()).toBe(true);
+    document.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Alt', altKey: true, bubbles: true }),
+    );
+    expect(editor.peekOriginal()).toBe(false);
+    editor.exitSpotHeal();
+
+    // Does not hijack Alt while typing in a text input
+    const input = document.createElement('input');
+    input.type = 'text';
+    document.body.append(input);
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Alt', altKey: true, bubbles: true }));
+    expect(editor.peekOriginal()).toBe(false);
+    input.remove();
   });
 });

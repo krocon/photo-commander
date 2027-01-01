@@ -119,6 +119,12 @@ export class EditorStore {
   readonly ops = signal<readonly EditOp[]>([]);
   readonly selectedOpId = signal<string | null>(null);
   readonly compareMode = signal<CompareMode>('off');
+  /** Momentary press-and-hold Original peek (button hold or `Option`/`Alt` key). */
+  readonly peekOriginal = signal(false);
+  /** Active comparison mode taking momentary peek into account. */
+  readonly effectiveCompareMode = computed<CompareMode>(() =>
+    this.peekOriginal() ? 'original' : this.compareMode(),
+  );
   readonly splitPos = signal(0.5);
   readonly cropMode = signal(false);
   /** Stable initial crop snapshot captured once on `openCrop()` for the overlay's `[initial]` input. */
@@ -234,14 +240,14 @@ export class EditorStore {
     return id ? (this.ops().find((o) => o.id === id && o.op === 'masked') ?? null) : null;
   });
   readonly activeMaskOverlay = computed<MaskOverlayOptions | null>(() => {
-    if (!this.maskOverlayVisible() || this.compareMode() === 'original') return null;
+    if (!this.maskOverlayVisible() || this.effectiveCompareMode() === 'original') return null;
     const active = this.activeMask();
     return active ? { opId: active.id, style: this.maskOverlayStyle() } : null;
   });
 
   /** Ops rendered on the live canvas (excludes the active crop op while adjusting crop frame). */
   readonly renderOps = computed<readonly EditOp[]>(() => {
-    if (this.compareMode() === 'original') return [];
+    if (this.effectiveCompareMode() === 'original') return [];
     const current = this.ops();
     if (!this.cropMode()) return current;
     const cropId = this.editingCropOpId();
@@ -300,6 +306,7 @@ export class EditorStore {
           this.cropPreview.set(null);
           this.editingCropOpId.set(null);
           this.compareMode.set('off');
+          this.peekOriginal.set(false);
           this.selectedOpId.set(null);
           this.resetMaskUiState();
           this.liveHistogramBins.set(null);
@@ -353,6 +360,7 @@ export class EditorStore {
     this.cropPreview.set(null);
     this.editingCropOpId.set(null);
     this.compareMode.set('off');
+    this.peekOriginal.set(false);
     await this.flushSave();
     this.active.set(false);
     this.dockTab.set('info');
@@ -373,17 +381,29 @@ export class EditorStore {
   toggleCompare(): void {
     if (!this.viewer.open()) return;
     if (!this.active()) this.openEditor('edit');
+    this.peekOriginal.set(false);
     this.compareMode.update((m) => (m === 'original' ? 'off' : 'original'));
   }
 
   toggleSplitCompare(): void {
     if (!this.viewer.open()) return;
     if (!this.active()) this.openEditor('edit');
+    this.peekOriginal.set(false);
     this.compareMode.update((m) => (m === 'split' ? 'off' : 'split'));
   }
 
+  /** Temporarily previews the unedited original while a button or `Option`/`Alt` is held. */
+  setPeekOriginal(active: boolean): void {
+    if (!active) {
+      if (this.peekOriginal()) this.peekOriginal.set(false);
+      return;
+    }
+    if (!this.viewer.open() || !this.active() || this.cropMode()) return;
+    if (!this.peekOriginal()) this.peekOriginal.set(true);
+  }
+
   setSplitPos(pos: number): void {
-    this.splitPos.set(Math.max(0.1, Math.min(0.9, pos)));
+    this.splitPos.set(Math.max(0.02, Math.min(0.98, pos)));
   }
 
   openCrop(): void {
@@ -393,6 +413,7 @@ export class EditorStore {
     this.exitSpotHeal();
     this.viewer.fit();
     this.compareMode.set('off');
+    this.peekOriginal.set(false);
     const existing = this.findLastCropOp();
     const initial = this.initialCropParams();
     this.editingCropOpId.set(existing?.id ?? null);

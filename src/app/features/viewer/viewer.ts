@@ -102,11 +102,21 @@ export class Viewer {
   private idleTimer: ReturnType<typeof setTimeout> | undefined;
   private overBar = false;
   private pointerAt = '';
+  private altPeeking = false;
 
   constructor() {
     const destroyRef = inject(DestroyRef);
     inject(ActionService).registerAll(this.handlers(), destroyRef);
+    const holdAbort = new AbortController();
+    const holdOpts = { signal: holdAbort.signal };
+    this.doc.addEventListener('keydown', (e) => this.onAltPeekKeyDown(e), holdOpts);
+    this.doc.addEventListener('keyup', (e) => this.onAltPeekKeyUp(e), holdOpts);
+    this.doc.addEventListener('wheel', () => this.stopAltPeek(), holdOpts);
+    this.doc.addEventListener('visibilitychange', () => this.stopAltPeek(), holdOpts);
+    this.doc.defaultView?.addEventListener('blur', () => this.stopAltPeek(), holdOpts);
     destroyRef.onDestroy(() => {
+      holdAbort.abort();
+      this.stopAltPeek();
       clearTimeout(this.idleTimer);
       this.viewer.playing.set(false);
     });
@@ -310,6 +320,58 @@ export class Viewer {
       const text = GRID_TEXTS.photo(photo.name, this.photos.photoIndex() + 1, this.count());
       this.notices.say(problem ? `${text}. ${problem}` : text);
     });
+  }
+
+  // ---- Option / Alt press-and-hold before/after peek ---------------------------------------
+
+  private onAltPeekKeyDown(e: KeyboardEvent): void {
+    if (e.key === 'Alt') {
+      if (e.repeat || e.ctrlKey || e.metaKey || e.shiftKey) return;
+      if (!this.canAltPeek(e.target instanceof Element ? e.target : null)) return;
+      this.altPeeking = true;
+      this.editor.setPeekOriginal(true);
+      return;
+    }
+    // Any other key pressed while Alt is held (e.g. Option+7 `|`, Alt+ArrowLeft) cancels peek.
+    if (this.altPeeking) this.stopAltPeek();
+  }
+
+  private onAltPeekKeyUp(e: KeyboardEvent): void {
+    if (!this.altPeeking) return;
+    if (e.key === 'Alt' || !e.altKey) {
+      e.preventDefault();
+      this.stopAltPeek();
+    }
+  }
+
+  private stopAltPeek(): void {
+    if (!this.altPeeking) return;
+    this.altPeeking = false;
+    this.editor.setPeekOriginal(false);
+  }
+
+  private canAltPeek(target: Element | null): boolean {
+    if (!this.viewer.open() || !this.editor.active() || this.editor.cropMode()) return false;
+    // Mask brush uses Alt to invert add/subtract; spot heal uses Alt+Scroll for radius.
+    if (this.editor.maskTool() !== 'none' || this.editor.spotHealMode()) return false;
+    if (this.dialogs.open() !== null || this.menus.open() !== null) return false;
+    if (target?.closest('[role="menu"],[role="menubar"],[role="listbox"]')) return false;
+    if (
+      target instanceof HTMLTextAreaElement ||
+      target instanceof HTMLSelectElement ||
+      (target instanceof HTMLElement && target.isContentEditable)
+    ) {
+      return false;
+    }
+    if (
+      target instanceof HTMLInputElement &&
+      !['checkbox', 'radio', 'button', 'submit', 'reset', 'range', 'file', 'color'].includes(
+        target.type,
+      )
+    ) {
+      return false;
+    }
+    return true;
   }
 
   protected rate(n: Exclude<Rating, 0>): void {

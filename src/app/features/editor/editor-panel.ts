@@ -198,6 +198,59 @@ export class EditorPanel {
   protected readonly openGeometry = signal(true);
   protected readonly openDetails = signal(false);
 
+  private releaseTogglesOriginalOff = false;
+
+  protected startOriginalHold(e: PointerEvent): void {
+    if (e.button !== 0) return;
+    if (this.editor.compareMode() === 'original') {
+      this.releaseTogglesOriginalOff = true;
+      return;
+    }
+    this.releaseTogglesOriginalOff = false;
+    (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
+    this.editor.setPeekOriginal(true);
+  }
+
+  protected endOriginalHold(e: PointerEvent): void {
+    if (this.releaseTogglesOriginalOff) {
+      this.releaseTogglesOriginalOff = false;
+      this.editor.toggleCompare();
+      return;
+    }
+    if ((e.currentTarget as HTMLElement).hasPointerCapture?.(e.pointerId)) {
+      (e.currentTarget as HTMLElement).releasePointerCapture?.(e.pointerId);
+    }
+    this.editor.setPeekOriginal(false);
+  }
+
+  protected cancelOriginalHold(): void {
+    this.releaseTogglesOriginalOff = false;
+    this.editor.setPeekOriginal(false);
+  }
+
+  protected onOriginalKeyDown(e: KeyboardEvent): void {
+    if (e.key !== ' ' && e.key !== 'Enter') return;
+    e.preventDefault();
+    if (e.repeat) return;
+    if (this.editor.compareMode() === 'original') {
+      this.releaseTogglesOriginalOff = true;
+      return;
+    }
+    this.releaseTogglesOriginalOff = false;
+    this.editor.setPeekOriginal(true);
+  }
+
+  protected onOriginalKeyUp(e: KeyboardEvent): void {
+    if (e.key !== ' ' && e.key !== 'Enter') return;
+    e.preventDefault();
+    if (this.releaseTogglesOriginalOff) {
+      this.releaseTogglesOriginalOff = false;
+      this.editor.toggleCompare();
+      return;
+    }
+    this.editor.setPeekOriginal(false);
+  }
+
   protected readonly monochromeActive = computed(() =>
     this.editor.ops().some((o) => o.op === 'monochrome' && o.enabled),
   );
