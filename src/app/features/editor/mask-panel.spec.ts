@@ -237,4 +237,52 @@ describe('MaskPanel', () => {
     expect(sharp?.['amount']).toBe(40);
     expect(sharp?.['radius']).toBe(0.7);
   });
+
+  it('triggers auto skin & under-eye detection and renders specialized sliders (Design 010 M3)', async () => {
+    const { fixture, el, editor, api } = await setup();
+
+    // Auto skin
+    el.querySelector<HTMLButtonElement>('.auto-skin-btn')!.click();
+    await Promise.resolve();
+    await Promise.resolve();
+    fixture.detectChanges();
+
+    expect(api.sidecar.detectMaskCalls.at(-1)?.target).toBe('skin');
+    expect(editor.activeMask()?.params['retouchRole']).toBe('skin');
+    expect(el.querySelector('#pc-mask-skin-smooth')).not.toBeNull();
+    expect(el.querySelector('#pc-mask-skin-tex')).not.toBeNull();
+
+    const smooth = el.querySelector<HTMLInputElement>('#pc-mask-skin-smooth')!;
+    smooth.value = '55';
+    smooth.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+
+    const skinSubs = editor.activeMask()!.params['ops'] as {
+      op: string;
+      params: Record<string, unknown>;
+    }[];
+    expect(skinSubs.find((s) => s.op === 'skinSmooth')?.params['smoothness']).toBe(55);
+
+    // Auto under-eyes
+    el.querySelector<HTMLButtonElement>('.auto-undereyes-btn')!.click();
+    await Promise.resolve();
+    await Promise.resolve();
+    fixture.detectChanges();
+
+    expect(api.sidecar.detectMaskCalls.at(-1)?.target).toBe('underEyes');
+    expect(editor.activeMask()?.params['retouchRole']).toBe('underEyes');
+    expect(el.querySelector('#pc-mask-ue-bright')).not.toBeNull();
+    expect(el.querySelector('#pc-mask-ue-color')).not.toBeNull();
+
+    const bright = el.querySelector<HTMLInputElement>('#pc-mask-ue-bright')!;
+    bright.value = '40';
+    bright.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+
+    const ueSubs = editor.activeMask()!.params['ops'] as {
+      op: string;
+      params: Record<string, unknown>;
+    }[];
+    expect(ueSubs.find((s) => s.op === 'shadows')?.params['value']).toBe(40);
+  });
 });

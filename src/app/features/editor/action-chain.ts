@@ -119,6 +119,8 @@ export class ActionChain {
         const count = Array.isArray(spots) ? spots.length : 0;
         return this.t.spotCount(count);
       }
+      case 'skinSmooth':
+        return `${this.t.percentInt(num('smoothness'))} · ${this.t.percentInt(num('texturePreserve', 65))}`;
       case 'masked': {
         const shapes = (p['mask'] as { shapes?: unknown[] } | undefined)?.shapes;
         const count = Array.isArray(shapes) ? shapes.length : 0;

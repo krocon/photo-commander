@@ -20,6 +20,7 @@ describe('gl-pipeline GLSL ES 3.00 safety & fallback', () => {
         'maskShape',
         'maskComposite',
         'spotHeal',
+        'bilateral',
       ]),
     );
     for (const [name, src] of Object.entries(GLSL_SHADERS)) {

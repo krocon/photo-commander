@@ -704,7 +704,15 @@ export class EditorStore {
     await this.detectTargetAuto('eyes');
   }
 
-  private async detectTargetAuto(target: 'teeth' | 'eyes'): Promise<void> {
+  async detectSkinAuto(): Promise<void> {
+    await this.detectTargetAuto('skin');
+  }
+
+  async detectUnderEyesAuto(): Promise<void> {
+    await this.detectTargetAuto('underEyes');
+  }
+
+  private async detectTargetAuto(target: 'teeth' | 'eyes' | 'skin' | 'underEyes'): Promise<void> {
     if (!this.writable() || this.maskDetecting()) return;
     const scanId = this.loadedScanId ?? this.photos.opened()?.scanId ?? null;
     const photoId = this.loadedPhotoId ?? this.viewer.photo()?.id ?? null;
@@ -720,22 +728,32 @@ export class EditorStore {
         opsBefore: before,
       });
       if (resp.regions.length === 0 || !resp.suggestedOp) {
-        this.notices.show(
-          target === 'teeth' ? EDITOR_TEXTS.maskAutoNoneFound : EDITOR_TEXTS.maskAutoEyesNoneFound,
-          'info',
-        );
+        const msg =
+          target === 'teeth'
+            ? EDITOR_TEXTS.maskAutoNoneFound
+            : target === 'eyes'
+              ? EDITOR_TEXTS.maskAutoEyesNoneFound
+              : target === 'skin'
+                ? EDITOR_TEXTS.maskAutoSkinNoneFound
+                : EDITOR_TEXTS.maskAutoUnderEyesNoneFound;
+        this.notices.show(msg, 'info');
         return;
       }
       const current = this.ops();
+      const label =
+        target === 'teeth'
+          ? EDITOR_TEXTS.maskDefaultTeethLabel
+          : target === 'eyes'
+            ? EDITOR_TEXTS.maskDefaultEyesLabel
+            : target === 'skin'
+              ? EDITOR_TEXTS.maskDefaultSkinLabel
+              : EDITOR_TEXTS.maskDefaultUnderEyesLabel;
       const created: EditOp = {
         ...structuredClone(resp.suggestedOp),
         id: nextOpId(current),
-        label:
-          target === 'teeth'
-            ? EDITOR_TEXTS.maskDefaultTeethLabel
-            : EDITOR_TEXTS.maskDefaultEyesLabel,
+        label,
       };
-      const next = [...current, created];
+      const next = insertCanonicalRetouchOp(current, created);
       this.applyDiscreteMutation(current, next, created.id);
       this.activeMaskId.set(created.id);
       this.maskSectionOpen.set(true);
@@ -745,7 +763,7 @@ export class EditorStore {
       this.notices.show(describeFsError(fsErr), 'error');
       if (fsErr.code === 'detection_unavailable') {
         if (target === 'teeth') this.startTeethSeed(null);
-        else this.startEyesSeed(null);
+        else if (target === 'eyes') this.startEyesSeed(null);
       }
     } finally {
       this.maskDetecting.set(false);

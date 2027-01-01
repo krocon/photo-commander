@@ -9,12 +9,16 @@
  */
 import type { EditOp } from '../../core/sidecar/sidecar.models';
 import {
+  bilateralHalfWidth,
+  bilateralRangeSigma,
+  bilateralSigmas,
   BLACKS_HI,
   BLACKS_LO,
   BLACKS_SHIFT,
   BRIGHTNESS_BELL,
   BRIGHTNESS_SHIFT,
   buildCombinedCurveTexture,
+  clamp,
   computeCropBounds,
   CONTRAST_SCALE,
   CURVE_LUT_LEN,
@@ -22,6 +26,9 @@ import {
   DEFAULT_MONO_GREEN,
   DEFAULT_MONO_RED,
   DEFAULT_NEUTRALIZE_WARMTH_PRESERVE,
+  DEFAULT_SKIN_EDGE_PROTECT,
+  DEFAULT_SKIN_RADIUS,
+  DEFAULT_SKIN_TEXTURE_PRESERVE,
   effectiveSharpenSigma,
   gaussianHalfKernel,
   HIGHLIGHTS_EV_PER_UNIT,
@@ -31,6 +38,7 @@ import {
   LUMA_G,
   LUMA_R,
   MaskOverlayOptions,
+  MAX_BILATERAL_HALF,
   NEUTRALIZE_HI_0,
   NEUTRALIZE_HI_1,
   NEUTRALIZE_LIFT_SCALE,
@@ -47,6 +55,9 @@ import {
   SHADOWS_HI,
   SHADOWS_LO,
   SHARPEN_MAX_STRENGTH,
+  SKIN_SHINE_HI,
+  SKIN_SHINE_LO,
+  SKIN_SHINE_MAX,
   SPOT_RING_RADIUS_SCALE,
   SPOT_RING_SAMPLES,
   VIBRANCE_SKIN_EDGE,
@@ -588,6 +599,132 @@ void main() {
 }
 `;
 
+// Separable 2-band cross-bilateral filter in Oklab (`skinSmooth`, A73, A76).
+// uMode == 0: horizontal pass packing (L_coarse, a_coarse, b_coarse, L_fine).
+// uMode == 1: vertical pass + skinSmooth recombination.
+const BILATERAL_FRAG_SRC = `#version 300 es
+precision highp float;
+in vec2 vUv;
+out vec4 outColor;
+uniform sampler2D uGuideTex;
+uniform sampler2D uHorizTex;
+uniform int uInputSrgb;
+uniform int uOutputSrgb;
+uniform int uEncodeOklab;
+uniform int uMode;
+uniform vec2 uTexel;
+uniform ivec2 uHalf;
+uniform vec3 uSigmas; // (inv2SigmaC2, inv2SigmaF2, inv2SigmaR2)
+uniform vec4 uParams; // skinSmooth: (smoothT, texT, shineT, chromaT)
+${COMMON_GLSL}
+
+vec3 sampleGuideLab(vec2 uv) {
+  vec3 c = texture(uGuideTex, clamp(uv, vec2(0.0), vec2(1.0))).rgb;
+  if (uInputSrgb == 1) c = srgbToLinear(c);
+  return linearRgbToOklab(c);
+}
+
+vec4 sampleHoriz(vec2 uv) {
+  vec4 raw = texture(uHorizTex, clamp(uv, vec2(0.0), vec2(1.0)));
+  if (uEncodeOklab == 1) {
+    return vec4(raw.r * 2.0, raw.g - 0.5, raw.b - 0.5, raw.a * 2.0);
+  }
+  return raw;
+}
+
+void main() {
+  vec3 g0 = sampleGuideLab(vUv);
+
+  if (uMode == 0) {
+    vec3 sc = g0;
+    float wsumC = 1.0;
+    float sfL = g0.x;
+    float wsumF = 1.0;
+    for (int k = 1; k <= ${MAX_BILATERAL_HALF}; k++) {
+      if (k > uHalf.x) break;
+      float kf = float(k);
+      float k2 = kf * kf;
+      vec2 off = vec2(kf * uTexel.x, 0.0);
+      vec3 gl = sampleGuideLab(vUv - off);
+      vec3 gr = sampleGuideLab(vUv + off);
+      vec3 dl = gl - g0;
+      vec3 dr = gr - g0;
+      float wrL = exp(-dot(dl, dl) * uSigmas.z);
+      float wrR = exp(-dot(dr, dr) * uSigmas.z);
+      float wskC = exp(-k2 * uSigmas.x);
+      float wlC = wskC * wrL;
+      float wrC = wskC * wrR;
+      sc += gl * wlC + gr * wrC;
+      wsumC += wlC + wrC;
+      if (k <= uHalf.y) {
+        float wskF = exp(-k2 * uSigmas.y);
+        float wlF = wskF * wrL;
+        float wrF = wskF * wrR;
+        sfL += gl.x * wlF + gr.x * wrF;
+        wsumF += wlF + wrF;
+      }
+    }
+    vec3 cOut = sc / wsumC;
+    float fOut = sfL / wsumF;
+    if (uEncodeOklab == 1) {
+      outColor = vec4(
+        clamp(cOut.x * 0.5, 0.0, 1.0),
+        clamp(cOut.y + 0.5, 0.0, 1.0),
+        clamp(cOut.z + 0.5, 0.0, 1.0),
+        clamp(fOut * 0.5, 0.0, 1.0)
+      );
+    } else {
+      outColor = vec4(cOut, fOut);
+    }
+    return;
+  }
+
+  vec4 h0 = sampleHoriz(vUv);
+  vec3 sc = h0.rgb;
+  float wsumC = 1.0;
+  float sfL = h0.a;
+  float wsumF = 1.0;
+  for (int k = 1; k <= ${MAX_BILATERAL_HALF}; k++) {
+    if (k > uHalf.x) break;
+    float kf = float(k);
+    float k2 = kf * kf;
+    vec2 off = vec2(0.0, kf * uTexel.y);
+    vec3 gu = sampleGuideLab(vUv - off);
+    vec3 gd = sampleGuideLab(vUv + off);
+    vec4 hu = sampleHoriz(vUv - off);
+    vec4 hd = sampleHoriz(vUv + off);
+    vec3 du = gu - g0;
+    vec3 dd = gd - g0;
+    float wrU = exp(-dot(du, du) * uSigmas.z);
+    float wrD = exp(-dot(dd, dd) * uSigmas.z);
+    float wskC = exp(-k2 * uSigmas.x);
+    float wuC = wskC * wrU;
+    float wdC = wskC * wrD;
+    sc += hu.rgb * wuC + hd.rgb * wdC;
+    wsumC += wuC + wdC;
+    if (k <= uHalf.y) {
+      float wskF = exp(-k2 * uSigmas.y);
+      float wuF = wskF * wrU;
+      float wdF = wskF * wrD;
+      sfL += hu.a * wuF + hd.a * wdF;
+      wsumF += wuF + wdF;
+    }
+  }
+  vec3 coarse = sc / wsumC;
+  float fineL = sfL / wsumF;
+
+  float hL = g0.x - fineL;
+  float lSmooth = coarse.x + uParams.y * hL;
+  float l1 = mix(g0.x, lSmooth, uParams.x);
+  float wShine = smoothstep(${glslFloat(SKIN_SHINE_LO)}, ${glslFloat(SKIN_SHINE_HI)}, g0.x) * uParams.z;
+  float lOut = max(mix(l1, min(l1, coarse.x), wShine), 0.0);
+  vec2 abOut = mix(g0.yz, coarse.yz, uParams.w);
+  vec3 res = oklabToLinearRgb(vec3(lOut, abOut.x, abOut.y));
+  if (uOutputSrgb == 1) res = linearToSrgb(res);
+  outColor = vec4(max(res, vec3(0.0)), 1.0);
+}
+`;
+
 /** Exported for unit-test static validation of GLSL ES 3.00 syntax. */
 export const GLSL_SHADERS = {
   vert: VERT_SRC,
@@ -597,6 +734,7 @@ export const GLSL_SHADERS = {
   maskShape: MASK_SHAPE_FRAG_SRC,
   maskComposite: MASK_COMPOSITE_FRAG_SRC,
   spotHeal: SPOT_HEAL_FRAG_SRC,
+  bilateral: BILATERAL_FRAG_SRC,
 } as const;
 
 interface FboSlot {
@@ -630,14 +768,20 @@ export class GlEditPipeline {
   private readonly maskShapeProg: WebGLProgram;
   private readonly maskCompositeProg: WebGLProgram;
   private readonly spotHealProg: WebGLProgram;
+  private readonly bilateralProg: WebGLProgram;
   private readonly vao: WebGLVertexArrayObject;
   private readonly curveTex: WebGLTexture;
   private readonly dummyMaskTex: WebGLTexture;
   private srcTex: WebGLTexture | null = null;
   private srcWidth = 0;
   private srcHeight = 0;
-  /** 3 color FBO slots allow ping-pong inside `masked.ops` without clobbering `uOrigTex`. */
-  private slots: [FboSlot | null, FboSlot | null, FboSlot | null] = [null, null, null];
+  /** 4 color FBO slots allow masked 2-pass cross-bilateral filters without aliasing (`A76`). */
+  private slots: [FboSlot | null, FboSlot | null, FboSlot | null, FboSlot | null] = [
+    null,
+    null,
+    null,
+    null,
+  ];
   /** Mask FBO work slots: [0..1] main accumulation ping-pong, [2..3] >64-pt brush scratch, [4..5] overlay ping-pong. */
   private maskSlots: (FboSlot | null)[] = [null, null, null, null, null, null];
   private readonly maskCache = new Map<string, CachedMaskEntry>();
@@ -664,6 +808,7 @@ export class GlEditPipeline {
     this.maskShapeProg = compileProgram(gl, VERT_SRC, MASK_SHAPE_FRAG_SRC);
     this.maskCompositeProg = compileProgram(gl, VERT_SRC, MASK_COMPOSITE_FRAG_SRC);
     this.spotHealProg = compileProgram(gl, VERT_SRC, SPOT_HEAL_FRAG_SRC);
+    this.bilateralProg = compileProgram(gl, VERT_SRC, BILATERAL_FRAG_SRC);
     const vao = gl.createVertexArray();
     if (!vao) throw new Error('WebGL2 VAO creation failed');
     this.vao = vao;
@@ -741,9 +886,10 @@ export class GlEditPipeline {
       excludeB: number,
       w: number,
       h: number,
+      excludeC = -1,
     ): { idx: number; slot: FboSlot } => {
-      for (let idx = 0; idx < 3; idx++) {
-        if (idx !== excludeA && idx !== excludeB) {
+      for (let idx = 0; idx < 4; idx++) {
+        if (idx !== excludeA && idx !== excludeB && idx !== excludeC) {
           return { idx, slot: this.ensureColorSlot(idx, w, h) };
         }
       }
@@ -867,6 +1013,30 @@ export class GlEditPipeline {
               targetIsSrgb,
               amount,
               radius,
+            );
+            innerTex = dst.slot.tex;
+            innerSlot = dst.idx;
+            innerIsSrgb = targetIsSrgb;
+            anyInnerApplied = true;
+            continue;
+          }
+          if (sub.op === 'skinSmooth') {
+            const sp = sub.params ?? {};
+            const smoothness = clamp(numParam(sp, 'smoothness', 0), 0, 100);
+            const colorEvenness = clamp(numParam(sp, 'colorEvenness', 0), 0, 100);
+            const shineReduce = clamp(numParam(sp, 'shineReduce', 0), 0, 100);
+            if (smoothness <= 0 && colorEvenness <= 0 && shineReduce <= 0) continue;
+            const horiz = pickSlotExcluding(origSlot, innerSlot, curW, curH);
+            const dst = pickSlotExcluding(origSlot, innerSlot, curW, curH, horiz.idx);
+            this.drawSkinSmooth(
+              innerTex,
+              horiz.slot,
+              dst.slot.fbo,
+              curW,
+              curH,
+              innerIsSrgb,
+              targetIsSrgb,
+              sp,
             );
             innerTex = dst.slot.tex;
             innerSlot = dst.idx;
@@ -1050,6 +1220,29 @@ export class GlEditPipeline {
           curSlot = dst.idx;
           curIsSrgb = targetIsSrgb;
         }
+        continue;
+      }
+
+      if (op.op === 'skinSmooth') {
+        const smoothness = clamp(numParam(p, 'smoothness', 0), 0, 100);
+        const colorEvenness = clamp(numParam(p, 'colorEvenness', 0), 0, 100);
+        const shineReduce = clamp(numParam(p, 'shineReduce', 0), 0, 100);
+        if (smoothness <= 0 && colorEvenness <= 0 && shineReduce <= 0) continue;
+        const horiz = pickSlotExcluding(curSlot, -1, curW, curH);
+        const dst = pickSlotExcluding(curSlot, horiz.idx, curW, curH);
+        this.drawSkinSmooth(
+          curTex,
+          horiz.slot,
+          dst.slot.fbo,
+          curW,
+          curH,
+          curIsSrgb,
+          targetIsSrgb,
+          p,
+        );
+        curTex = dst.slot.tex;
+        curSlot = dst.idx;
+        curIsSrgb = targetIsSrgb;
       }
     }
 
@@ -1117,6 +1310,7 @@ export class GlEditPipeline {
     gl.deleteProgram(this.maskShapeProg);
     gl.deleteProgram(this.maskCompositeProg);
     gl.deleteProgram(this.spotHealProg);
+    gl.deleteProgram(this.bilateralProg);
   }
 
   private clearMaskCache(): void {
@@ -1567,6 +1761,74 @@ export class GlEditPipeline {
     gl.uniform1i(gl.getUniformLocation(this.spotHealProg, 'uSpotCount'), count);
     gl.uniform4fv(gl.getUniformLocation(this.spotHealProg, 'uSpotCoords'), this.spotCoordsBuf);
     gl.uniform4fv(gl.getUniformLocation(this.spotHealProg, 'uSpotParams'), this.spotParamsBuf);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+  }
+
+  private drawSkinSmooth(
+    guideTex: WebGLTexture,
+    horizSlot: FboSlot,
+    dstFbo: WebGLFramebuffer,
+    w: number,
+    h: number,
+    inputSrgb: boolean,
+    outputSrgb: boolean,
+    params: Record<string, unknown>,
+  ): void {
+    const gl = this.gl;
+    const smoothness = clamp(numParam(params, 'smoothness', 0), 0, 100);
+    const texturePreserve = clamp(
+      numParam(params, 'texturePreserve', DEFAULT_SKIN_TEXTURE_PRESERVE),
+      0,
+      100,
+    );
+    const colorEvenness = clamp(numParam(params, 'colorEvenness', 0), 0, 100);
+    const shineReduce = clamp(numParam(params, 'shineReduce', 0), 0, 100);
+    const radius = clamp(numParam(params, 'radius', DEFAULT_SKIN_RADIUS), 0.5, 4);
+    const edgeProtect = clamp(numParam(params, 'edgeProtect', DEFAULT_SKIN_EDGE_PROTECT), 0, 100);
+
+    const [sigmaC, sigmaF] = bilateralSigmas(radius, w, h);
+    const sigmaR = bilateralRangeSigma(edgeProtect);
+    const halfC = bilateralHalfWidth(sigmaC);
+    const halfF = bilateralHalfWidth(sigmaF);
+    const inv2C = 1 / (2 * sigmaC * sigmaC);
+    const inv2F = 1 / (2 * sigmaF * sigmaF);
+    const inv2R = 1 / (2 * sigmaR * sigmaR);
+    const encodeOklab = this.floatTargets ? 0 : 1;
+
+    gl.useProgram(this.bilateralProg);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, guideTex);
+    gl.uniform1i(gl.getUniformLocation(this.bilateralProg, 'uGuideTex'), 0);
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, this.dummyMaskTex);
+    gl.uniform1i(gl.getUniformLocation(this.bilateralProg, 'uHorizTex'), 1);
+    gl.uniform1i(gl.getUniformLocation(this.bilateralProg, 'uInputSrgb'), inputSrgb ? 1 : 0);
+    gl.uniform1i(gl.getUniformLocation(this.bilateralProg, 'uOutputSrgb'), 0);
+    gl.uniform1i(gl.getUniformLocation(this.bilateralProg, 'uEncodeOklab'), encodeOklab);
+    gl.uniform1i(gl.getUniformLocation(this.bilateralProg, 'uMode'), 0);
+    gl.uniform2f(gl.getUniformLocation(this.bilateralProg, 'uTexel'), 1 / w, 1 / h);
+    gl.uniform2i(gl.getUniformLocation(this.bilateralProg, 'uHalf'), halfC, halfF);
+    gl.uniform3f(gl.getUniformLocation(this.bilateralProg, 'uSigmas'), inv2C, inv2F, inv2R);
+    gl.uniform4f(
+      gl.getUniformLocation(this.bilateralProg, 'uParams'),
+      smoothness / 100,
+      texturePreserve / 100,
+      (shineReduce / 100) * SKIN_SHINE_MAX,
+      Math.max(smoothness, colorEvenness) / 100,
+    );
+
+    // Pass 0: horizontal cross-bilateral -> horizSlot
+    gl.bindFramebuffer(gl.FRAMEBUFFER, horizSlot.fbo);
+    gl.viewport(0, 0, w, h);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+    // Pass 1: vertical cross-bilateral + skinSmooth recombine -> dstFbo
+    gl.bindFramebuffer(gl.FRAMEBUFFER, dstFbo);
+    gl.viewport(0, 0, w, h);
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, horizSlot.tex);
+    gl.uniform1i(gl.getUniformLocation(this.bilateralProg, 'uOutputSrgb'), outputSrgb ? 1 : 0);
+    gl.uniform1i(gl.getUniformLocation(this.bilateralProg, 'uMode'), 1);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
 

@@ -15,6 +15,7 @@ pub mod mask;
 pub mod oklab;
 pub mod ops;
 pub mod sharpen;
+pub mod smooth;
 
 use crate::error::FsError;
 use crate::image::decode::Picture;
@@ -274,6 +275,24 @@ pub fn apply_ops(mut img: WorkingImage, ops: &[TypedOp], quality: RenderQuality)
             } => geometry::crop(img, *x, *y, *width, *height, *angle, quality),
             TypedOp::Sharpen { amount, radius } => sharpen::sharpen(img, *amount, *radius),
             TypedOp::SpotHeal { spots } => heal::apply_spot_heal(img, spots),
+            TypedOp::SkinSmooth {
+                smoothness,
+                texture_preserve,
+                color_evenness,
+                shine_reduce,
+                radius,
+                edge_protect,
+            } => smooth::skin_smooth(
+                img,
+                smooth::SkinSmoothParams {
+                    smoothness: *smoothness,
+                    texture_preserve: *texture_preserve,
+                    color_evenness: *color_evenness,
+                    shine_reduce: *shine_reduce,
+                    radius: *radius,
+                    edge_protect: *edge_protect,
+                },
+            ),
             TypedOp::Masked {
                 opacity,
                 invert,
@@ -455,6 +474,14 @@ mod tests {
                 lift: 0.0,
             },
             TypedOp::SpotHeal { spots: vec![] },
+            TypedOp::SkinSmooth {
+                smoothness: 0.0,
+                texture_preserve: 65.0,
+                color_evenness: 0.0,
+                shine_reduce: 0.0,
+                radius: 1.5,
+                edge_protect: 60.0,
+            },
             TypedOp::Masked {
                 role: None,
                 retouch_role: None,

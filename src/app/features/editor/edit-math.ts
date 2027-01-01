@@ -67,6 +67,22 @@ export const SPOT_RING_RADIUS_SCALE = 1.05;
 export const DEFAULT_SPOT_FEATHER = 0.35;
 export const DEFAULT_SPOT_OPACITY = 100;
 
+export const SKIN_REF_SIDE = 2000;
+export const SKIN_MIN_SIGMA = 0.8;
+export const SKIN_MAX_SIGMA = 24.0;
+export const SKIN_FINE_RATIO = 0.25;
+export const SKIN_MIN_FINE_SIGMA = 0.5;
+export const SKIN_RANGE_LO = 0.22;
+export const SKIN_RANGE_HI = 0.045;
+export const SKIN_SHINE_LO = 0.72;
+export const SKIN_SHINE_HI = 0.9;
+export const SKIN_SHINE_MAX = 0.65;
+export const BILATERAL_RADIUS_MULT = 2.5;
+export const MAX_BILATERAL_HALF = 60;
+export const DEFAULT_SKIN_TEXTURE_PRESERVE = 65;
+export const DEFAULT_SKIN_RADIUS = 1.5;
+export const DEFAULT_SKIN_EDGE_PROTECT = 60;
+
 export type RenderQuality = 'fast' | 'high';
 export type MaskOverlayStyle = 'red' | 'cyan' | 'alpha';
 
@@ -692,6 +708,7 @@ function makePointOp(op: EditOp): PointFn | 'spatial' | null {
     case 'crop':
     case 'sharpen':
     case 'spotHeal':
+    case 'skinSmooth':
     case 'masked':
       return 'spatial';
     default:
@@ -1295,6 +1312,8 @@ function applyMasked(
     if (sub.op === 'sharpen') {
       const sp = sub.params ?? {};
       inner = applySharpen(inner, num(sp, 'amount', 0), num(sp, 'radius', 1), w, h);
+    } else if (sub.op === 'skinSmooth') {
+      inner = applySkinSmooth(inner, sub.params ?? {}, w, h);
     }
   }
 
@@ -1594,6 +1613,261 @@ function applySpotHeal(img: WorkingRgb, params: Record<string, unknown>): Workin
   return img;
 }
 
+// ---- 2-Band Oklab Cross-Bilateral Skin Smoothing (Design 010 §4.2, A73) --------------------
+
+export function bilateralSigmas(
+  radius: number,
+  refW: number,
+  refH: number,
+): readonly [number, number] {
+  const longSide = Math.max(refW, refH);
+  const sigmaC = clamp(radius * 3 * (longSide / SKIN_REF_SIDE), SKIN_MIN_SIGMA, SKIN_MAX_SIGMA);
+  const sigmaF = Math.max(SKIN_MIN_FINE_SIGMA, SKIN_FINE_RATIO * sigmaC);
+  return [sigmaC, sigmaF];
+}
+
+export function bilateralRangeSigma(edgeProtect: number): number {
+  const t = clamp(edgeProtect / 100, 0, 1);
+  return SKIN_RANGE_LO + (SKIN_RANGE_HI - SKIN_RANGE_LO) * t;
+}
+
+export function bilateralHalfWidth(sigma: number): number {
+  return clamp(Math.ceil(sigma * BILATERAL_RADIUS_MULT), 1, MAX_BILATERAL_HALF);
+}
+
+function bilateralSpatialWeights(sigma: number): Float32Array {
+  const half = bilateralHalfWidth(sigma);
+  const inv2s2 = 1 / (2 * sigma * sigma);
+  const w = new Float32Array(half + 1);
+  for (let k = 0; k <= half; k++) {
+    w[k] = Math.exp(-(k * k) * inv2s2);
+  }
+  return w;
+}
+
+/**
+ * Separable cross-bilateral filter in Oklab returning packed `[L_c, a_c, b_c, L_f]` per pixel
+ * (shared by `skinSmooth` and `wrinkleReduce`, `A73`, `A74`, `A76`).
+ */
+export function crossBilateralPairOklab(
+  guideLab: Float32Array,
+  w: number,
+  h: number,
+  sigmaC: number,
+  sigmaF: number,
+  sigmaR: number,
+): Float32Array {
+  const n = w * h;
+  const wc = bilateralSpatialWeights(sigmaC);
+  const wf = bilateralSpatialWeights(sigmaF);
+  const halfC = wc.length - 1;
+  const halfF = wf.length - 1;
+  const inv2sr2 = 1 / (2 * sigmaR * sigmaR);
+
+  const horiz = new Float32Array(n * 4);
+  const maxX = w - 1;
+  for (let y = 0; y < h; y++) {
+    const row = y * w;
+    for (let x = 0; x < w; x++) {
+      const gIdx = (row + x) * 3;
+      const g0L = guideLab[gIdx];
+      const g0a = guideLab[gIdx + 1];
+      const g0b = guideLab[gIdx + 2];
+
+      let scL = g0L;
+      let sca = g0a;
+      let scb = g0b;
+      let wsumC = 1;
+      let sfL = g0L;
+      let wsumF = 1;
+
+      for (let k = 1; k <= halfC; k++) {
+        const xl = x - k < 0 ? 0 : x - k;
+        const xr = x + k > maxX ? maxX : x + k;
+        const li = (row + xl) * 3;
+        const ri = (row + xr) * 3;
+
+        const glL = guideLab[li];
+        const gla = guideLab[li + 1];
+        const glb = guideLab[li + 2];
+        const grL = guideLab[ri];
+        const gra = guideLab[ri + 1];
+        const grb = guideLab[ri + 2];
+
+        const dlL = glL - g0L;
+        const dla = gla - g0a;
+        const dlb = glb - g0b;
+        const wrL = Math.exp(-(dlL * dlL + dla * dla + dlb * dlb) * inv2sr2);
+
+        const drL = grL - g0L;
+        const dra = gra - g0a;
+        const drb = grb - g0b;
+        const wrR = Math.exp(-(drL * drL + dra * dra + drb * drb) * inv2sr2);
+
+        const wskC = wc[k];
+        const wlC = wskC * wrL;
+        const wrC = wskC * wrR;
+        scL += glL * wlC + grL * wrC;
+        sca += gla * wlC + gra * wrC;
+        scb += glb * wlC + grb * wrC;
+        wsumC += wlC + wrC;
+
+        if (k <= halfF) {
+          const wskF = wf[k];
+          const wlF = wskF * wrL;
+          const wrF = wskF * wrR;
+          sfL += glL * wlF + grL * wrF;
+          wsumF += wlF + wrF;
+        }
+      }
+
+      const outIdx = (row + x) * 4;
+      const invC = 1 / wsumC;
+      horiz[outIdx] = scL * invC;
+      horiz[outIdx + 1] = sca * invC;
+      horiz[outIdx + 2] = scb * invC;
+      horiz[outIdx + 3] = sfL / wsumF;
+    }
+  }
+
+  const vert = new Float32Array(n * 4);
+  const maxY = h - 1;
+  for (let y = 0; y < h; y++) {
+    const row = y * w;
+    for (let x = 0; x < w; x++) {
+      const gIdx = (row + x) * 3;
+      const g0L = guideLab[gIdx];
+      const g0a = guideLab[gIdx + 1];
+      const g0b = guideLab[gIdx + 2];
+
+      const h0Idx = (row + x) * 4;
+      let scL = horiz[h0Idx];
+      let sca = horiz[h0Idx + 1];
+      let scb = horiz[h0Idx + 2];
+      let wsumC = 1;
+      let sfL = horiz[h0Idx + 3];
+      let wsumF = 1;
+
+      for (let k = 1; k <= halfC; k++) {
+        const yu = y - k < 0 ? 0 : y - k;
+        const yd = y + k > maxY ? maxY : y + k;
+        const guIdx = (yu * w + x) * 3;
+        const gdIdx = (yd * w + x) * 3;
+        const huIdx = (yu * w + x) * 4;
+        const hdIdx = (yd * w + x) * 4;
+
+        const duL = guideLab[guIdx] - g0L;
+        const dua = guideLab[guIdx + 1] - g0a;
+        const dub = guideLab[guIdx + 2] - g0b;
+        const wrU = Math.exp(-(duL * duL + dua * dua + dub * dub) * inv2sr2);
+
+        const ddL = guideLab[gdIdx] - g0L;
+        const dda = guideLab[gdIdx + 1] - g0a;
+        const ddb = guideLab[gdIdx + 2] - g0b;
+        const wrD = Math.exp(-(ddL * ddL + dda * dda + ddb * ddb) * inv2sr2);
+
+        const wskC = wc[k];
+        const wuC = wskC * wrU;
+        const wdC = wskC * wrD;
+        scL += horiz[huIdx] * wuC + horiz[hdIdx] * wdC;
+        sca += horiz[huIdx + 1] * wuC + horiz[hdIdx + 1] * wdC;
+        scb += horiz[huIdx + 2] * wuC + horiz[hdIdx + 2] * wdC;
+        wsumC += wuC + wdC;
+
+        if (k <= halfF) {
+          const wskF = wf[k];
+          const wuF = wskF * wrU;
+          const wdF = wskF * wrD;
+          sfL += horiz[huIdx + 3] * wuF + horiz[hdIdx + 3] * wdF;
+          wsumF += wuF + wdF;
+        }
+      }
+
+      const outIdx = (row + x) * 4;
+      const invC = 1 / wsumC;
+      vert[outIdx] = scL * invC;
+      vert[outIdx + 1] = sca * invC;
+      vert[outIdx + 2] = scb * invC;
+      vert[outIdx + 3] = sfL / wsumF;
+    }
+  }
+  return vert;
+}
+
+function applySkinSmooth(
+  img: WorkingRgb,
+  params: Record<string, unknown>,
+  refW = img.width,
+  refH = img.height,
+): WorkingRgb {
+  const smoothness = clamp(num(params, 'smoothness', 0), 0, 100);
+  const texturePreserve = clamp(
+    num(params, 'texturePreserve', DEFAULT_SKIN_TEXTURE_PRESERVE),
+    0,
+    100,
+  );
+  const colorEvenness = clamp(num(params, 'colorEvenness', 0), 0, 100);
+  const shineReduce = clamp(num(params, 'shineReduce', 0), 0, 100);
+  const radius = clamp(num(params, 'radius', DEFAULT_SKIN_RADIUS), 0.5, 4);
+  const edgeProtect = clamp(num(params, 'edgeProtect', DEFAULT_SKIN_EDGE_PROTECT), 0, 100);
+
+  if (
+    (smoothness === 0 && colorEvenness === 0 && shineReduce === 0) ||
+    img.width === 0 ||
+    img.height === 0
+  ) {
+    return img;
+  }
+
+  const { width: w, height: h, data } = img;
+  const n = w * h;
+  const guideLab = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) {
+    const pi = i * 3;
+    const [l, a, b] = linearRgbToOklab(data[pi], data[pi + 1], data[pi + 2]);
+    guideLab[pi] = l;
+    guideLab[pi + 1] = a;
+    guideLab[pi + 2] = b;
+  }
+
+  const [sigmaC, sigmaF] = bilateralSigmas(radius, refW, refH);
+  const sigmaR = bilateralRangeSigma(edgeProtect);
+  const filtered = crossBilateralPairOklab(guideLab, w, h, sigmaC, sigmaF, sigmaR);
+
+  const smoothT = smoothness / 100;
+  const texT = texturePreserve / 100;
+  const shineT = (shineReduce / 100) * SKIN_SHINE_MAX;
+  const chromaT = Math.max(smoothness, colorEvenness) / 100;
+
+  for (let i = 0; i < n; i++) {
+    const gi = i * 3;
+    const fi = i * 4;
+    const lIn = guideLab[gi];
+    const aIn = guideLab[gi + 1];
+    const bIn = guideLab[gi + 2];
+
+    const lC = filtered[fi];
+    const aC = filtered[fi + 1];
+    const bC = filtered[fi + 2];
+    const lF = filtered[fi + 3];
+
+    const hL = lIn - lF;
+    const lSmooth = lC + texT * hL;
+    const l1 = lIn + (lSmooth - lIn) * smoothT;
+
+    const wShine = smoothstep(SKIN_SHINE_LO, SKIN_SHINE_HI, lIn) * shineT;
+    const lOut = Math.max(l1 + (Math.min(l1, lC) - l1) * wShine, 0);
+
+    const aOut = aIn + (aC - aIn) * chromaT;
+    const bOut = bIn + (bC - bIn) * chromaT;
+    const [r, g, b] = oklabToLinearRgb(lOut, aOut, bOut);
+    data[gi] = r;
+    data[gi + 1] = g;
+    data[gi + 2] = b;
+  }
+  return img;
+}
+
 /**
  * Executes active (`enabled: true`) operations in strict array order (`A52`).
  * Unknown ops are safely skipped. When `overlay` is given, composites the selected mask's
@@ -1680,6 +1954,9 @@ export function applyOps(
         break;
       case 'spotHeal':
         img = applySpotHeal(img, p);
+        break;
+      case 'skinSmooth':
+        img = applySkinSmooth(img, p);
         break;
       case 'masked':
         img = applyMasked(img, p, quality);

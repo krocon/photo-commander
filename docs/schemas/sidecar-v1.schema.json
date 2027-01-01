@@ -283,6 +283,18 @@
           "maxItems": 64
         }
       }
+    },
+    "skinSmoothParams": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "smoothness": { "type": "number", "minimum": 0, "maximum": 100, "default": 0 },
+        "texturePreserve": { "type": "number", "minimum": 0, "maximum": 100, "default": 65 },
+        "colorEvenness": { "type": "number", "minimum": 0, "maximum": 100, "default": 0 },
+        "shineReduce": { "type": "number", "minimum": 0, "maximum": 100, "default": 0 },
+        "radius": { "type": "number", "minimum": 0.5, "maximum": 4.0, "default": 1.5 },
+        "edgeProtect": { "type": "number", "minimum": 0, "maximum": 100, "default": 60 }
+      }
     }
   }
 }

@@ -405,6 +405,122 @@ export class FakeSidecarApi extends SidecarApi {
       return Promise.resolve({ method, regions, suggestedOp, suggestedOps: [suggestedOp] });
     }
 
+    if (request.target === 'skin' || request.target === 'underEyes') {
+      const isUnderEyes = request.target === 'underEyes';
+      const regions = seeds.map((s, idx) => {
+        const rx = isUnderEyes ? 0.042 : 0.14;
+        const ry = isUnderEyes ? 0.016 : 0.18;
+        const shape = {
+          id: `sh_${isUnderEyes ? 'ue' : 'skin'}_${idx + 1}`,
+          kind: 'radial',
+          mode: 'add',
+          enabled: true,
+          strength: 1,
+          cx: s.x,
+          cy: s.y,
+          rx,
+          ry,
+          angle: 0,
+          feather: isUnderEyes ? 0.65 : 0.45,
+        };
+        const range = {
+          l: { min: 0.16, max: 0.92, feather: 0.08 },
+          a: { min: -0.02, max: 0.18, feather: 0.035 },
+          b: { min: -0.02, max: 0.2, feather: 0.04 },
+        };
+        return {
+          id: `${isUnderEyes ? 'under_eye' : 'skin'}_${idx + 1}`,
+          label:
+            idx === 0
+              ? isUnderEyes
+                ? 'Under-eye'
+                : 'Skin'
+              : `${isUnderEyes ? 'Under-eye' : 'Skin'} ${idx + 1}`,
+          confidence: 0.86,
+          bounds: {
+            x: Math.max(0, s.x - rx),
+            y: Math.max(0, s.y - ry),
+            width: rx * 2,
+            height: ry * 2,
+          },
+          shape,
+          range,
+          floorB: isUnderEyes ? 0.02 : 0,
+        };
+      });
+      const suggestedOp: EditOp = isUnderEyes
+        ? {
+            id: 'op_under_eyes_1',
+            op: 'masked',
+            enabled: true,
+            label: 'Under-eye reduction',
+            params: {
+              role: 'custom',
+              retouchRole: 'underEyes',
+              opacity: 100,
+              invert: false,
+              mask: { shapes: regions.map((r) => r.shape), range: regions[0].range },
+              ops: [
+                {
+                  id: 'sub_1',
+                  op: 'skinSmooth',
+                  enabled: true,
+                  params: {
+                    smoothness: 24,
+                    texturePreserve: 75,
+                    colorEvenness: 35,
+                    shineReduce: 0,
+                    radius: 1.3,
+                    edgeProtect: 60,
+                  },
+                },
+                { id: 'sub_2', op: 'shadows', enabled: true, params: { value: 22 } },
+                {
+                  id: 'sub_3',
+                  op: 'neutralize',
+                  enabled: true,
+                  params: {
+                    yellowReduce: 0,
+                    redReduce: 15,
+                    floorB: 0.02,
+                    warmthPreserve: 60,
+                    lift: 18,
+                  },
+                },
+              ],
+            },
+          }
+        : {
+            id: 'op_skin_1',
+            op: 'masked',
+            enabled: true,
+            label: 'Skin smoothing',
+            params: {
+              role: 'custom',
+              retouchRole: 'skin',
+              opacity: 100,
+              invert: false,
+              mask: { shapes: regions.map((r) => r.shape), range: regions[0].range },
+              ops: [
+                {
+                  id: 'sub_1',
+                  op: 'skinSmooth',
+                  enabled: true,
+                  params: {
+                    smoothness: 32,
+                    texturePreserve: 72,
+                    colorEvenness: 25,
+                    shineReduce: 18,
+                    radius: 1.5,
+                    edgeProtect: 65,
+                  },
+                },
+              ],
+            },
+          };
+      return Promise.resolve({ method, regions, suggestedOp, suggestedOps: [suggestedOp] });
+    }
+
     if (request.target === 'eyes' || request.target === 'iris') {
       const isIris = request.target === 'iris';
       const regions = seeds.map((s, idx) => {

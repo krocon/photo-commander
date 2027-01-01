@@ -356,6 +356,41 @@ async fn handshake_resources_and_read_only_enforcement() {
         "spotHeal"
     );
 
+    // Read-only detect_portrait_masks also supports skin & underEyes (Design 010 M3)
+    let detected_skin = mcp
+        .call_tool(
+            "detect_portrait_masks",
+            json!({
+                "scanId": scan_id,
+                "photoId": photo_id,
+                "target": "skin",
+                "seeds": [{ "x": 0.5, "y": 0.5 }]
+            }),
+        )
+        .await;
+    assert!(detected_skin.get("isError").is_none(), "{detected_skin}");
+    assert_eq!(
+        detected_skin["structuredContent"]["suggestedOp"]["params"]["retouchRole"],
+        "skin"
+    );
+
+    let detected_ue = mcp
+        .call_tool(
+            "detect_portrait_masks",
+            json!({
+                "scanId": scan_id,
+                "photoId": photo_id,
+                "target": "underEyes",
+                "seeds": [{ "x": 0.4, "y": 0.5 }]
+            }),
+        )
+        .await;
+    assert!(detected_ue.get("isError").is_none(), "{detected_ue}");
+    assert_eq!(
+        detected_ue["structuredContent"]["suggestedOp"]["params"]["retouchRole"],
+        "underEyes"
+    );
+
     // Read-only zero-click detect_portrait_masks (without seeds) works automatically when
     // compiled with `face-detect` (M4) and reports `detection_unavailable` otherwise.
     let auto_detected = mcp

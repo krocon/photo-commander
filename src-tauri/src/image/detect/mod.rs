@@ -9,6 +9,7 @@ pub mod blemish;
 pub mod eyes;
 #[cfg(feature = "face-detect")]
 pub mod faces;
+pub mod skin;
 pub mod teeth_seed;
 
 use crate::error::{FsError, FsErrorCode};
@@ -97,6 +98,29 @@ pub fn detect_portrait_masks(
                 let op = blemish::build_suggested_spot_heal_op(&regions);
                 (regions, op)
             }
+            MaskTarget::Skin => {
+                let mut regions = Vec::with_capacity(pts.len());
+                for (idx, seed) in pts.iter().enumerate() {
+                    if let Some(region) = skin::detect_skin_from_seed(img, (seed.x, seed.y), idx) {
+                        regions.push(region);
+                    }
+                }
+                let op = skin::build_suggested_skin_op(&regions);
+                (regions, op)
+            }
+            MaskTarget::UnderEyes => {
+                let mut regions = Vec::with_capacity(pts.len());
+                for (idx, seed) in pts.iter().enumerate() {
+                    if let Some(region) =
+                        skin::detect_under_eye_from_seed(img, (seed.x, seed.y), idx)
+                    {
+                        regions.push(region);
+                    }
+                }
+                let op =
+                    skin::build_suggested_under_eyes_op(&regions, skin::DEFAULT_UNDER_EYE_SHADOWS);
+                (regions, op)
+            }
         };
         let suggested_ops = suggested_op.clone().into_iter().collect();
         return Ok(DetectMasksResponse {
@@ -114,6 +138,8 @@ pub fn detect_portrait_masks(
             MaskTarget::Eyes => eyes::detect_eyes_auto(img),
             MaskTarget::Iris => eyes::detect_iris_auto(img),
             MaskTarget::Blemishes => blemish::detect_blemishes_auto(img),
+            MaskTarget::Skin => skin::detect_skin_auto(img),
+            MaskTarget::UnderEyes => skin::detect_under_eyes_auto(img),
         }
     }
     #[cfg(not(feature = "face-detect"))]

@@ -146,7 +146,16 @@ export interface SpotHealOpParams {
   readonly spots: readonly SpotHealEntry[];
 }
 
-export type MaskTarget = 'teeth' | 'eyes' | 'iris' | 'blemishes';
+export interface SkinSmoothOpParams {
+  readonly smoothness?: number;
+  readonly texturePreserve?: number;
+  readonly colorEvenness?: number;
+  readonly shineReduce?: number;
+  readonly radius?: number;
+  readonly edgeProtect?: number;
+}
+
+export type MaskTarget = 'teeth' | 'eyes' | 'iris' | 'blemishes' | 'skin' | 'underEyes';
 export type DetectMasksMethod = 'seed' | 'autoFace';
 
 export interface MaskSeedPoint {

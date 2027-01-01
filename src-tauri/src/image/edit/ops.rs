@@ -5,6 +5,9 @@
 //! [`TypedOp::Unknown`] for forward compatibility (`A50`) and skipped during rendering.
 
 use super::oklab::DEFAULT_NEUTRALIZE_WARMTH_PRESERVE;
+use super::smooth::{
+    DEFAULT_SKIN_EDGE_PROTECT, DEFAULT_SKIN_RADIUS, DEFAULT_SKIN_TEXTURE_PRESERVE,
+};
 use crate::error::{FsError, FsErrorCode};
 use crate::sidecar;
 use serde::{Deserialize, Serialize};
@@ -348,6 +351,14 @@ pub enum TypedOp {
     SpotHeal {
         spots: Vec<SpotHealEntry>,
     },
+    SkinSmooth {
+        smoothness: f32,
+        texture_preserve: f32,
+        color_evenness: f32,
+        shine_reduce: f32,
+        radius: f32,
+        edge_protect: f32,
+    },
     Masked {
         role: Option<MaskRole>,
         retouch_role: Option<String>,
@@ -396,6 +407,7 @@ impl TypedOp {
             Self::Crop { .. } => "crop",
             Self::Sharpen { .. } => "sharpen",
             Self::SpotHeal { .. } => "spotHeal",
+            Self::SkinSmooth { .. } => "skinSmooth",
             Self::Masked { .. } => "masked",
             Self::Unknown(raw) => &raw.op,
         }
@@ -521,6 +533,21 @@ impl TypedOp {
                     check_range(&format!("{ctx}.feather"), spot.feather, 0.0, 1.0)?;
                     check_range(&format!("{ctx}.opacity"), spot.opacity, 0.0, 100.0)?;
                 }
+            }
+            Self::SkinSmooth {
+                smoothness,
+                texture_preserve,
+                color_evenness,
+                shine_reduce,
+                radius,
+                edge_protect,
+            } => {
+                check_range("skinSmooth.smoothness", *smoothness, 0.0, 100.0)?;
+                check_range("skinSmooth.texturePreserve", *texture_preserve, 0.0, 100.0)?;
+                check_range("skinSmooth.colorEvenness", *color_evenness, 0.0, 100.0)?;
+                check_range("skinSmooth.shineReduce", *shine_reduce, 0.0, 100.0)?;
+                check_range("skinSmooth.radius", *radius, 0.5, 4.0)?;
+                check_range("skinSmooth.edgeProtect", *edge_protect, 0.0, 100.0)?;
             }
             Self::Masked {
                 retouch_role,
@@ -712,6 +739,29 @@ impl TypedOp {
                     "params": { "spots": active }
                 })
             }
+            Self::SkinSmooth {
+                smoothness,
+                texture_preserve,
+                color_evenness,
+                shine_reduce,
+                radius,
+                edge_protect,
+            } => {
+                if *smoothness == 0.0 && *color_evenness == 0.0 && *shine_reduce == 0.0 {
+                    return None;
+                }
+                serde_json::json!({
+                    "op": "skinSmooth",
+                    "params": {
+                        "smoothness": z(*smoothness),
+                        "texturePreserve": z(*texture_preserve),
+                        "colorEvenness": z(*color_evenness),
+                        "shineReduce": z(*shine_reduce),
+                        "radius": z(*radius),
+                        "edgeProtect": z(*edge_protect),
+                    }
+                })
+            }
             Self::Masked {
                 opacity,
                 invert,
@@ -782,6 +832,7 @@ pub fn is_known_op(name: &str) -> bool {
             | "crop"
             | "sharpen"
             | "spotHeal"
+            | "skinSmooth"
             | "masked"
     )
 }
@@ -885,6 +936,19 @@ pub fn parse_op(raw: &sidecar::EditOp) -> Result<ParsedOp, FsError> {
             radius: req_f32(obj, "sharpen", "radius")?,
         },
         "spotHeal" => parse_spot_heal_params(obj)?,
+        "skinSmooth" => TypedOp::SkinSmooth {
+            smoothness: opt_f32(obj, "skinSmooth", "smoothness", 0.0)?,
+            texture_preserve: opt_f32(
+                obj,
+                "skinSmooth",
+                "texturePreserve",
+                DEFAULT_SKIN_TEXTURE_PRESERVE,
+            )?,
+            color_evenness: opt_f32(obj, "skinSmooth", "colorEvenness", 0.0)?,
+            shine_reduce: opt_f32(obj, "skinSmooth", "shineReduce", 0.0)?,
+            radius: opt_f32(obj, "skinSmooth", "radius", DEFAULT_SKIN_RADIUS)?,
+            edge_protect: opt_f32(obj, "skinSmooth", "edgeProtect", DEFAULT_SKIN_EDGE_PROTECT)?,
+        },
         "masked" => parse_masked_params(obj)?,
         _ => unreachable!("is_known_op matched all known operations"),
     };
@@ -2130,5 +2194,64 @@ mod tests {
             .code,
             FsErrorCode::InvalidSidecar
         );
+    }
+
+    #[test]
+    fn parses_validates_and_hashes_skin_smooth_ops() {
+        let raw = raw_op(
+            "op_sm",
+            "skinSmooth",
+            true,
+            json!({
+                "smoothness": 45,
+                "texturePreserve": 80,
+                "colorEvenness": 30,
+                "shineReduce": 20,
+                "radius": 1.6,
+                "edgeProtect": 65
+            }),
+        );
+        let parsed = parse_op(&raw).expect("valid skinSmooth op");
+        assert!(parsed.kind.is_known());
+        assert!(parsed.kind.is_allowed_in_mask());
+        assert!(known_edit_hash(std::slice::from_ref(&raw)).is_some());
+
+        // Neutral defaults skip hashing.
+        let neutral = raw_op("op_sm_n", "skinSmooth", true, json!({}));
+        assert!(parse_op(&neutral).is_ok());
+        assert_eq!(known_edit_hash(&[neutral]), None);
+
+        // Allowed inside masked.ops (Design 010 §3.3).
+        let masked_sm = raw_op(
+            "m_skin",
+            "masked",
+            true,
+            json!({
+                "role": "custom",
+                "retouchRole": "skin",
+                "mask": { "shapes": [{ "id": "s1", "kind": "radial", "cx": 0.5, "cy": 0.5, "rx": 0.25, "ry": 0.25 }] },
+                "ops": [{ "id": "sub1", "op": "skinSmooth", "enabled": true, "params": { "smoothness": 40, "shineReduce": 15 } }]
+            }),
+        );
+        assert!(parse_op(&masked_sm).is_ok());
+
+        // Reject out-of-range params.
+        for bad in [
+            json!({ "smoothness": -1 }),
+            json!({ "smoothness": 101 }),
+            json!({ "texturePreserve": 120 }),
+            json!({ "colorEvenness": -5 }),
+            json!({ "shineReduce": 105 }),
+            json!({ "radius": 0.2 }),
+            json!({ "radius": 4.5 }),
+            json!({ "edgeProtect": 150 }),
+        ] {
+            assert_eq!(
+                parse_op(&raw_op("bad", "skinSmooth", true, bad))
+                    .unwrap_err()
+                    .code,
+                FsErrorCode::InvalidSidecar
+            );
+        }
     }
 }

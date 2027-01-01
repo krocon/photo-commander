@@ -11,6 +11,7 @@ use super::ops::{
     ParsedOp, TypedOp, active_known_ops,
 };
 use super::sharpen;
+use super::smooth::{self, SkinSmoothParams};
 use super::{MAX_THREADS, PARALLEL_THRESHOLD, WorkingImage};
 use std::sync::Mutex;
 
@@ -558,11 +559,18 @@ pub fn apply_masked(
         return img;
     };
 
-    let has_active_sharpen = active_subs
-        .iter()
-        .any(|op| matches!(op, TypedOp::Sharpen { amount, .. } if *amount > 0.0));
+    let has_active_spatial = active_subs.iter().any(|op| match op {
+        TypedOp::Sharpen { amount, .. } => *amount > 0.0,
+        TypedOp::SkinSmooth {
+            smoothness,
+            color_evenness,
+            shine_reduce,
+            ..
+        } => *smoothness > 0.0 || *color_evenness > 0.0 || *shine_reduce > 0.0,
+        _ => false,
+    });
 
-    if !has_active_sharpen {
+    if !has_active_spatial {
         let mut prepared_points: Vec<PreparedPointOp> = Vec::with_capacity(active_subs.len());
         for op in &active_subs {
             if let Some(Some(prep)) = PreparedPointOp::from_typed(op) {
@@ -642,14 +650,24 @@ fn apply_masked_with_spatial(img: &mut WorkingImage, mask: &PreparedMask, active
     let w = mask.width;
     let h = mask.height;
 
-    // Sum Gaussian kernel half-widths across all sharpen ops so ROI border taps match full-image.
+    // Sum spatial filter half-widths across all spatial sub-ops so ROI border taps match full-image.
     let mut pad: usize = 0;
     for op in active_subs {
-        if let TypedOp::Sharpen { amount, radius } = op
-            && *amount > 0.0
-        {
-            let sigma = sharpen::effective_sigma(*radius, full_w, full_h);
-            pad = pad.saturating_add((sigma * 3.0).ceil() as usize);
+        match op {
+            TypedOp::Sharpen { amount, radius } if *amount > 0.0 => {
+                let sigma = sharpen::effective_sigma(*radius, full_w, full_h);
+                pad = pad.saturating_add((sigma * 3.0).ceil() as usize);
+            }
+            TypedOp::SkinSmooth {
+                smoothness,
+                color_evenness,
+                shine_reduce,
+                radius,
+                ..
+            } if *smoothness > 0.0 || *color_evenness > 0.0 || *shine_reduce > 0.0 => {
+                pad = pad.saturating_add(smooth::bilateral_padding(*radius, full_w, full_h));
+            }
+            _ => {}
         }
     }
 
@@ -686,8 +704,33 @@ fn apply_masked_with_spatial(img: &mut WorkingImage, mask: &PreparedMask, active
             super::run_point_batch(&mut roi.data, &point_batch);
             point_batch.clear();
         }
-        if let TypedOp::Sharpen { amount, radius } = op {
-            roi = sharpen::sharpen_ref_dims(roi, *amount, *radius, full_w, full_h);
+        match op {
+            TypedOp::Sharpen { amount, radius } => {
+                roi = sharpen::sharpen_ref_dims(roi, *amount, *radius, full_w, full_h);
+            }
+            TypedOp::SkinSmooth {
+                smoothness,
+                texture_preserve,
+                color_evenness,
+                shine_reduce,
+                radius,
+                edge_protect,
+            } => {
+                roi = smooth::skin_smooth_ref_dims(
+                    roi,
+                    SkinSmoothParams {
+                        smoothness: *smoothness,
+                        texture_preserve: *texture_preserve,
+                        color_evenness: *color_evenness,
+                        shine_reduce: *shine_reduce,
+                        radius: *radius,
+                        edge_protect: *edge_protect,
+                    },
+                    full_w,
+                    full_h,
+                );
+            }
+            _ => {}
         }
     }
     if !point_batch.is_empty() {
@@ -848,6 +891,85 @@ mod tests {
                     assert!(
                         (masked.data[idx][c] - expected).abs() < 1e-6,
                         "mismatch at ({x},{y}) ch {c}: got {} expected {}",
+                        masked.data[idx][c],
+                        expected
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn padded_roi_skin_smooth_inside_mask_matches_full_image_blend() {
+        let (w, h) = (32u32, 24u32);
+        let data: Vec<[f32; 3]> = (0..(w * h) as usize)
+            .map(|i| {
+                let x = i % w as usize;
+                let y = i / w as usize;
+                let v = 0.35 + 0.08 * ((x % 3) as f32) + 0.05 * ((y % 4) as f32);
+                [v, v * 0.72, v * 0.55]
+            })
+            .collect();
+        let src = WorkingImage {
+            width: w,
+            height: h,
+            data,
+            icc: None,
+            was_gray: false,
+        };
+        let mask_def = MaskDefinition {
+            shapes: vec![MaskShape {
+                id: "s1".into(),
+                enabled: true,
+                mode: MaskCombineMode::Add,
+                strength: 1.0,
+                kind: MaskShapeKind::Radial {
+                    cx: 0.5,
+                    cy: 0.5,
+                    rx: 0.22,
+                    ry: 0.22,
+                    angle: 0.0,
+                    feather: 0.4,
+                },
+            }],
+            range: None,
+        };
+        let sub = vec![ParsedOp {
+            id: "sub1".into(),
+            enabled: true,
+            label: None,
+            kind: TypedOp::SkinSmooth {
+                smoothness: 45.0,
+                texture_preserve: 70.0,
+                color_evenness: 30.0,
+                shine_reduce: 20.0,
+                radius: 1.5,
+                edge_protect: 65.0,
+            },
+        }];
+
+        let masked = apply_masked(src.clone(), 85.0, false, &mask_def, &sub);
+        let full = smooth::skin_smooth(
+            src.clone(),
+            SkinSmoothParams {
+                smoothness: 45.0,
+                texture_preserve: 70.0,
+                color_evenness: 30.0,
+                shine_reduce: 20.0,
+                radius: 1.5,
+                edge_protect: 65.0,
+            },
+        );
+        let prep = PreparedMask::prepare(&mask_def, 85.0, false, w, h).unwrap();
+        for y in 0..h as usize {
+            for x in 0..w as usize {
+                let idx = y * w as usize + x;
+                let w_eff = prep.eval_weight(x, y, src.data[idx]);
+                for c in 0..3 {
+                    let expected = src.data[idx][c] * (1.0 - w_eff) + full.data[idx][c] * w_eff;
+                    assert!(
+                        (masked.data[idx][c] - expected).abs() < 1e-5,
+                        "skinSmooth ROI mismatch at ({x},{y}) ch {c}: got {} expected {}",
                         masked.data[idx][c],
                         expected
                     );

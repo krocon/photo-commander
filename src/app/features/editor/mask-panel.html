@@ -19,6 +19,24 @@
     <app-icon name="eye" [size]="14" />
     <span>{{ t.maskAutoEyes }}</span>
   </button>
+  <button
+    type="button"
+    class="btn primary auto-btn auto-skin-btn"
+    [disabled]="!editor.writable() || editor.maskDetecting()"
+    (click)="editor.detectSkinAuto()"
+  >
+    <app-icon name="sparkle" [size]="14" />
+    <span>{{ t.maskAutoSkin }}</span>
+  </button>
+  <button
+    type="button"
+    class="btn primary auto-btn auto-undereyes-btn"
+    [disabled]="!editor.writable() || editor.maskDetecting()"
+    (click)="editor.detectUnderEyesAuto()"
+  >
+    <app-icon name="eye" [size]="14" />
+    <span>{{ t.maskAutoUnderEyes }}</span>
+  </button>
 </div>
 
 <!-- Quick-start creation buttons (E35, E42) -->
@@ -498,6 +516,309 @@
               (pointercancel)="editor.commitGesture()"
               (input)="onNeutralizeInput('warmthPreserve', $event)"
               (dblclick)="resetNeutralize('warmthPreserve', 45)"
+            />
+          </div>
+        </div>
+      }
+
+      <!-- Specialized Skin Smoothing UX (Design 010 M3, A73) -->
+      @if (isSkinMask()) {
+        @let sp = skinSmoothParams();
+        <div class="teeth-sliders">
+          <div class="slider-row">
+            <div class="slider-meta">
+              <label
+                for="pc-mask-skin-smooth"
+                [title]="t.doubleClickReset"
+                (dblclick)="resetSkinSmooth('smoothness', 32)"
+              >
+                {{ t.maskSkinSmoothness }}
+              </label>
+              <span class="val" (dblclick)="resetSkinSmooth('smoothness', 32)">
+                {{ t.percentInt(sp.smoothness) }}
+              </span>
+            </div>
+            <input
+              id="pc-mask-skin-smooth"
+              type="range"
+              min="0"
+              max="100"
+              step="1"
+              [value]="sp.smoothness"
+              [disabled]="!editor.writable()"
+              (pointerdown)="editor.beginGesture()"
+              (pointerup)="editor.commitGesture()"
+              (pointercancel)="editor.commitGesture()"
+              (input)="onSkinSmoothInput('smoothness', $event)"
+              (dblclick)="resetSkinSmooth('smoothness', 32)"
+            />
+          </div>
+
+          <div class="slider-row">
+            <div class="slider-meta">
+              <label
+                for="pc-mask-skin-tex"
+                [title]="t.doubleClickReset"
+                (dblclick)="resetSkinSmooth('texturePreserve', 72)"
+              >
+                {{ t.maskSkinTexture }}
+              </label>
+              <span class="val" (dblclick)="resetSkinSmooth('texturePreserve', 72)">
+                {{ t.percentInt(sp.texturePreserve) }}
+              </span>
+            </div>
+            <input
+              id="pc-mask-skin-tex"
+              type="range"
+              min="0"
+              max="100"
+              step="1"
+              [value]="sp.texturePreserve"
+              [disabled]="!editor.writable()"
+              (pointerdown)="editor.beginGesture()"
+              (pointerup)="editor.commitGesture()"
+              (pointercancel)="editor.commitGesture()"
+              (input)="onSkinSmoothInput('texturePreserve', $event)"
+              (dblclick)="resetSkinSmooth('texturePreserve', 72)"
+            />
+          </div>
+
+          <div class="slider-row">
+            <div class="slider-meta">
+              <label
+                for="pc-mask-skin-color"
+                [title]="t.doubleClickReset"
+                (dblclick)="resetSkinSmooth('colorEvenness', 25)"
+              >
+                {{ t.maskSkinColorEven }}
+              </label>
+              <span class="val" (dblclick)="resetSkinSmooth('colorEvenness', 25)">
+                {{ t.percentInt(sp.colorEvenness) }}
+              </span>
+            </div>
+            <input
+              id="pc-mask-skin-color"
+              type="range"
+              min="0"
+              max="100"
+              step="1"
+              [value]="sp.colorEvenness"
+              [disabled]="!editor.writable()"
+              (pointerdown)="editor.beginGesture()"
+              (pointerup)="editor.commitGesture()"
+              (pointercancel)="editor.commitGesture()"
+              (input)="onSkinSmoothInput('colorEvenness', $event)"
+              (dblclick)="resetSkinSmooth('colorEvenness', 25)"
+            />
+          </div>
+
+          <div class="slider-row">
+            <div class="slider-meta">
+              <label
+                for="pc-mask-skin-shine"
+                [title]="t.doubleClickReset"
+                (dblclick)="resetSkinSmooth('shineReduce', 18)"
+              >
+                {{ t.maskSkinShine }}
+              </label>
+              <span class="val" (dblclick)="resetSkinSmooth('shineReduce', 18)">
+                {{ t.percentInt(sp.shineReduce) }}
+              </span>
+            </div>
+            <input
+              id="pc-mask-skin-shine"
+              type="range"
+              min="0"
+              max="100"
+              step="1"
+              [value]="sp.shineReduce"
+              [disabled]="!editor.writable()"
+              (pointerdown)="editor.beginGesture()"
+              (pointerup)="editor.commitGesture()"
+              (pointercancel)="editor.commitGesture()"
+              (input)="onSkinSmoothInput('shineReduce', $event)"
+              (dblclick)="resetSkinSmooth('shineReduce', 18)"
+            />
+          </div>
+
+          <div class="slider-row">
+            <div class="slider-meta">
+              <label
+                for="pc-mask-skin-edge"
+                [title]="t.doubleClickReset"
+                (dblclick)="resetSkinSmooth('edgeProtect', 65)"
+              >
+                {{ t.maskSkinEdgeProtect }}
+              </label>
+              <span class="val" (dblclick)="resetSkinSmooth('edgeProtect', 65)">
+                {{ t.percentInt(sp.edgeProtect) }}
+              </span>
+            </div>
+            <input
+              id="pc-mask-skin-edge"
+              type="range"
+              min="0"
+              max="100"
+              step="1"
+              [value]="sp.edgeProtect"
+              [disabled]="!editor.writable()"
+              (pointerdown)="editor.beginGesture()"
+              (pointerup)="editor.commitGesture()"
+              (pointercancel)="editor.commitGesture()"
+              (input)="onSkinSmoothInput('edgeProtect', $event)"
+              (dblclick)="resetSkinSmooth('edgeProtect', 65)"
+            />
+          </div>
+
+          <div class="slider-row">
+            <div class="slider-meta">
+              <label
+                for="pc-mask-skin-radius"
+                [title]="t.doubleClickReset"
+                (dblclick)="resetSkinSmooth('radius', 1.5)"
+              >
+                {{ t.maskSkinRadius }}
+              </label>
+              <span class="val" (dblclick)="resetSkinSmooth('radius', 1.5)">
+                {{ t.radiusPx(sp.radius) }}
+              </span>
+            </div>
+            <input
+              id="pc-mask-skin-radius"
+              type="range"
+              min="0.5"
+              max="4"
+              step="0.1"
+              [value]="sp.radius"
+              [disabled]="!editor.writable()"
+              (pointerdown)="editor.beginGesture()"
+              (pointerup)="editor.commitGesture()"
+              (pointercancel)="editor.commitGesture()"
+              (input)="onSkinSmoothInput('radius', $event)"
+              (dblclick)="resetSkinSmooth('radius', 1.5)"
+            />
+          </div>
+        </div>
+      }
+
+      <!-- Specialized Under-Eye Reduction UX (Design 010 M3) -->
+      @if (isUnderEyesMask()) {
+        @let sp = skinSmoothParams();
+        @let ueBright = underEyeShadows();
+        <div class="teeth-sliders">
+          <div class="slider-row">
+            <div class="slider-meta">
+              <label
+                for="pc-mask-ue-bright"
+                [title]="t.doubleClickReset"
+                (dblclick)="resetUnderEyeBrighten()"
+              >
+                {{ t.maskUnderEyeBrighten }}
+              </label>
+              <span class="val" (dblclick)="resetUnderEyeBrighten()">
+                {{ t.signedInt(ueBright) }}
+              </span>
+            </div>
+            <input
+              id="pc-mask-ue-bright"
+              type="range"
+              min="0"
+              max="60"
+              step="1"
+              [value]="ueBright"
+              [disabled]="!editor.writable()"
+              (pointerdown)="editor.beginGesture()"
+              (pointerup)="editor.commitGesture()"
+              (pointercancel)="editor.commitGesture()"
+              (input)="onUnderEyeBrightenInput($event)"
+              (dblclick)="resetUnderEyeBrighten()"
+            />
+          </div>
+
+          <div class="slider-row">
+            <div class="slider-meta">
+              <label
+                for="pc-mask-ue-color"
+                [title]="t.doubleClickReset"
+                (dblclick)="resetSkinSmooth('colorEvenness', 35)"
+              >
+                {{ t.maskUnderEyeColorEven }}
+              </label>
+              <span class="val" (dblclick)="resetSkinSmooth('colorEvenness', 35)">
+                {{ t.percentInt(sp.colorEvenness) }}
+              </span>
+            </div>
+            <input
+              id="pc-mask-ue-color"
+              type="range"
+              min="0"
+              max="100"
+              step="1"
+              [value]="sp.colorEvenness"
+              [disabled]="!editor.writable()"
+              (pointerdown)="editor.beginGesture()"
+              (pointerup)="editor.commitGesture()"
+              (pointercancel)="editor.commitGesture()"
+              (input)="onSkinSmoothInput('colorEvenness', $event)"
+              (dblclick)="resetSkinSmooth('colorEvenness', 35)"
+            />
+          </div>
+
+          <div class="slider-row">
+            <div class="slider-meta">
+              <label
+                for="pc-mask-ue-smooth"
+                [title]="t.doubleClickReset"
+                (dblclick)="resetSkinSmooth('smoothness', 24)"
+              >
+                {{ t.maskUnderEyeSmooth }}
+              </label>
+              <span class="val" (dblclick)="resetSkinSmooth('smoothness', 24)">
+                {{ t.percentInt(sp.smoothness) }}
+              </span>
+            </div>
+            <input
+              id="pc-mask-ue-smooth"
+              type="range"
+              min="0"
+              max="100"
+              step="1"
+              [value]="sp.smoothness"
+              [disabled]="!editor.writable()"
+              (pointerdown)="editor.beginGesture()"
+              (pointerup)="editor.commitGesture()"
+              (pointercancel)="editor.commitGesture()"
+              (input)="onSkinSmoothInput('smoothness', $event)"
+              (dblclick)="resetSkinSmooth('smoothness', 24)"
+            />
+          </div>
+
+          <div class="slider-row">
+            <div class="slider-meta">
+              <label
+                for="pc-mask-ue-tex"
+                [title]="t.doubleClickReset"
+                (dblclick)="resetSkinSmooth('texturePreserve', 75)"
+              >
+                {{ t.maskUnderEyeTexture }}
+              </label>
+              <span class="val" (dblclick)="resetSkinSmooth('texturePreserve', 75)">
+                {{ t.percentInt(sp.texturePreserve) }}
+              </span>
+            </div>
+            <input
+              id="pc-mask-ue-tex"
+              type="range"
+              min="0"
+              max="100"
+              step="1"
+              [value]="sp.texturePreserve"
+              [disabled]="!editor.writable()"
+              (pointerdown)="editor.beginGesture()"
+              (pointerup)="editor.commitGesture()"
+              (pointercancel)="editor.commitGesture()"
+              (input)="onSkinSmoothInput('texturePreserve', $event)"
+              (dblclick)="resetSkinSmooth('texturePreserve', 75)"
             />
           </div>
         </div>

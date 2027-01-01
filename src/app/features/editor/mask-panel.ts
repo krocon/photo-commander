@@ -16,7 +16,14 @@ import type {
 } from '../../core/sidecar/sidecar.models';
 import { Icon } from '../../shared/icon';
 import { KnownOpType, readMaskRange, readMaskShapes, readMaskSubOps } from './action-chain.logic';
-import { clamp, DEFAULT_NEUTRALIZE_WARMTH_PRESERVE, DEFAULT_RANGE_FEATHER } from './edit-math';
+import {
+  clamp,
+  DEFAULT_NEUTRALIZE_WARMTH_PRESERVE,
+  DEFAULT_RANGE_FEATHER,
+  DEFAULT_SKIN_EDGE_PROTECT,
+  DEFAULT_SKIN_RADIUS,
+  DEFAULT_SKIN_TEXTURE_PRESERVE,
+} from './edit-math';
 import { EDITOR_TEXTS } from './editor-texts';
 import { EditorStore } from './editor.store';
 
@@ -154,7 +161,34 @@ export class MaskPanel {
   protected readonly isEyesMask = computed(
     () => this.activeRole() === 'eyes' && this.activeRetouchRole() !== 'iris',
   );
-  protected readonly isSpecializedMask = computed(() => this.isTeethMask() || this.isEyesMask());
+  protected readonly isSkinMask = computed(() => this.activeRetouchRole() === 'skin');
+  protected readonly isUnderEyesMask = computed(() => this.activeRetouchRole() === 'underEyes');
+  protected readonly isSpecializedMask = computed(
+    () => this.isTeethMask() || this.isEyesMask() || this.isSkinMask() || this.isUnderEyesMask(),
+  );
+
+  protected readonly skinSmoothParams = computed(() => {
+    const m = this.activeMask();
+    const sub = m ? readMaskSubOps(m).find((s) => s.op === 'skinSmooth') : undefined;
+    const p = sub?.params ?? {};
+    const n = (k: string, d: number) =>
+      typeof p[k] === 'number' && Number.isFinite(p[k]) ? p[k] : d;
+    return {
+      smoothness: n('smoothness', 0),
+      texturePreserve: n('texturePreserve', DEFAULT_SKIN_TEXTURE_PRESERVE),
+      colorEvenness: n('colorEvenness', 0),
+      shineReduce: n('shineReduce', 0),
+      radius: n('radius', DEFAULT_SKIN_RADIUS),
+      edgeProtect: n('edgeProtect', DEFAULT_SKIN_EDGE_PROTECT),
+    };
+  });
+
+  protected readonly underEyeShadows = computed(() => {
+    const m = this.activeMask();
+    const sub = m ? readMaskSubOps(m).find((s) => s.op === 'shadows') : undefined;
+    const v = sub?.params['value'];
+    return typeof v === 'number' && Number.isFinite(v) ? v : 0;
+  });
 
   protected readonly eyeClarityAmount = computed(() => {
     const m = this.activeMask();
@@ -236,6 +270,8 @@ export class MaskPanel {
         ? this.t.maskDefaultIrisLabel
         : this.t.maskDefaultEyesLabel;
     }
+    if (op.params['retouchRole'] === 'skin') return this.t.maskDefaultSkinLabel;
+    if (op.params['retouchRole'] === 'underEyes') return this.t.maskDefaultUnderEyesLabel;
     return this.t.maskDefaultLabel(index + 1);
   }
 
@@ -346,6 +382,50 @@ export class MaskPanel {
     const m = this.activeMask();
     if (!m || !this.editor.writable()) return;
     this.editor.updateMaskSubOp(m.id, 'sharpen', { amount: 25, radius: 0.7 });
+  }
+
+  protected onSkinSmoothInput(
+    key:
+      'smoothness' | 'texturePreserve' | 'colorEvenness' | 'shineReduce' | 'radius' | 'edgeProtect',
+    event: Event,
+  ): void {
+    const m = this.activeMask();
+    const raw = Number((event.target as HTMLInputElement).value);
+    if (!m || !Number.isFinite(raw)) return;
+    const cur = this.skinSmoothParams();
+    this.editor.updateMaskSubOp(m.id, 'skinSmooth', { ...cur, [key]: raw });
+  }
+
+  protected resetSkinSmooth(
+    key:
+      'smoothness' | 'texturePreserve' | 'colorEvenness' | 'shineReduce' | 'radius' | 'edgeProtect',
+    fallback: number,
+  ): void {
+    const m = this.activeMask();
+    if (!m || !this.editor.writable()) return;
+    const cur = this.skinSmoothParams();
+    this.editor.updateMaskSubOp(m.id, 'skinSmooth', { ...cur, [key]: fallback });
+  }
+
+  protected onUnderEyeBrightenInput(event: Event): void {
+    const m = this.activeMask();
+    const raw = Number((event.target as HTMLInputElement).value);
+    if (!m || !Number.isFinite(raw)) return;
+    const shadowsVal = clamp(Math.round(raw), 0, 60);
+    this.editor.updateMaskSubOp(m.id, 'shadows', { value: shadowsVal });
+    const np = this.neutralizeParams();
+    this.editor.updateMaskSubOp(m.id, 'neutralize', {
+      ...np,
+      lift: clamp(Math.round(shadowsVal * 0.8), 0, 60),
+    });
+  }
+
+  protected resetUnderEyeBrighten(): void {
+    const m = this.activeMask();
+    if (!m || !this.editor.writable()) return;
+    this.editor.updateMaskSubOp(m.id, 'shadows', { value: 22 });
+    const np = this.neutralizeParams();
+    this.editor.updateMaskSubOp(m.id, 'neutralize', { ...np, lift: 18 });
   }
 
   protected localSliderValue(def: LocalSliderDef): number {

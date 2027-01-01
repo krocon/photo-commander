@@ -61,6 +61,8 @@ export const EDITOR_TEXTS_DE: Translation<EditorTextsEn> = {
 
   maskAutoTeeth: 'Zähne auto',
   maskAutoEyes: 'Augen auto',
+  maskAutoSkin: 'Haut auto',
+  maskAutoUnderEyes: 'Augenringe auto',
   maskAddTeeth: 'Zähne (Klick)',
   maskAddEyes: 'Augen (Klick)',
   maskAddBrush: 'Pinsel',
@@ -69,6 +71,8 @@ export const EDITOR_TEXTS_DE: Translation<EditorTextsEn> = {
   maskDefaultTeethLabel: 'Zähne aufhellen',
   maskDefaultEyesLabel: 'Augen aufhellen',
   maskDefaultIrisLabel: 'Iris-Klarheit',
+  maskDefaultSkinLabel: 'Haut glätten',
+  maskDefaultUnderEyesLabel: 'Augenringe reduzieren',
   maskDefaultLabel: (n) => `Maske ${num(n)}`,
   maskEmpty:
     'Noch keine Masken. Zähne oder Augen automatisch erkennen oder oben ein Werkzeug wählen.',
@@ -98,6 +102,16 @@ export const EDITOR_TEXTS_DE: Translation<EditorTextsEn> = {
   maskEyesLift: 'Aufhellen',
   maskEyesClarity: 'Iris-Klarheit',
   maskEyesWarmth: 'Lichtstimmung erhalten',
+  maskSkinSmoothness: 'Haut glätten',
+  maskSkinTexture: 'Poren erhalten',
+  maskSkinColorEven: 'Hautton ausgleichen',
+  maskSkinShine: 'Glanz reduzieren',
+  maskSkinEdgeProtect: 'Kantenschutz',
+  maskSkinRadius: 'Radius',
+  maskUnderEyeBrighten: 'Augenringe aufhellen',
+  maskUnderEyeColorEven: 'Farbausgleich',
+  maskUnderEyeSmooth: 'Glättung',
+  maskUnderEyeTexture: 'Poren erhalten',
   maskMoreAdjustments: 'Weitere Regler',
   maskRangeGate: 'Farb- & Helligkeitsbereich',
   maskRangeLMin: 'Helligkeit Min.',
@@ -125,6 +139,10 @@ export const EDITOR_TEXTS_DE: Translation<EditorTextsEn> = {
     'Keine lächelnden Zähne erkannt – nutze „+ Zähne (Klick)“ zur manuellen Auswahl.',
   maskAutoEyesNoneFound:
     'Keine offenen Augen erkannt – nutze „+ Augen (Klick)“ zur manuellen Auswahl.',
+  maskAutoSkinNoneFound:
+    'Kein Gesicht für Hautglättung erkannt – nutze „+ Pinsel“ zur manuellen Auswahl.',
+  maskAutoUnderEyesNoneFound:
+    'Kein Gesicht für Augenringe erkannt – nutze „+ Pinsel“ zur manuellen Auswahl.',
   maskOverlayRegion: 'Interaktives Masken-Overlay',
   maskHandleCenter: 'Maskenmitte verschieben',
   maskHandleRadiusX: 'Horizontalen Radius anpassen',
@@ -224,6 +242,7 @@ export const EDITOR_TEXTS_DE: Translation<EditorTextsEn> = {
     crop: 'Zuschnitt',
     sharpen: 'Schärfen',
     spotHeal: 'Makel entfernen',
+    skinSmooth: 'Haut glätten',
     masked: 'Maske',
   },
 

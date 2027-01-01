@@ -19,6 +19,9 @@ import {
   DEFAULT_MONO_GREEN,
   DEFAULT_MONO_RED,
   DEFAULT_NEUTRALIZE_WARMTH_PRESERVE,
+  DEFAULT_SKIN_EDGE_PROTECT,
+  DEFAULT_SKIN_RADIUS,
+  DEFAULT_SKIN_TEXTURE_PRESERVE,
   isIdentityCurve,
   parseCurveChannel,
 } from './edit-math';
@@ -42,6 +45,7 @@ export const KNOWN_OPS = [
   'crop',
   'sharpen',
   'spotHeal',
+  'skinSmooth',
   'masked',
 ] as const;
 
@@ -112,6 +116,15 @@ export function defaultParams(op: KnownOpType): Record<string, unknown> {
       return { amount: 0, radius: 1.0 };
     case 'spotHeal':
       return { spots: [] };
+    case 'skinSmooth':
+      return {
+        smoothness: 0,
+        texturePreserve: DEFAULT_SKIN_TEXTURE_PRESERVE,
+        colorEvenness: 0,
+        shineReduce: 0,
+        radius: DEFAULT_SKIN_RADIUS,
+        edgeProtect: DEFAULT_SKIN_EDGE_PROTECT,
+      };
     case 'masked':
       return {
         role: 'custom',
@@ -163,6 +176,8 @@ export function isNeutralParams(op: string, params: Record<string, unknown>): bo
       return n('yellowReduce') === 0 && n('redReduce') === 0 && n('lift') === 0;
     case 'spotHeal':
       return !Array.isArray(params['spots']) || params['spots'].length === 0;
+    case 'skinSmooth':
+      return n('smoothness') === 0 && n('colorEvenness') === 0 && n('shineReduce') === 0;
     case 'monochrome':
     case 'rotate':
     case 'masked':
@@ -593,7 +608,11 @@ export function upsertMaskSubOp(
     const subs = readMaskSubOps(op);
     const idx = subs.findIndex((s) => s.op === subOpType);
     const neutral = isNeutralParams(subOpType, params);
-    const keepNeutralTeeth = op.params['role'] === 'teeth' && subOpType === 'neutralize';
+    const keepNeutralTeeth =
+      (op.params['role'] === 'teeth' && subOpType === 'neutralize') ||
+      (op.params['retouchRole'] === 'skin' && subOpType === 'skinSmooth') ||
+      (op.params['retouchRole'] === 'underEyes' &&
+        (subOpType === 'skinSmooth' || subOpType === 'neutralize'));
 
     let nextSubs: EditOp[];
     if (idx >= 0) {
