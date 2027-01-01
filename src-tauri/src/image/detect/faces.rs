@@ -44,6 +44,12 @@ pub(crate) const RIGHT_EYE: [usize; 16] = [
 pub(crate) const LEFT_EYE: [usize; 16] = [
     263, 466, 388, 387, 386, 385, 384, 398, 362, 382, 381, 380, 374, 373, 390, 249,
 ];
+pub(crate) const FACE_OVAL: [usize; 36] = [
+    10, 338, 297, 332, 284, 251, 389, 356, 454, 323, 361, 288, 397, 365, 379, 378, 400, 377, 152,
+    148, 176, 149, 150, 136, 172, 58, 132, 93, 234, 127, 162, 21, 54, 103, 67, 109,
+];
+pub(crate) const RIGHT_EYEBROW: [usize; 10] = [70, 63, 105, 66, 107, 55, 65, 52, 53, 46];
+pub(crate) const LEFT_EYEBROW: [usize; 10] = [300, 293, 334, 296, 336, 285, 295, 282, 283, 276];
 /// Clean cheek & mid-forehead landmarks used to calibrate per-face Oklab skin tone (`A71`).
 const SKIN_SAMPLE_INDICES: [usize; 24] = [
     116, 117, 118, 123, 50, 101, 205, 187, // right cheek

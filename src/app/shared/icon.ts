@@ -75,6 +75,7 @@ const PATHS = {
   gradient: 'M4 5h16v14H4zM4 10h16M4 14h16',
   sparkle:
     'M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8zM19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8z',
+  heal: 'M14.8 4.2a3.5 3.5 0 0 1 5 5l-10.6 10.6a3.5 3.5 0 0 1-5-5zM9.5 9.5l5 5M12 8.5v.1M8.5 12v.1M15.5 12v.1M12 15.5v.1',
 } as const;
 
 export type IconName = keyof typeof PATHS;

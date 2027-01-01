@@ -129,7 +129,24 @@ export interface NeutralizeOpParams {
   readonly lift?: number;
 }
 
-export type MaskTarget = 'teeth' | 'eyes' | 'iris';
+export type SpotHealMode = 'heal' | 'clone';
+
+export interface SpotHealEntry {
+  readonly id: string;
+  readonly enabled?: boolean;
+  readonly mode?: SpotHealMode;
+  readonly target: readonly [number, number];
+  readonly source: readonly [number, number];
+  readonly radius: number;
+  readonly feather?: number;
+  readonly opacity?: number;
+}
+
+export interface SpotHealOpParams {
+  readonly spots: readonly SpotHealEntry[];
+}
+
+export type MaskTarget = 'teeth' | 'eyes' | 'iris' | 'blemishes';
 export type DetectMasksMethod = 'seed' | 'autoFace';
 
 export interface MaskSeedPoint {

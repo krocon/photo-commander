@@ -364,6 +364,47 @@ export class FakeSidecarApi extends SidecarApi {
     const seeds = request.seeds && request.seeds.length > 0 ? request.seeds : [{ x: 0.5, y: 0.5 }];
     const method = request.seeds && request.seeds.length > 0 ? 'seed' : 'autoFace';
 
+    if (request.target === 'blemishes') {
+      const regions = seeds.map((s, idx) => {
+        const radius = 0.015;
+        const sx = s.x > 0.5 ? Math.max(0.05, s.x - 0.04) : Math.min(0.95, s.x + 0.04);
+        const sy = s.y;
+        return {
+          id: `blemish_${idx + 1}`,
+          label: idx === 0 ? 'Spot' : `Spot ${idx + 1}`,
+          confidence: 0.9,
+          bounds: {
+            x: Math.max(0, s.x - radius),
+            y: Math.max(0, s.y - radius),
+            width: radius * 2,
+            height: radius * 2,
+          },
+          shape: {
+            id: `sp_${idx + 1}`,
+            enabled: true,
+            mode: 'heal',
+            target: [s.x, s.y],
+            source: [sx, sy],
+            radius,
+            feather: 0.35,
+            opacity: 100,
+          },
+          range: {},
+          floorB: 0,
+        };
+      });
+      const suggestedOp: EditOp = {
+        id: 'op_spot_heal_1',
+        op: 'spotHeal',
+        enabled: true,
+        label: 'Spot heal',
+        params: {
+          spots: regions.map((r) => r.shape),
+        },
+      };
+      return Promise.resolve({ method, regions, suggestedOp, suggestedOps: [suggestedOp] });
+    }
+
     if (request.target === 'eyes' || request.target === 'iris') {
       const isIris = request.target === 'iris';
       const regions = seeds.map((s, idx) => {

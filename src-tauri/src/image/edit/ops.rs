@@ -32,6 +32,49 @@ pub const DEFAULT_BRUSH_SOFTNESS: f32 = 0.5;
 pub const DEFAULT_RADIAL_FEATHER: f32 = 0.5;
 pub const DEFAULT_RANGE_FEATHER: f32 = 0.05;
 
+/// Validation limits for [`TypedOp::SpotHeal`] (Design 010 §3.2).
+pub const MAX_SPOT_HEAL_SPOTS: usize = 64;
+pub const DEFAULT_SPOT_FEATHER: f32 = 0.35;
+pub const DEFAULT_SPOT_OPACITY: f32 = 100.0;
+
+/// Patch reconstruction mode for [`SpotHealEntry`] (`A72`, Design 010 §3.2).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum SpotHealMode {
+    Heal,
+    Clone,
+}
+
+impl SpotHealMode {
+    pub fn parse(s: &str) -> Option<Self> {
+        match s {
+            "heal" => Some(Self::Heal),
+            "clone" => Some(Self::Clone),
+            _ => None,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Heal => "heal",
+            Self::Clone => "clone",
+        }
+    }
+}
+
+/// Single spot-healing or cloning patch entry inside [`TypedOp::SpotHeal`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct SpotHealEntry {
+    pub id: String,
+    pub enabled: bool,
+    pub mode: SpotHealMode,
+    pub target: [f32; 2],
+    pub source: [f32; 2],
+    pub radius: f32,
+    pub feather: f32,
+    pub opacity: f32,
+}
+
 /// Optional UI workflow role attached to a [`TypedOp::Masked`] (`E36`; excluded from `editHash`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -302,6 +345,9 @@ pub enum TypedOp {
         amount: f32,
         radius: f32,
     },
+    SpotHeal {
+        spots: Vec<SpotHealEntry>,
+    },
     Masked {
         role: Option<MaskRole>,
         retouch_role: Option<String>,
@@ -349,16 +395,21 @@ impl TypedOp {
             Self::Flip { .. } => "flip",
             Self::Crop { .. } => "crop",
             Self::Sharpen { .. } => "sharpen",
+            Self::SpotHeal { .. } => "spotHeal",
             Self::Masked { .. } => "masked",
             Self::Unknown(raw) => &raw.op,
         }
     }
 
-    /// Returns `true` when this op is allowed inside `masked.ops` (Design 009 §3.3).
+    /// Returns `true` when this op is allowed inside `masked.ops` (Design 009 §3.3, Design 010 §3.2).
     pub fn is_allowed_in_mask(&self) -> bool {
         !matches!(
             self,
-            Self::Crop { .. } | Self::Rotate { .. } | Self::Flip { .. } | Self::Masked { .. }
+            Self::Crop { .. }
+                | Self::Rotate { .. }
+                | Self::Flip { .. }
+                | Self::Masked { .. }
+                | Self::SpotHeal { .. }
         )
     }
 
@@ -449,6 +500,27 @@ impl TypedOp {
             Self::Sharpen { amount, radius } => {
                 check_range("sharpen.amount", *amount, 0.0, 100.0)?;
                 check_range("sharpen.radius", *radius, 0.5, 3.0)?;
+            }
+            Self::SpotHeal { spots } => {
+                if spots.len() > MAX_SPOT_HEAL_SPOTS {
+                    return Err(invalid(format!(
+                        "spotHeal.spots may contain at most {MAX_SPOT_HEAL_SPOTS} entries (got {})",
+                        spots.len()
+                    )));
+                }
+                for (i, spot) in spots.iter().enumerate() {
+                    let ctx = format!("spotHeal.spots[{i}]");
+                    if spot.id.trim().is_empty() {
+                        return Err(invalid(format!("{ctx}.id must not be empty")));
+                    }
+                    check_range(&format!("{ctx}.target[0]"), spot.target[0], -0.25, 1.25)?;
+                    check_range(&format!("{ctx}.target[1]"), spot.target[1], -0.25, 1.25)?;
+                    check_range(&format!("{ctx}.source[0]"), spot.source[0], -0.25, 1.25)?;
+                    check_range(&format!("{ctx}.source[1]"), spot.source[1], -0.25, 1.25)?;
+                    check_range(&format!("{ctx}.radius"), spot.radius, 0.001, 0.15)?;
+                    check_range(&format!("{ctx}.feather"), spot.feather, 0.0, 1.0)?;
+                    check_range(&format!("{ctx}.opacity"), spot.opacity, 0.0, 100.0)?;
+                }
             }
             Self::Masked {
                 retouch_role,
@@ -617,6 +689,29 @@ impl TypedOp {
                 "op": "sharpen",
                 "params": { "amount": z(*amount), "radius": z(*radius) }
             }),
+            Self::SpotHeal { spots } => {
+                let active: Vec<Value> = spots
+                    .iter()
+                    .filter(|s| s.enabled && s.opacity > 0.0)
+                    .map(|s| {
+                        serde_json::json!({
+                            "mode": s.mode.as_str(),
+                            "target": [z(s.target[0]), z(s.target[1])],
+                            "source": [z(s.source[0]), z(s.source[1])],
+                            "radius": z(s.radius),
+                            "feather": z(s.feather),
+                            "opacity": z(s.opacity),
+                        })
+                    })
+                    .collect();
+                if active.is_empty() {
+                    return None;
+                }
+                serde_json::json!({
+                    "op": "spotHeal",
+                    "params": { "spots": active }
+                })
+            }
             Self::Masked {
                 opacity,
                 invert,
@@ -686,6 +781,7 @@ pub fn is_known_op(name: &str) -> bool {
             | "flip"
             | "crop"
             | "sharpen"
+            | "spotHeal"
             | "masked"
     )
 }
@@ -788,8 +884,9 @@ pub fn parse_op(raw: &sidecar::EditOp) -> Result<ParsedOp, FsError> {
             amount: req_f32(obj, "sharpen", "amount")?,
             radius: req_f32(obj, "sharpen", "radius")?,
         },
+        "spotHeal" => parse_spot_heal_params(obj)?,
         "masked" => parse_masked_params(obj)?,
-        _ => unreachable!("is_known_op matched all 18 operations"),
+        _ => unreachable!("is_known_op matched all known operations"),
     };
 
     kind.validate()?;
@@ -1132,6 +1229,66 @@ fn parse_oklab_range(obj: &Map<String, Value>) -> Result<Option<OklabRange>, FsE
         a: parse_range_band(range_obj, "a")?,
         b: parse_range_band(range_obj, "b")?,
     }))
+}
+
+fn parse_point2(obj: &Map<String, Value>, ctx: &str, field: &str) -> Result<[f32; 2], FsError> {
+    let pair = obj
+        .get(field)
+        .and_then(Value::as_array)
+        .filter(|a| a.len() == 2)
+        .ok_or_else(|| invalid(format!("{ctx}.{field} must be a [x, y] pair")))?;
+    Ok([
+        value_as_f32(&pair[0], ctx, field)?,
+        value_as_f32(&pair[1], ctx, field)?,
+    ])
+}
+
+fn parse_spot_heal_params(obj: &Map<String, Value>) -> Result<TypedOp, FsError> {
+    let arr = obj
+        .get("spots")
+        .and_then(Value::as_array)
+        .ok_or_else(|| invalid("spotHeal.spots must be an array"))?;
+    if arr.len() > MAX_SPOT_HEAL_SPOTS {
+        return Err(invalid(format!(
+            "spotHeal.spots may contain at most {MAX_SPOT_HEAL_SPOTS} entries (got {})",
+            arr.len()
+        )));
+    }
+    let mut spots = Vec::with_capacity(arr.len());
+    for (i, item) in arr.iter().enumerate() {
+        let ctx = format!("spotHeal.spots[{i}]");
+        let s = item
+            .as_object()
+            .ok_or_else(|| invalid(format!("{ctx} must be an object")))?;
+        let id = s
+            .get("id")
+            .and_then(Value::as_str)
+            .ok_or_else(|| invalid(format!("{ctx}.id is required")))?
+            .to_owned();
+        let enabled = opt_bool(s, &ctx, "enabled", true)?;
+        let mode = match s.get("mode") {
+            None | Some(Value::Null) => SpotHealMode::Heal,
+            Some(Value::String(m)) => SpotHealMode::parse(m)
+                .ok_or_else(|| invalid(format!("{ctx}.mode has unknown value {m:?}")))?,
+            Some(_) => return Err(invalid(format!("{ctx}.mode must be a string"))),
+        };
+        let target = parse_point2(s, &ctx, "target")?;
+        let source = parse_point2(s, &ctx, "source")?;
+        let radius = req_f32(s, &ctx, "radius")?;
+        let feather = opt_f32(s, &ctx, "feather", DEFAULT_SPOT_FEATHER)?;
+        let opacity = opt_f32(s, &ctx, "opacity", DEFAULT_SPOT_OPACITY)?;
+        spots.push(SpotHealEntry {
+            id,
+            enabled,
+            mode,
+            target,
+            source,
+            radius,
+            feather,
+            opacity,
+        });
+    }
+    Ok(TypedOp::SpotHeal { spots })
 }
 
 fn parse_masked_params(obj: &Map<String, Value>) -> Result<TypedOp, FsError> {
@@ -1871,5 +2028,107 @@ mod tests {
             }),
         );
         assert!(known_edit_hash(&[pure_range]).is_some());
+    }
+
+    #[test]
+    fn parses_validates_and_hashes_spot_heal_ops() {
+        let valid = raw_op(
+            "sh1",
+            "spotHeal",
+            true,
+            json!({
+                "spots": [
+                    {
+                        "id": "sp_1",
+                        "target": [0.5, 0.5],
+                        "source": [0.35, 0.5],
+                        "radius": 0.02
+                    },
+                    {
+                        "id": "sp_2",
+                        "enabled": false,
+                        "mode": "clone",
+                        "target": [0.2, 0.2],
+                        "source": [0.8, 0.8],
+                        "radius": 0.05,
+                        "feather": 0.5,
+                        "opacity": 80
+                    }
+                ]
+            }),
+        );
+        let parsed = parse_op(&valid).expect("valid spotHeal op");
+        assert!(parsed.kind.is_known());
+        assert!(!parsed.kind.is_allowed_in_mask());
+        let h1 = known_edit_hash(std::slice::from_ref(&valid)).expect("active spot hashes");
+
+        // Changing UI-only spot.id does not alter editHash; empty/disabled spots hash to None.
+        let renamed = raw_op(
+            "sh_other",
+            "spotHeal",
+            true,
+            json!({
+                "spots": [
+                    {
+                        "id": "different_id",
+                        "mode": "heal",
+                        "target": [0.5, 0.5],
+                        "source": [0.35, 0.5],
+                        "radius": 0.02,
+                        "feather": 0.35,
+                        "opacity": 100
+                    }
+                ]
+            }),
+        );
+        assert_eq!(known_edit_hash(&[renamed]).unwrap(), h1);
+        let empty = raw_op("sh0", "spotHeal", true, json!({ "spots": [] }));
+        assert_eq!(known_edit_hash(&[empty]), None);
+
+        // Forbidden inside masked.ops (Design 010 §3.2)
+        let inside_mask = raw_op(
+            "m_bad_spot",
+            "masked",
+            true,
+            json!({
+                "mask": { "shapes": [{ "id": "s1", "kind": "radial", "cx": 0.5, "cy": 0.5, "rx": 0.2, "ry": 0.2 }] },
+                "ops": [{ "id": "sub1", "op": "spotHeal", "enabled": true, "params": { "spots": [] } }]
+            }),
+        );
+        assert_eq!(
+            parse_op(&inside_mask).unwrap_err().code,
+            FsErrorCode::InvalidSidecar
+        );
+
+        // Reject invalid radius, mode, empty id, > 64 spots.
+        let bad_cases = [
+            json!({ "spots": [{ "id": "", "target": [0.5, 0.5], "source": [0.4, 0.4], "radius": 0.02 }] }),
+            json!({ "spots": [{ "id": "s1", "mode": "magic", "target": [0.5, 0.5], "source": [0.4, 0.4], "radius": 0.02 }] }),
+            json!({ "spots": [{ "id": "s1", "target": [0.5, 0.5], "source": [0.4, 0.4], "radius": 0.25 }] }),
+            json!({ "spots": [{ "id": "s1", "target": [2.0, 0.5], "source": [0.4, 0.4], "radius": 0.02 }] }),
+            json!({ "spots": [{ "id": "s1", "target": [0.5, 0.5], "source": [0.4, 0.4], "radius": 0.02, "opacity": 120 }] }),
+        ];
+        for p in bad_cases {
+            assert_eq!(
+                parse_op(&raw_op("bad", "spotHeal", true, p))
+                    .unwrap_err()
+                    .code,
+                FsErrorCode::InvalidSidecar
+            );
+        }
+        let too_many: Vec<Value> = (0..65)
+            .map(|i| json!({ "id": format!("s{i}"), "target": [0.5, 0.5], "source": [0.4, 0.4], "radius": 0.02 }))
+            .collect();
+        assert_eq!(
+            parse_op(&raw_op(
+                "many",
+                "spotHeal",
+                true,
+                json!({ "spots": too_many })
+            ))
+            .unwrap_err()
+            .code,
+            FsErrorCode::InvalidSidecar
+        );
     }
 }

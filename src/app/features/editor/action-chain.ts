@@ -114,6 +114,11 @@ export class ActionChain {
         return this.t.sharpenSummary(num('amount'), num('radius', 1));
       case 'neutralize':
         return `${this.t.percentInt(num('yellowReduce'))} · ${this.t.signedInt(num('lift'))}`;
+      case 'spotHeal': {
+        const spots = p['spots'];
+        const count = Array.isArray(spots) ? spots.length : 0;
+        return this.t.spotCount(count);
+      }
       case 'masked': {
         const shapes = (p['mask'] as { shapes?: unknown[] } | undefined)?.shapes;
         const count = Array.isArray(shapes) ? shapes.length : 0;
@@ -130,6 +135,8 @@ export class ActionChain {
     this.editor.selectOp(op.id);
     if (op.op === 'crop') {
       this.editor.openCrop();
+    } else if (op.op === 'spotHeal') {
+      this.editor.openSpotHeal();
     } else if (op.op === 'masked') {
       this.editor.openMasksSection(op.id);
     } else if (isKnownOp(op.op)) {

@@ -334,6 +334,28 @@ async fn handshake_resources_and_read_only_enforcement() {
         "iris"
     );
 
+    // Read-only detect_portrait_masks also supports blemishes (spotHeal, Design 010 M2)
+    let detected_blemishes = mcp
+        .call_tool(
+            "detect_portrait_masks",
+            json!({
+                "scanId": scan_id,
+                "photoId": photo_id,
+                "target": "blemishes",
+                "seeds": [{ "x": 0.5, "y": 0.5 }]
+            }),
+        )
+        .await;
+    assert!(
+        detected_blemishes.get("isError").is_none(),
+        "{detected_blemishes}"
+    );
+    assert_eq!(detected_blemishes["structuredContent"]["method"], "seed");
+    assert_eq!(
+        detected_blemishes["structuredContent"]["suggestedOp"]["op"],
+        "spotHeal"
+    );
+
     // Read-only zero-click detect_portrait_masks (without seeds) works automatically when
     // compiled with `face-detect` (M4) and reports `detection_unavailable` otherwise.
     let auto_detected = mcp

@@ -12,6 +12,7 @@ import type {
   MaskRole,
   MaskShape,
   OklabRange,
+  SpotHealEntry,
 } from '../../core/sidecar/sidecar.models';
 import {
   DEFAULT_MONO_BLUE,
@@ -40,6 +41,7 @@ export const KNOWN_OPS = [
   'flip',
   'crop',
   'sharpen',
+  'spotHeal',
   'masked',
 ] as const;
 
@@ -108,6 +110,8 @@ export function defaultParams(op: KnownOpType): Record<string, unknown> {
       return { x: 0, y: 0, width: 1, height: 1, angle: 0, aspect: 'free' };
     case 'sharpen':
       return { amount: 0, radius: 1.0 };
+    case 'spotHeal':
+      return { spots: [] };
     case 'masked':
       return {
         role: 'custom',
@@ -157,6 +161,8 @@ export function isNeutralParams(op: string, params: Record<string, unknown>): bo
       return n('amount') === 0;
     case 'neutralize':
       return n('yellowReduce') === 0 && n('redReduce') === 0 && n('lift') === 0;
+    case 'spotHeal':
+      return !Array.isArray(params['spots']) || params['spots'].length === 0;
     case 'monochrome':
     case 'rotate':
     case 'masked':
@@ -620,4 +626,121 @@ export function upsertMaskSubOp(
       },
     };
   });
+}
+
+// ---- Spot Heal & Canonical Retouch Ordering helpers (`E41`, `E43`) -------------------------
+
+let spotIdCounter = 0;
+
+/** Generates a unique spot ID (`sp_<base36>`) inside a `spotHeal` op's `spots` array. */
+export function nextSpotId(existing: readonly SpotHealEntry[] = []): string {
+  const used = new Set(existing.map((s) => s.id));
+  for (let i = 0; i < 10_000; i++) {
+    spotIdCounter += 1;
+    const candidate = `sp_${spotIdCounter.toString(36)}`;
+    if (!used.has(candidate)) return candidate;
+  }
+  return `sp_${Date.now().toString(36)}`;
+}
+
+export function readSpots(op: EditOp | null | undefined): readonly SpotHealEntry[] {
+  if (!op || op.op !== 'spotHeal') return [];
+  const raw = op.params['spots'];
+  return Array.isArray(raw) ? (raw as SpotHealEntry[]) : [];
+}
+
+/**
+ * Inserts a newly created retouch op in canonical portrait order (`E41`):
+ * `spotHeal` -> `masked` -> `faceContour` -> later geometry (`crop`).
+ */
+export function insertCanonicalRetouchOp(ops: readonly EditOp[], created: EditOp): EditOp[] {
+  let insertAt = ops.length;
+  if (created.op === 'spotHeal') {
+    const firstLater = ops.findIndex(
+      (o) => o.op === 'masked' || o.op === 'faceContour' || o.op === 'crop',
+    );
+    if (firstLater >= 0) insertAt = firstLater;
+  } else if (created.op === 'masked') {
+    const firstContourOrCrop = ops.findIndex((o) => o.op === 'faceContour' || o.op === 'crop');
+    if (firstContourOrCrop >= 0) insertAt = firstContourOrCrop;
+  } else if (created.op === 'faceContour') {
+    const firstCrop = ops.findIndex((o) => o.op === 'crop');
+    if (firstCrop >= 0) insertAt = firstCrop;
+  }
+  return [...ops.slice(0, insertAt), created, ...ops.slice(insertAt)];
+}
+
+export function appendSpotToChain(
+  ops: readonly EditOp[],
+  spot: SpotHealEntry,
+  label?: string,
+): { readonly ops: EditOp[]; readonly opId: string; readonly spotId: string } {
+  const idx = ops.findIndex((o) => o.op === 'spotHeal');
+  if (idx >= 0) {
+    const existing = ops[idx];
+    const currentSpots = readSpots(existing);
+    if (currentSpots.length >= 64) {
+      return { ops: [...ops], opId: existing.id, spotId: currentSpots.at(-1)?.id ?? spot.id };
+    }
+    const id =
+      spot.id && !currentSpots.some((s) => s.id === spot.id) ? spot.id : nextSpotId(currentSpots);
+    const nextSpot: SpotHealEntry = { ...structuredClone(spot), id };
+    const updated: EditOp = {
+      ...existing,
+      enabled: true,
+      params: { ...existing.params, spots: [...currentSpots, nextSpot] },
+    };
+    return {
+      ops: ops.map((o, i) => (i === idx ? updated : o)),
+      opId: existing.id,
+      spotId: id,
+    };
+  }
+  const spotId = spot.id || nextSpotId();
+  const created: EditOp = {
+    id: nextOpId(ops),
+    op: 'spotHeal',
+    enabled: true,
+    ...(label ? { label } : {}),
+    params: { spots: [{ ...structuredClone(spot), id: spotId }] },
+  };
+  return {
+    ops: insertCanonicalRetouchOp(ops, created),
+    opId: created.id,
+    spotId,
+  };
+}
+
+export function updateSpotInOp(
+  ops: readonly EditOp[],
+  opId: string,
+  spotId: string,
+  patch: Partial<SpotHealEntry>,
+): EditOp[] {
+  return ops.map((o) => {
+    if (o.id !== opId || o.op !== 'spotHeal') return o;
+    const spots = readSpots(o);
+    return {
+      ...o,
+      params: {
+        ...o.params,
+        spots: spots.map((s) => (s.id === spotId ? { ...s, ...structuredClone(patch) } : s)),
+      },
+    };
+  });
+}
+
+export function removeSpotFromOp(ops: readonly EditOp[], opId: string, spotId: string): EditOp[] {
+  const out: EditOp[] = [];
+  for (const o of ops) {
+    if (o.id !== opId || o.op !== 'spotHeal') {
+      out.push(o);
+      continue;
+    }
+    const remaining = readSpots(o).filter((s) => s.id !== spotId);
+    if (remaining.length > 0) {
+      out.push({ ...o, params: { ...o.params, spots: remaining } });
+    }
+  }
+  return out;
 }

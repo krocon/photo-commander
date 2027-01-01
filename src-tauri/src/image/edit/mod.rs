@@ -10,6 +10,7 @@
 pub mod color;
 pub mod curves;
 pub mod geometry;
+pub mod heal;
 pub mod mask;
 pub mod oklab;
 pub mod ops;
@@ -24,7 +25,7 @@ use std::sync::Mutex;
 
 pub use ops::{
     CropAspect, MaskCombineMode, MaskDefinition, MaskRole, MaskShape, MaskShapeKind, OklabRange,
-    OklabRangeBand, is_known_op, known_edit_hash, parse_op,
+    OklabRangeBand, SpotHealEntry, SpotHealMode, is_known_op, known_edit_hash, parse_op,
 };
 
 /// Pixel threshold above which strips are processed across worker threads via `std::thread::scope`.
@@ -272,6 +273,7 @@ pub fn apply_ops(mut img: WorkingImage, ops: &[TypedOp], quality: RenderQuality)
                 ..
             } => geometry::crop(img, *x, *y, *width, *height, *angle, quality),
             TypedOp::Sharpen { amount, radius } => sharpen::sharpen(img, *amount, *radius),
+            TypedOp::SpotHeal { spots } => heal::apply_spot_heal(img, spots),
             TypedOp::Masked {
                 opacity,
                 invert,
@@ -452,6 +454,7 @@ mod tests {
                 warmth_preserve: 40.0,
                 lift: 0.0,
             },
+            TypedOp::SpotHeal { spots: vec![] },
             TypedOp::Masked {
                 role: None,
                 retouch_role: None,

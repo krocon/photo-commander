@@ -12,7 +12,15 @@ describe('gl-pipeline GLSL ES 3.00 safety & fallback', () => {
 
   it('never passes bare integer literals to float GLSL built-ins like smoothstep()', () => {
     expect(Object.keys(GLSL_SHADERS)).toEqual(
-      expect.arrayContaining(['vert', 'point', 'geom', 'sharpen', 'maskShape', 'maskComposite']),
+      expect.arrayContaining([
+        'vert',
+        'point',
+        'geom',
+        'sharpen',
+        'maskShape',
+        'maskComposite',
+        'spotHeal',
+      ]),
     );
     for (const [name, src] of Object.entries(GLSL_SHADERS)) {
       // Every smoothstep(a, b, x) argument that is a numeric literal must contain a decimal point.

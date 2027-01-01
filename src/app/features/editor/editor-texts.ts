@@ -35,7 +35,33 @@ const EN = {
   sectionCurves: 'Tone curve',
   sectionGeometry: 'Geometry',
   sectionDetails: 'Details',
+  sectionSpotHeal: 'Spot heal',
   sectionMasks: 'Masks',
+
+  // Spot heal & blemish removal (E43)
+  spotToolStart: 'Heal spots',
+  spotToolDone: 'Done',
+  spotAutoScan: 'Auto scan',
+  spotPinsToggle: 'Pins',
+  spotModeHeal: 'Heal',
+  spotModeClone: 'Clone',
+  spotSize: 'Spot size',
+  spotFeather: 'Feather',
+  spotOpacity: 'Opacity',
+  spotEmpty: 'No spots yet. Press Q and click a blemish or sensor spot, or run Auto scan.',
+  spotClearAll: 'Clear all',
+  spotDelete: 'Remove spot',
+  spotOverlayRegion: 'Interactive spot heal overlay',
+  spotHandleTarget: (n: number) => `Move spot ${num(n)} target (drag or arrow keys)`,
+  spotHandleSource: (n: number) => `Move spot ${num(n)} source (drag or arrow keys)`,
+  spotHint:
+    'Click blemish to heal · Drag circles to adjust · , / . or Alt+Scroll for size · Shift+Q pins · Esc to finish',
+  spotAutoNoneFound: 'No facial blemishes detected automatically.',
+  spotAutoAdded: (n: number) =>
+    n === 1 ? '1 blemish detected and healed.' : `${num(n)} blemishes detected and healed.`,
+  spotItemLabel: (n: number) => `Spot ${num(n)}`,
+  spotCount: (n: number) => (n === 1 ? '1 spot' : `${num(n)} spots`),
+  spotDefaultOpLabel: 'Spot heal',
 
   // Masks panel & overlay (E35–E39, E42)
   maskAutoTeeth: 'Auto teeth',
@@ -205,6 +231,7 @@ const EN = {
     flip: 'Flip',
     crop: 'Crop',
     sharpen: 'Sharpen',
+    spotHeal: 'Spot heal',
     masked: 'Mask',
   } satisfies Record<KnownOpType, string>,
 

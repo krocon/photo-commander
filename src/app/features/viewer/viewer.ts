@@ -205,6 +205,16 @@ export class Viewer {
         enabled: () => editor.writable(),
         checked: editor.cropMode,
       },
+      'editor.spotHeal': {
+        run: () => editor.toggleSpotHeal(),
+        enabled: () => editor.writable(),
+        checked: editor.spotHealMode,
+      },
+      'editor.spotPins': {
+        run: () => editor.toggleSpotPins(),
+        enabled: () => editor.hasSpots() || editor.spotHealMode(),
+        checked: editor.spotPinsVisible,
+      },
       'editor.masks': {
         run: () => editor.openMasksSection(),
         checked: () => editor.active() && editor.maskSectionOpen(),
@@ -219,12 +229,20 @@ export class Viewer {
         enabled: () => editor.maskOps().length > 0,
       },
       'editor.brushSmaller': {
-        run: () => editor.adjustBrushRadius(-1),
-        enabled: () => editor.maskTool() === 'brushAdd' || editor.maskTool() === 'brushSubtract',
+        run: () =>
+          editor.spotHealMode() ? editor.adjustSpotRadius(-1) : editor.adjustBrushRadius(-1),
+        enabled: () =>
+          editor.spotHealMode() ||
+          editor.maskTool() === 'brushAdd' ||
+          editor.maskTool() === 'brushSubtract',
       },
       'editor.brushLarger': {
-        run: () => editor.adjustBrushRadius(1),
-        enabled: () => editor.maskTool() === 'brushAdd' || editor.maskTool() === 'brushSubtract',
+        run: () =>
+          editor.spotHealMode() ? editor.adjustSpotRadius(1) : editor.adjustBrushRadius(1),
+        enabled: () =>
+          editor.spotHealMode() ||
+          editor.maskTool() === 'brushAdd' ||
+          editor.maskTool() === 'brushSubtract',
       },
       'editor.compare': {
         run: () => editor.toggleCompare(),

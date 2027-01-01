@@ -259,6 +259,24 @@ export class EditorPanel {
     this.editor.updateSlider('monochrome', { ...cur, [channel]: defaults[channel] });
   }
 
+  protected readonly spotSizeUnits = computed(() => Math.round(this.editor.spotRadius() * 1000));
+  protected readonly spotFeatherPct = computed(() => Math.round(this.editor.spotFeather() * 100));
+
+  protected onSpotSizeInput(event: Event): void {
+    const raw = Number((event.target as HTMLInputElement).value);
+    if (Number.isFinite(raw)) this.editor.setSpotRadius(raw / 1000);
+  }
+
+  protected onSpotFeatherInput(event: Event): void {
+    const raw = Number((event.target as HTMLInputElement).value);
+    if (Number.isFinite(raw)) this.editor.setSpotFeather(raw / 100);
+  }
+
+  protected onSpotOpacityInput(event: Event): void {
+    const raw = Number((event.target as HTMLInputElement).value);
+    if (Number.isFinite(raw)) this.editor.setSpotOpacity(raw);
+  }
+
   protected onCurvesChange(params: Record<string, unknown>): void {
     this.editor.updateSlider('curves', params);
   }

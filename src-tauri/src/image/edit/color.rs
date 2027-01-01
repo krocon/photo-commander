@@ -220,6 +220,7 @@ impl PreparedPointOp {
             | TypedOp::Flip { .. }
             | TypedOp::Crop { .. }
             | TypedOp::Sharpen { .. }
+            | TypedOp::SpotHeal { .. }
             | TypedOp::Masked { .. }
             | TypedOp::Unknown(_) => None,
         }

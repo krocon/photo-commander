@@ -365,6 +365,7 @@ export class ViewActions {
     return escStep({
       host: this.actions.host,
       viewer: this.viewer.open(),
+      spotHeal: this.editor.spotHealMode(),
       maskTool: this.editor.maskTool() !== 'none',
       crop: this.editor.cropMode(),
       zoomed: this.viewer.zoomed(),
@@ -378,6 +379,8 @@ export class ViewActions {
 
   private escape(): void {
     switch (this.nextStep()) {
+      case 'spotHeal':
+        return this.editor.exitSpotHeal();
       case 'maskTool':
         return this.editor.exitMaskTool();
       case 'crop':

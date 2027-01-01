@@ -1,7 +1,13 @@
 import { computed, DestroyRef, effect, inject, Injectable, signal, untracked } from '@angular/core';
 import { describeFsError, toFsError } from '../../core/errors/fs-error';
 import { SidecarApi } from '../../core/sidecar/sidecar-api';
-import type { EditOp, MaskShape, OklabRange } from '../../core/sidecar/sidecar.models';
+import type {
+  EditOp,
+  MaskShape,
+  OklabRange,
+  SpotHealEntry,
+  SpotHealMode,
+} from '../../core/sidecar/sidecar.models';
 import { NoticeService } from '../../shared/notices';
 import type { Bins } from '../inspector/histogram-math';
 import { LibraryStore } from '../library/library.store';
@@ -14,29 +20,41 @@ import {
   addOp,
   addRotateStep,
   appendMaskShape,
+  appendSpotToChain,
   cloneOps,
   createMaskedOp,
   defaultParams,
   EditHistory,
+  insertCanonicalRetouchOp,
   isNeutralParams,
   KnownOpType,
   moveOp,
   nextMaskShapeId,
   nextOpId,
+  nextSpotId,
   opsEqual,
   readMaskShapes,
+  readSpots,
   removeMaskShape,
   removeOp,
+  removeSpotFromOp,
   resetAllKnown,
   toggleFlipAxis,
   toggleMaskShape,
   toggleOp,
   updateMaskedOp,
   updateMaskShape,
+  updateSpotInOp,
   upsertFromSlider,
   upsertMaskSubOp,
 } from './action-chain.logic';
-import { clamp, MaskOverlayOptions, MaskOverlayStyle } from './edit-math';
+import {
+  clamp,
+  DEFAULT_SPOT_FEATHER,
+  DEFAULT_SPOT_OPACITY,
+  MaskOverlayOptions,
+  MaskOverlayStyle,
+} from './edit-math';
 import { EDITOR_TEXTS } from './editor-texts';
 
 export type DockTab = 'info' | 'edit' | 'actions';
@@ -46,6 +64,8 @@ export type MaskToolMode =
 
 const MIN_BRUSH_RADIUS = 0.002;
 const MAX_BRUSH_RADIUS = 0.15;
+const MIN_SPOT_RADIUS = 0.002;
+const MAX_SPOT_RADIUS = 0.15;
 const OVERLAY_STYLES: readonly MaskOverlayStyle[] = ['red', 'cyan', 'alpha'];
 
 export interface CropParams {
@@ -115,6 +135,17 @@ export class EditorStore {
   readonly maskDetecting = signal(false);
   readonly hoveredShapeId = signal<string | null>(null);
 
+  // Spot Heal UI & stage tool state (E43)
+  readonly spotSectionOpen = signal(false);
+  readonly spotHealMode = signal(false);
+  readonly spotPinsVisible = signal(true);
+  readonly selectedSpotId = signal<string | null>(null);
+  readonly spotMode = signal<SpotHealMode>('heal');
+  readonly spotRadius = signal(0.015);
+  readonly spotFeather = signal(DEFAULT_SPOT_FEATHER);
+  readonly spotOpacity = signal(DEFAULT_SPOT_OPACITY);
+  readonly spotDetecting = signal(false);
+
   private readonly history = new EditHistory();
   private readonly historyTick = signal(0);
 
@@ -131,6 +162,22 @@ export class EditorStore {
   readonly hasKnownOps = computed(() => this.ops().some((o) => o.op !== '' && o.enabled));
   readonly hasAnyOps = computed(() => this.ops().length > 0);
   readonly maskOps = computed(() => this.ops().filter((o) => o.op === 'masked'));
+  readonly activeSpotOp = computed<EditOp | null>(() => {
+    const sel = this.selectedOpId();
+    const list = this.ops();
+    if (sel) {
+      const found = list.find((o) => o.id === sel && o.op === 'spotHeal');
+      if (found) return found;
+    }
+    return list.find((o) => o.op === 'spotHeal') ?? null;
+  });
+  readonly activeSpots = computed<readonly SpotHealEntry[]>(() => readSpots(this.activeSpotOp()));
+  readonly hasSpots = computed(() => this.activeSpots().length > 0);
+  readonly selectedSpot = computed<SpotHealEntry | null>(() => {
+    const id = this.selectedSpotId();
+    const spots = this.activeSpots();
+    return (id ? spots.find((s) => s.id === id) : undefined) ?? null;
+  });
   readonly activeMask = computed<EditOp | null>(() => {
     const id = this.activeMaskId();
     return id ? (this.ops().find((o) => o.id === id && o.op === 'masked') ?? null) : null;
@@ -292,6 +339,7 @@ export class EditorStore {
     if (!this.viewer.open() || !this.writable()) return;
     if (!this.active()) this.openEditor('edit');
     this.exitMaskTool();
+    this.exitSpotHeal();
     this.viewer.fit();
     this.compareMode.set('off');
     const existing = this.findLastCropOp();
@@ -495,6 +543,7 @@ export class EditorStore {
     if (tool !== 'none') {
       if (!this.writable()) return;
       this.cancelCrop();
+      this.exitSpotHeal();
       this.compareMode.set('off');
     } else {
       this.teethSeedTargetMaskId.set(null);
@@ -854,6 +903,246 @@ export class EditorStore {
     return op ? readMaskShapes(op) : [];
   }
 
+  // ---- Spot Heal CRUD, interactive tool & auto-blemish scan (E41, E43) ----------------------
+
+  openSpotHeal(): void {
+    if (!this.viewer.open() || !this.writable()) return;
+    if (!this.active() || this.dockTab() !== 'edit') this.openEditor('edit');
+    this.cancelCrop();
+    this.exitMaskTool();
+    this.compareMode.set('off');
+    this.spotSectionOpen.set(true);
+    this.spotHealMode.set(true);
+    this.spotPinsVisible.set(true);
+    const existing = this.activeSpotOp();
+    if (existing) {
+      this.selectedOpId.set(existing.id);
+      if (!this.selectedSpotId()) {
+        const last = readSpots(existing).at(-1);
+        if (last) this.selectedSpotId.set(last.id);
+      }
+    }
+  }
+
+  exitSpotHeal(): void {
+    this.spotHealMode.set(false);
+  }
+
+  toggleSpotHeal(): void {
+    if (this.spotHealMode()) this.exitSpotHeal();
+    else this.openSpotHeal();
+  }
+
+  toggleSpotPins(): void {
+    if (!this.viewer.open()) return;
+    this.spotPinsVisible.update((v) => !v);
+  }
+
+  selectSpot(spotId: string | null): void {
+    this.selectedSpotId.set(spotId);
+    const sp = spotId ? this.activeSpots().find((s) => s.id === spotId) : null;
+    if (sp) {
+      this.spotMode.set(sp.mode ?? 'heal');
+      this.spotRadius.set(sp.radius);
+      this.spotFeather.set(sp.feather ?? DEFAULT_SPOT_FEATHER);
+      this.spotOpacity.set(sp.opacity ?? DEFAULT_SPOT_OPACITY);
+    }
+  }
+
+  adjustSpotRadius(direction: -1 | 1): void {
+    const factor = direction > 0 ? 1.25 : 0.8;
+    const next = round4(clamp(this.spotRadius() * factor, MIN_SPOT_RADIUS, MAX_SPOT_RADIUS));
+    this.setSpotRadius(next);
+  }
+
+  setSpotRadius(radius: number): void {
+    if (!Number.isFinite(radius)) return;
+    const clamped = round4(clamp(radius, MIN_SPOT_RADIUS, MAX_SPOT_RADIUS));
+    this.spotRadius.set(clamped);
+    const sel = this.selectedSpotId();
+    if (sel && this.writable()) this.updateSpot(sel, { radius: clamped });
+  }
+
+  setSpotMode(mode: SpotHealMode): void {
+    this.spotMode.set(mode);
+    const sel = this.selectedSpotId();
+    if (sel && this.writable()) this.updateSpot(sel, { mode });
+  }
+
+  setSpotFeather(feather: number): void {
+    if (!Number.isFinite(feather)) return;
+    const clamped = round2(clamp(feather, 0, 1));
+    this.spotFeather.set(clamped);
+    const sel = this.selectedSpotId();
+    if (sel && this.writable()) this.updateSpot(sel, { feather: clamped });
+  }
+
+  setSpotOpacity(opacity: number): void {
+    if (!Number.isFinite(opacity)) return;
+    const clamped = Math.round(clamp(opacity, 0, 100));
+    this.spotOpacity.set(clamped);
+    const sel = this.selectedSpotId();
+    if (sel && this.writable()) this.updateSpot(sel, { opacity: clamped });
+  }
+
+  async addSpotAt(nx: number, ny: number): Promise<void> {
+    if (!this.writable() || this.spotDetecting()) return;
+    const tx = round4(clamp(nx, 0, 1));
+    const ty = round4(clamp(ny, 0, 1));
+    const userRadius = this.spotRadius();
+    let sx = round4(
+      tx > 0.5 ? Math.max(0.02, tx - userRadius * 2.4) : Math.min(0.98, tx + userRadius * 2.4),
+    );
+    let sy = ty;
+
+    const scanId = this.loadedScanId ?? this.photos.opened()?.scanId ?? null;
+    const photoId = this.loadedPhotoId ?? this.viewer.photo()?.id ?? null;
+    if (scanId && photoId) {
+      const existingOp = this.activeSpotOp();
+      const before = this.ops();
+      const cut = existingOp ? before.findIndex((o) => o.id === existingOp.id) : before.length;
+      const opsBefore = cut >= 0 ? before.slice(0, cut) : before;
+      this.spotDetecting.set(true);
+      try {
+        const resp = await this.sidecar.detectPortraitMasks({
+          scanId,
+          photoId,
+          target: 'blemishes',
+          opsBefore,
+          seeds: [{ x: tx, y: ty }],
+        });
+        const firstShape = resp.regions[0]?.shape;
+        const srcArr = firstShape?.['source'];
+        if (
+          Array.isArray(srcArr) &&
+          srcArr.length === 2 &&
+          typeof srcArr[0] === 'number' &&
+          typeof srcArr[1] === 'number'
+        ) {
+          sx = round4(clamp(srcArr[0], -0.2, 1.2));
+          sy = round4(clamp(srcArr[1], -0.2, 1.2));
+        }
+      } catch {
+        // Fallback offset already set so 1-click healing remains instant and resilient.
+      } finally {
+        this.spotDetecting.set(false);
+      }
+    }
+
+    const current = this.ops();
+    const spot: SpotHealEntry = {
+      id: nextSpotId(this.activeSpots()),
+      enabled: true,
+      mode: this.spotMode(),
+      target: [tx, ty],
+      source: [sx, sy],
+      radius: userRadius,
+      feather: this.spotFeather(),
+      opacity: this.spotOpacity(),
+    };
+    const res = appendSpotToChain(current, spot, EDITOR_TEXTS.spotDefaultOpLabel);
+    this.applyDiscreteMutation(current, res.ops, res.opId);
+    this.selectedSpotId.set(res.spotId);
+  }
+
+  async scanBlemishesAuto(): Promise<void> {
+    if (!this.writable() || this.spotDetecting()) return;
+    const scanId = this.loadedScanId ?? this.photos.opened()?.scanId ?? null;
+    const photoId = this.loadedPhotoId ?? this.viewer.photo()?.id ?? null;
+    if (!scanId || !photoId) return;
+
+    const existingOp = this.activeSpotOp();
+    const before = this.ops();
+    const cut = existingOp ? before.findIndex((o) => o.id === existingOp.id) : before.length;
+    const opsBefore = cut >= 0 ? before.slice(0, cut) : before;
+
+    this.spotDetecting.set(true);
+    try {
+      const resp = await this.sidecar.detectPortraitMasks({
+        scanId,
+        photoId,
+        target: 'blemishes',
+        opsBefore,
+      });
+      const detectedSpots = resp.regions.map((r) => r.shape as unknown as SpotHealEntry);
+      if (detectedSpots.length === 0) {
+        this.notices.show(EDITOR_TEXTS.spotAutoNoneFound, 'info');
+        return;
+      }
+
+      const current = this.ops();
+      const targetOp = this.activeSpotOp();
+      let next: EditOp[];
+      let opId: string;
+      let lastSpotId: string | null = null;
+      if (targetOp) {
+        let cur = [...current];
+        opId = targetOp.id;
+        for (const sp of detectedSpots) {
+          const res = appendSpotToChain(cur, sp, EDITOR_TEXTS.spotDefaultOpLabel);
+          cur = res.ops;
+          opId = res.opId;
+          lastSpotId = res.spotId;
+        }
+        next = cur;
+      } else {
+        const created: EditOp = {
+          id: nextOpId(current),
+          op: 'spotHeal',
+          enabled: true,
+          label: EDITOR_TEXTS.spotDefaultOpLabel,
+          params: { spots: structuredClone(detectedSpots) },
+        };
+        next = insertCanonicalRetouchOp(current, created);
+        opId = created.id;
+        lastSpotId = detectedSpots.at(-1)?.id ?? null;
+      }
+      this.applyDiscreteMutation(current, next, opId);
+      this.spotSectionOpen.set(true);
+      this.spotPinsVisible.set(true);
+      this.selectedSpotId.set(lastSpotId);
+      this.notices.show(EDITOR_TEXTS.spotAutoAdded(detectedSpots.length), 'info');
+    } catch (e) {
+      this.notices.show(describeFsError(toFsError(e)), 'error');
+    } finally {
+      this.spotDetecting.set(false);
+    }
+  }
+
+  updateSpot(spotId: string, patch: Partial<SpotHealEntry>): void {
+    const op = this.activeSpotOp();
+    if (!op || !this.writable()) return;
+    const before = this.ops();
+    const next = updateSpotInOp(before, op.id, spotId, patch);
+    this.applyLiveOrDiscreteMutation(before, next, op.id);
+  }
+
+  toggleSpot(spotId: string): void {
+    const spot = this.activeSpots().find((s) => s.id === spotId);
+    if (!spot) return;
+    this.updateSpot(spotId, { enabled: spot.enabled === false });
+  }
+
+  removeSpot(spotId: string): void {
+    const op = this.activeSpotOp();
+    if (!op || !this.writable()) return;
+    const before = this.ops();
+    const next = removeSpotFromOp(before, op.id, spotId);
+    if (this.selectedSpotId() === spotId) {
+      const nextOp = next.find((o) => o.id === op.id);
+      this.selectedSpotId.set(readSpots(nextOp).at(-1)?.id ?? null);
+    }
+    const nextSel = next.some((o) => o.id === op.id) ? op.id : null;
+    this.applyDiscreteMutation(before, next, nextSel);
+  }
+
+  clearAllSpots(): void {
+    const op = this.activeSpotOp();
+    if (!op || !this.writable()) return;
+    this.selectedSpotId.set(null);
+    this.removeStep(op.id);
+  }
+
   selectOp(id: string | null): void {
     this.selectedOpId.set(id);
   }
@@ -966,6 +1255,9 @@ export class EditorStore {
     this.maskOverlayVisible.set(false);
     this.maskDetecting.set(false);
     this.hoveredShapeId.set(null);
+    this.spotHealMode.set(false);
+    this.selectedSpotId.set(null);
+    this.spotDetecting.set(false);
   }
 
   private syncActiveMaskAfterHistory(ops: readonly EditOp[]): void {
@@ -973,6 +1265,13 @@ export class EditorStore {
     if (cur && !ops.some((o) => o.id === cur && o.op === 'masked')) {
       this.activeMaskId.set(null);
       this.exitMaskTool();
+    }
+    const selSpot = this.selectedSpotId();
+    if (
+      selSpot &&
+      !ops.some((o) => o.op === 'spotHeal' && readSpots(o).some((s) => s.id === selSpot))
+    ) {
+      this.selectedSpotId.set(null);
     }
   }
 

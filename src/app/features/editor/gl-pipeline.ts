@@ -40,11 +40,15 @@ import {
   NEUTRALIZE_YELLOW_SCALE,
   ParsedMaskRange,
   ParsedMaskShape,
+  ParsedSpotHealEntry,
   parseMaskSpec,
+  parseSpotHealEntries,
   SHADOWS_EV_PER_UNIT,
   SHADOWS_HI,
   SHADOWS_LO,
   SHARPEN_MAX_STRENGTH,
+  SPOT_RING_RADIUS_SCALE,
+  SPOT_RING_SAMPLES,
   VIBRANCE_SKIN_EDGE,
   VIBRANCE_SKIN_PROTECT,
   whiteBalanceGains,
@@ -60,6 +64,7 @@ export interface RenderedSize {
 
 const MAX_MASK_POINTS_PER_PASS = 64;
 const MAX_CACHED_MASKS = 8;
+const MAX_SPOTS_PER_PASS = 16;
 
 /** Formats a JS number as a valid GLSL ES 3.00 float literal (always includes a decimal point). */
 export function glslFloat(n: number): string {
@@ -496,6 +501,93 @@ void main() {
 }
 `;
 
+// Illumination-matched patch healing & cloning shader (Design 010 §4.1, A72).
+const SPOT_HEAL_FRAG_SRC = `#version 300 es
+precision highp float;
+in vec2 vUv;
+out vec4 outColor;
+uniform sampler2D uTex;
+uniform vec2 uSize;
+uniform vec2 uAspectScale;
+uniform int uInputSrgb;
+uniform int uOutputSrgb;
+uniform int uSpotCount;
+uniform vec4 uSpotCoords[${MAX_SPOTS_PER_PASS}];
+uniform vec4 uSpotParams[${MAX_SPOTS_PER_PASS}];
+${COMMON_GLSL}
+
+vec3 sampleLinear(sampler2D tex, vec2 uv, vec2 size, int isSrgb) {
+  vec2 clamped = clamp(uv, vec2(0.0), vec2(1.0));
+  if (isSrgb == 0) {
+    return max(texture(tex, clamped).rgb, vec3(0.0));
+  }
+  vec2 coord = clamped * size - vec2(0.5);
+  vec2 base = floor(coord);
+  vec2 f = coord - base;
+  ivec2 p0 = ivec2(base);
+  ivec2 maxP = ivec2(size) - ivec2(1);
+  vec3 c00 = srgbToLinear(texelFetch(tex, clamp(p0, ivec2(0), maxP), 0).rgb);
+  vec3 c10 = srgbToLinear(texelFetch(tex, clamp(p0 + ivec2(1, 0), ivec2(0), maxP), 0).rgb);
+  vec3 c01 = srgbToLinear(texelFetch(tex, clamp(p0 + ivec2(0, 1), ivec2(0), maxP), 0).rgb);
+  vec3 c11 = srgbToLinear(texelFetch(tex, clamp(p0 + ivec2(1, 1), ivec2(0), maxP), 0).rgb);
+  return max(mix(mix(c00, c10, f.x), mix(c01, c11, f.x), f.y), vec3(0.0));
+}
+
+void main() {
+  vec3 c = sampleLinear(uTex, vUv, uSize, uInputSrgb);
+  vec2 p = vUv * uAspectScale;
+  vec2 invScale = vec2(1.0) / uAspectScale;
+
+  for (int i = 0; i < ${MAX_SPOTS_PER_PASS}; i++) {
+    if (i >= uSpotCount) break;
+    vec4 sc = uSpotCoords[i];
+    vec4 sp = uSpotParams[i];
+    vec2 dp = p - sc.xy;
+    float r = sp.x;
+    float dist = length(dp);
+    if (dist >= r) continue;
+
+    vec3 srcRgb = sampleLinear(uTex, (sc.zw + dp) * invScale, uSize, uInputSrgb);
+    vec3 patchRgb = srcRgb;
+    if (sp.w < 0.5) {
+      float ringR = ${glslFloat(SPOT_RING_RADIUS_SCALE)} * r;
+      vec3 c0 = vec3(0.0);
+      vec3 cx = vec3(0.0);
+      vec3 cy = vec3(0.0);
+      for (int k = 0; k < ${SPOT_RING_SAMPLES}; k++) {
+        float theta = float(k) * ${glslFloat((Math.PI * 2) / SPOT_RING_SAMPLES)};
+        float ct = cos(theta);
+        float st = sin(theta);
+        vec2 off = vec2(ringR * ct, ringR * st);
+        vec3 tLab = linearRgbToOklab(sampleLinear(uTex, (sc.xy + off) * invScale, uSize, uInputSrgb));
+        vec3 sLab = linearRgbToOklab(sampleLinear(uTex, (sc.zw + off) * invScale, uSize, uInputSrgb));
+        vec3 d = tLab - sLab;
+        c0 += d;
+        cx += d * ct;
+        cy += d * st;
+      }
+      c0 *= ${glslFloat(1 / SPOT_RING_SAMPLES)};
+      float gradScale = 2.0 / (${glslFloat(SPOT_RING_SAMPLES)} * ringR);
+      cx *= gradScale;
+      cy *= gradScale;
+      vec3 sLabP = linearRgbToOklab(srcRgb);
+      vec3 outLab = sLabP + c0 + cx * dp.x + cy * dp.y;
+      outLab.x = max(outLab.x, 0.0);
+      patchRgb = oklabToLinearRgb(outLab);
+    }
+
+    float f = sp.y;
+    float falloff = f <= 1e-6 ? 1.0 : (1.0 - smoothstep(r * (1.0 - f), r, dist));
+    float wEff = clamp(falloff * sp.z, 0.0, 1.0);
+    c = mix(c, patchRgb, wEff);
+  }
+
+  c = max(c, vec3(0.0));
+  if (uOutputSrgb == 1) c = linearToSrgb(c);
+  outColor = vec4(c, 1.0);
+}
+`;
+
 /** Exported for unit-test static validation of GLSL ES 3.00 syntax. */
 export const GLSL_SHADERS = {
   vert: VERT_SRC,
@@ -504,6 +596,7 @@ export const GLSL_SHADERS = {
   sharpen: SHARPEN_FRAG_SRC,
   maskShape: MASK_SHAPE_FRAG_SRC,
   maskComposite: MASK_COMPOSITE_FRAG_SRC,
+  spotHeal: SPOT_HEAL_FRAG_SRC,
 } as const;
 
 interface FboSlot {
@@ -536,6 +629,7 @@ export class GlEditPipeline {
   private readonly sharpenProg: WebGLProgram;
   private readonly maskShapeProg: WebGLProgram;
   private readonly maskCompositeProg: WebGLProgram;
+  private readonly spotHealProg: WebGLProgram;
   private readonly vao: WebGLVertexArrayObject;
   private readonly curveTex: WebGLTexture;
   private readonly dummyMaskTex: WebGLTexture;
@@ -548,6 +642,8 @@ export class GlEditPipeline {
   private maskSlots: (FboSlot | null)[] = [null, null, null, null, null, null];
   private readonly maskCache = new Map<string, CachedMaskEntry>();
   private readonly pointBuf = new Float32Array(MAX_MASK_POINTS_PER_PASS * 2);
+  private readonly spotCoordsBuf = new Float32Array(MAX_SPOTS_PER_PASS * 4);
+  private readonly spotParamsBuf = new Float32Array(MAX_SPOTS_PER_PASS * 4);
   private lost = false;
   private readonly onLost: (e: Event) => void;
 
@@ -567,6 +663,7 @@ export class GlEditPipeline {
     this.sharpenProg = compileProgram(gl, VERT_SRC, SHARPEN_FRAG_SRC);
     this.maskShapeProg = compileProgram(gl, VERT_SRC, MASK_SHAPE_FRAG_SRC);
     this.maskCompositeProg = compileProgram(gl, VERT_SRC, MASK_COMPOSITE_FRAG_SRC);
+    this.spotHealProg = compileProgram(gl, VERT_SRC, SPOT_HEAL_FRAG_SRC);
     const vao = gl.createVertexArray();
     if (!vao) throw new Error('WebGL2 VAO creation failed');
     this.vao = vao;
@@ -939,6 +1036,20 @@ export class GlEditPipeline {
         curTex = dst.slot.tex;
         curSlot = dst.idx;
         curIsSrgb = targetIsSrgb;
+        continue;
+      }
+
+      if (op.op === 'spotHeal') {
+        const entries = parseSpotHealEntries(p);
+        if (entries.length === 0) continue;
+        const batches = batchSpotHealEntries(entries, curW, curH, MAX_SPOTS_PER_PASS);
+        for (const batch of batches) {
+          const dst = pickSlotExcluding(curSlot, -1, curW, curH);
+          this.drawSpotHeal(curTex, dst.slot.fbo, curW, curH, curIsSrgb, targetIsSrgb, batch);
+          curTex = dst.slot.tex;
+          curSlot = dst.idx;
+          curIsSrgb = targetIsSrgb;
+        }
       }
     }
 
@@ -1005,6 +1116,7 @@ export class GlEditPipeline {
     gl.deleteProgram(this.sharpenProg);
     gl.deleteProgram(this.maskShapeProg);
     gl.deleteProgram(this.maskCompositeProg);
+    gl.deleteProgram(this.spotHealProg);
   }
 
   private clearMaskCache(): void {
@@ -1415,6 +1527,49 @@ export class GlEditPipeline {
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
 
+  private drawSpotHeal(
+    srcTex: WebGLTexture,
+    dstFbo: WebGLFramebuffer,
+    w: number,
+    h: number,
+    inputSrgb: boolean,
+    outputSrgb: boolean,
+    spots: readonly ParsedSpotHealEntry[],
+  ): void {
+    const gl = this.gl;
+    const longSide = Math.max(w, h);
+    const sx = w / longSide;
+    const sy = h / longSide;
+    const count = Math.min(spots.length, MAX_SPOTS_PER_PASS);
+    for (let i = 0; i < count; i++) {
+      const s = spots[i];
+      const o = i * 4;
+      this.spotCoordsBuf[o] = s.target[0] * sx;
+      this.spotCoordsBuf[o + 1] = s.target[1] * sy;
+      this.spotCoordsBuf[o + 2] = s.source[0] * sx;
+      this.spotCoordsBuf[o + 3] = s.source[1] * sy;
+      this.spotParamsBuf[o] = s.radius;
+      this.spotParamsBuf[o + 1] = s.feather;
+      this.spotParamsBuf[o + 2] = s.opacity / 100;
+      this.spotParamsBuf[o + 3] = s.mode === 'clone' ? 1 : 0;
+    }
+
+    gl.bindFramebuffer(gl.FRAMEBUFFER, dstFbo);
+    gl.viewport(0, 0, w, h);
+    gl.useProgram(this.spotHealProg);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, srcTex);
+    gl.uniform1i(gl.getUniformLocation(this.spotHealProg, 'uTex'), 0);
+    gl.uniform2f(gl.getUniformLocation(this.spotHealProg, 'uSize'), w, h);
+    gl.uniform2f(gl.getUniformLocation(this.spotHealProg, 'uAspectScale'), sx, sy);
+    gl.uniform1i(gl.getUniformLocation(this.spotHealProg, 'uInputSrgb'), inputSrgb ? 1 : 0);
+    gl.uniform1i(gl.getUniformLocation(this.spotHealProg, 'uOutputSrgb'), outputSrgb ? 1 : 0);
+    gl.uniform1i(gl.getUniformLocation(this.spotHealProg, 'uSpotCount'), count);
+    gl.uniform4fv(gl.getUniformLocation(this.spotHealProg, 'uSpotCoords'), this.spotCoordsBuf);
+    gl.uniform4fv(gl.getUniformLocation(this.spotHealProg, 'uSpotParams'), this.spotParamsBuf);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+  }
+
   private drawGeom(
     srcTex: WebGLTexture,
     dstFbo: WebGLFramebuffer | null,
@@ -1537,6 +1692,52 @@ function packRangeBand(
 ): [number, number, number, number] {
   if (!band) return [0, 0, 0, 0];
   return [band.min !== null ? 1 : 0, band.min ?? 0, band.max !== null ? 1 : 0, band.max ?? 0];
+}
+
+/**
+ * Splits `spots` into minimal sequential batches where no spot's target or source+ring overlaps
+ * any earlier spot's modified target disk in the same batch (exact parity with sequential Rust).
+ */
+function batchSpotHealEntries(
+  spots: readonly ParsedSpotHealEntry[],
+  w: number,
+  h: number,
+  maxPerBatch: number,
+): ParsedSpotHealEntry[][] {
+  const longSide = Math.max(w, h);
+  const sx = w / longSide;
+  const sy = h / longSide;
+  const margin = 2 / longSide;
+  const batches: ParsedSpotHealEntry[][] = [];
+  let cur: ParsedSpotHealEntry[] = [];
+
+  for (const cand of spots) {
+    const cTx = cand.target[0] * sx;
+    const cTy = cand.target[1] * sy;
+    const cSx = cand.source[0] * sx;
+    const cSy = cand.source[1] * sy;
+    const cRing = SPOT_RING_RADIUS_SCALE * cand.radius;
+
+    const conflicts =
+      cur.length >= maxPerBatch ||
+      cur.some((prev) => {
+        const pTx = prev.target[0] * sx;
+        const pTy = prev.target[1] * sy;
+        const limit = cRing + prev.radius + margin;
+        return (
+          Math.hypot(cTx - pTx, cTy - pTy) <= limit || Math.hypot(cSx - pTx, cSy - pTy) <= limit
+        );
+      });
+
+    if (conflicts && cur.length > 0) {
+      batches.push(cur);
+      cur = [cand];
+    } else {
+      cur.push(cand);
+    }
+  }
+  if (cur.length > 0) batches.push(cur);
+  return batches;
 }
 
 function create1x1Tex(

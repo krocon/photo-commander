@@ -111,6 +111,8 @@ export const ACTION_LABELS_DE: Record<string, string> = {
   'viewer.close': 'Zurück zum Raster',
   'editor.toggle': 'Foto bearbeiten',
   'editor.crop': 'Zuschnitt & Begradigen',
+  'editor.spotHeal': 'Makel entfernen (Spot Heal)',
+  'editor.spotPins': 'Spot-Markierungen umschalten',
   'editor.masks': 'Masken',
   'editor.maskOverlay': 'Masken-Overlay umschalten',
   'editor.maskOverlayStyle': 'Masken-Overlay-Farbe wechseln',

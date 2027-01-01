@@ -10,7 +10,7 @@ import {
 import { EDITOR_TEXTS } from '../editor/editor-texts';
 
 /** Image-coordinate ops are excluded by default when pasting edits onto other photos (`E32`, `E40`). */
-const GEOMETRY_OPS = new Set<string>(['crop', 'rotate', 'flip', 'masked']);
+const GEOMETRY_OPS = new Set<string>(['crop', 'rotate', 'flip', 'masked', 'spotHeal']);
 
 export function isGeometryOp(op: string): boolean {
   return GEOMETRY_OPS.has(op);
@@ -83,6 +83,11 @@ export function opDisplaySummary(op: Pick<EditOpTemplate, 'op' | 'params'>): str
       return EDITOR_TEXTS.sharpenSummary(num('amount'), num('radius', 1));
     case 'neutralize':
       return `${EDITOR_TEXTS.percentInt(num('yellowReduce'))} · ${EDITOR_TEXTS.signedInt(num('lift'))}`;
+    case 'spotHeal': {
+      const spots = p['spots'];
+      const count = Array.isArray(spots) ? spots.length : 0;
+      return EDITOR_TEXTS.spotCount(count);
+    }
     case 'masked': {
       const shapes = (p['mask'] as { shapes?: unknown[] } | undefined)?.shapes;
       const count = Array.isArray(shapes) ? shapes.length : 0;

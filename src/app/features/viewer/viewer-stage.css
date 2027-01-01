@@ -127,7 +127,8 @@ app-viewer-stage {
     pointer-events: auto;
   }
 
-  .mask-host {
+  .mask-host,
+  .spot-host {
     position: absolute;
     z-index: 4;
     pointer-events: none;

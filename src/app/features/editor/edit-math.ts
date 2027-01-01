@@ -62,6 +62,11 @@ export const DEFAULT_BRUSH_SOFTNESS = 0.5;
 export const DEFAULT_RADIAL_FEATHER = 0.5;
 export const DEFAULT_RANGE_FEATHER = 0.05;
 
+export const SPOT_RING_SAMPLES = 16;
+export const SPOT_RING_RADIUS_SCALE = 1.05;
+export const DEFAULT_SPOT_FEATHER = 0.35;
+export const DEFAULT_SPOT_OPACITY = 100;
+
 export type RenderQuality = 'fast' | 'high';
 export type MaskOverlayStyle = 'red' | 'cyan' | 'alpha';
 
@@ -686,6 +691,7 @@ function makePointOp(op: EditOp): PointFn | 'spatial' | null {
     case 'flip':
     case 'crop':
     case 'sharpen':
+    case 'spotHeal':
     case 'masked':
       return 'spatial';
     default:
@@ -1083,6 +1089,7 @@ export function parseMaskSpec(params: Record<string, unknown>): ParsedMaskSpec |
       sub.op !== 'crop' &&
       sub.op !== 'rotate' &&
       sub.op !== 'flip' &&
+      sub.op !== 'spotHeal' &&
       sub.op !== 'masked',
   );
 
@@ -1342,6 +1349,251 @@ function transformMaskPlaneGeom(
   return { plane: next, width: out.width, height: out.height };
 }
 
+// ---- Illumination-matched Spot Heal & Clone (Design 010 §4.1, A72) -------------------------
+
+export interface ParsedSpotHealEntry {
+  readonly mode: 'heal' | 'clone';
+  readonly target: readonly [number, number];
+  readonly source: readonly [number, number];
+  readonly radius: number;
+  readonly feather: number;
+  readonly opacity: number;
+}
+
+/** Parses active spots from a `spotHeal` op's `params` (shared with WebGL2). */
+export function parseSpotHealEntries(params: Record<string, unknown>): ParsedSpotHealEntry[] {
+  const raw = params['spots'];
+  if (!Array.isArray(raw)) return [];
+  const out: ParsedSpotHealEntry[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+    const s = item as Record<string, unknown>;
+    if (s['enabled'] === false) continue;
+    const t = s['target'];
+    const src = s['source'];
+    if (
+      !Array.isArray(t) ||
+      t.length !== 2 ||
+      typeof t[0] !== 'number' ||
+      !Number.isFinite(t[0]) ||
+      typeof t[1] !== 'number' ||
+      !Number.isFinite(t[1]) ||
+      !Array.isArray(src) ||
+      src.length !== 2 ||
+      typeof src[0] !== 'number' ||
+      !Number.isFinite(src[0]) ||
+      typeof src[1] !== 'number' ||
+      !Number.isFinite(src[1])
+    ) {
+      continue;
+    }
+    const radius = num(s, 'radius', 0);
+    const opacity = clamp(num(s, 'opacity', DEFAULT_SPOT_OPACITY), 0, 100);
+    if (radius <= 0 || opacity <= 0) continue;
+    const mode = s['mode'] === 'clone' ? 'clone' : 'heal';
+    const feather = clamp(num(s, 'feather', DEFAULT_SPOT_FEATHER), 0, 1);
+    out.push({
+      mode,
+      target: [t[0], t[1]],
+      source: [src[0], src[1]],
+      radius,
+      feather,
+      opacity,
+    });
+  }
+  return out;
+}
+
+export function sampleLinearBilinearUv(
+  data: Float32Array,
+  w: number,
+  h: number,
+  u: number,
+  v: number,
+): [number, number, number] {
+  const uc = clamp(u, 0, 1);
+  const vc = clamp(v, 0, 1);
+  const fx = uc * w - 0.5;
+  const fy = vc * h - 0.5;
+  const x0 = Math.floor(fx);
+  const y0 = Math.floor(fy);
+  const tx = fx - x0;
+  const ty = fy - y0;
+  const maxX = w - 1;
+  const maxY = h - 1;
+  const ix0 = clamp(x0, 0, maxX);
+  const ix1 = clamp(x0 + 1, 0, maxX);
+  const iy0 = clamp(y0, 0, maxY);
+  const iy1 = clamp(y0 + 1, 0, maxY);
+
+  const i00 = (iy0 * w + ix0) * 3;
+  const i10 = (iy0 * w + ix1) * 3;
+  const i01 = (iy1 * w + ix0) * 3;
+  const i11 = (iy1 * w + ix1) * 3;
+
+  const w00 = (1 - tx) * (1 - ty);
+  const w10 = tx * (1 - ty);
+  const w01 = (1 - tx) * ty;
+  const w11 = tx * ty;
+
+  return [
+    Math.max(data[i00] * w00 + data[i10] * w10 + data[i01] * w01 + data[i11] * w11, 0),
+    Math.max(
+      data[i00 + 1] * w00 + data[i10 + 1] * w10 + data[i01 + 1] * w01 + data[i11 + 1] * w11,
+      0,
+    ),
+    Math.max(
+      data[i00 + 2] * w00 + data[i10 + 2] * w10 + data[i01 + 2] * w01 + data[i11 + 2] * w11,
+      0,
+    ),
+  ];
+}
+
+const SPOT_RING_COS = new Float32Array(SPOT_RING_SAMPLES);
+const SPOT_RING_SIN = new Float32Array(SPOT_RING_SAMPLES);
+for (let k = 0; k < SPOT_RING_SAMPLES; k++) {
+  const theta = (k * Math.PI * 2) / SPOT_RING_SAMPLES;
+  SPOT_RING_COS[k] = Math.cos(theta);
+  SPOT_RING_SIN[k] = Math.sin(theta);
+}
+
+function applySpotHeal(img: WorkingRgb, params: Record<string, unknown>): WorkingRgb {
+  const spots = parseSpotHealEntries(params);
+  if (spots.length === 0 || img.width === 0 || img.height === 0) return img;
+  const { width: w, height: h, data } = img;
+  const longSide = Math.max(w, h);
+  const invLong = 1 / longSide;
+  const sx = w * invLong;
+  const sy = h * invLong;
+  const invSx = 1 / sx;
+  const invSy = 1 / sy;
+
+  for (const spot of spots) {
+    const tx = spot.target[0] * sx;
+    const ty = spot.target[1] * sy;
+    const srcX = spot.source[0] * sx;
+    const srcY = spot.source[1] * sy;
+    const r = spot.radius;
+
+    const x0 = Math.max(0, Math.floor((tx - r) * longSide));
+    const y0 = Math.max(0, Math.floor((ty - r) * longSide));
+    const x1 = Math.min(w, Math.ceil((tx + r) * longSide) + 1);
+    const y1 = Math.min(h, Math.ceil((ty + r) * longSide) + 1);
+    if (x0 >= x1 || y0 >= y1) continue;
+
+    let c0L = 0;
+    let c0a = 0;
+    let c0b = 0;
+    let cxL = 0;
+    let cxa = 0;
+    let cxb = 0;
+    let cyL = 0;
+    let cya = 0;
+    let cyb = 0;
+
+    if (spot.mode === 'heal') {
+      const ringR = SPOT_RING_RADIUS_SCALE * r;
+      for (let k = 0; k < SPOT_RING_SAMPLES; k++) {
+        const cosK = SPOT_RING_COS[k];
+        const sinK = SPOT_RING_SIN[k];
+        const ox = ringR * cosK;
+        const oy = ringR * sinK;
+        const tRgb = sampleLinearBilinearUv(data, w, h, (tx + ox) * invSx, (ty + oy) * invSy);
+        const sRgb = sampleLinearBilinearUv(data, w, h, (srcX + ox) * invSx, (srcY + oy) * invSy);
+        const tLab = linearRgbToOklab(tRgb[0], tRgb[1], tRgb[2]);
+        const sLab = linearRgbToOklab(sRgb[0], sRgb[1], sRgb[2]);
+        const dL = tLab[0] - sLab[0];
+        const da = tLab[1] - sLab[1];
+        const db = tLab[2] - sLab[2];
+        c0L += dL;
+        c0a += da;
+        c0b += db;
+        cxL += dL * cosK;
+        cxa += da * cosK;
+        cxb += db * cosK;
+        cyL += dL * sinK;
+        cya += da * sinK;
+        cyb += db * sinK;
+      }
+      const invN = 1 / SPOT_RING_SAMPLES;
+      const gradScale = 2 / (SPOT_RING_SAMPLES * ringR);
+      c0L *= invN;
+      c0a *= invN;
+      c0b *= invN;
+      cxL *= gradScale;
+      cxa *= gradScale;
+      cxb *= gradScale;
+      cyL *= gradScale;
+      cya *= gradScale;
+      cyb *= gradScale;
+    }
+
+    const bw = x1 - x0;
+    const bh = y1 - y0;
+    const roi = new Float32Array(bw * bh * 3);
+    const opScale = spot.opacity / 100;
+    const f = spot.feather;
+    const rInner = r * (1 - f);
+
+    for (let dy = 0; dy < bh; dy++) {
+      const y = y0 + dy;
+      const py = (y + 0.5) * invLong;
+      const dpy = py - ty;
+      for (let dx = 0; dx < bw; dx++) {
+        const x = x0 + dx;
+        const si = (y * w + x) * 3;
+        const di = (dy * bw + dx) * 3;
+        const origR = data[si];
+        const origG = data[si + 1];
+        const origB = data[si + 2];
+
+        const px = (x + 0.5) * invLong;
+        const dpx = px - tx;
+        const dist = Math.hypot(dpx, dpy);
+        if (dist >= r) {
+          roi[di] = origR;
+          roi[di + 1] = origG;
+          roi[di + 2] = origB;
+          continue;
+        }
+
+        const srcRgb = sampleLinearBilinearUv(
+          data,
+          w,
+          h,
+          (srcX + dpx) * invSx,
+          (srcY + dpy) * invSy,
+        );
+        let pR = srcRgb[0];
+        let pG = srcRgb[1];
+        let pB = srcRgb[2];
+        if (spot.mode === 'heal') {
+          const sLab = linearRgbToOklab(pR, pG, pB);
+          const lOut = Math.max(sLab[0] + c0L + cxL * dpx + cyL * dpy, 0);
+          const aOut = sLab[1] + c0a + cxa * dpx + cya * dpy;
+          const bOut = sLab[2] + c0b + cxb * dpx + cyb * dpy;
+          [pR, pG, pB] = oklabToLinearRgb(lOut, aOut, bOut);
+        }
+
+        const falloff = f <= 1e-6 ? 1 : 1 - smoothstep(rInner, r, dist);
+        const wEff = clamp(falloff * opScale, 0, 1);
+        const invW = 1 - wEff;
+        roi[di] = Math.max(origR * invW + pR * wEff, 0);
+        roi[di + 1] = Math.max(origG * invW + pG * wEff, 0);
+        roi[di + 2] = Math.max(origB * invW + pB * wEff, 0);
+      }
+    }
+
+    for (let dy = 0; dy < bh; dy++) {
+      const dstStart = ((y0 + dy) * w + x0) * 3;
+      const roiStart = dy * bw * 3;
+      data.set(roi.subarray(roiStart, roiStart + bw * 3), dstStart);
+    }
+  }
+
+  return img;
+}
+
 /**
  * Executes active (`enabled: true`) operations in strict array order (`A52`).
  * Unknown ops are safely skipped. When `overlay` is given, composites the selected mask's
@@ -1425,6 +1677,9 @@ export function applyOps(
         break;
       case 'sharpen':
         img = applySharpen(img, num(p, 'amount', 0), num(p, 'radius', 1));
+        break;
+      case 'spotHeal':
+        img = applySpotHeal(img, p);
         break;
       case 'masked':
         img = applyMasked(img, p, quality);

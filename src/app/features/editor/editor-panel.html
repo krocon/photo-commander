@@ -65,6 +65,184 @@
   <p class="save-state">{{ t.saving }}</p>
 }
 
+<!-- Spot Heal (E43) -->
+<section class="group">
+  <button
+    type="button"
+    class="group-head"
+    [attr.aria-expanded]="editor.spotSectionOpen()"
+    (click)="editor.spotSectionOpen.set(!editor.spotSectionOpen())"
+  >
+    <app-icon [name]="editor.spotSectionOpen() ? 'expanded' : 'collapsed'" [size]="14" />
+    <span>{{ t.sectionSpotHeal }}</span>
+  </button>
+  @if (editor.spotSectionOpen()) {
+    <div class="group-body">
+      <div class="spot-actions">
+        <button
+          type="button"
+          class="btn"
+          [class.primary]="editor.spotHealMode()"
+          [attr.aria-pressed]="editor.spotHealMode()"
+          [disabled]="!editor.writable()"
+          (click)="editor.toggleSpotHeal()"
+        >
+          <app-icon name="heal" [size]="14" />
+          <span>{{ editor.spotHealMode() ? t.spotToolDone : t.spotToolStart }}</span>
+        </button>
+        <button
+          type="button"
+          class="btn"
+          [disabled]="!editor.writable() || editor.spotDetecting()"
+          (click)="editor.scanBlemishesAuto()"
+        >
+          <app-icon name="sparkle" [size]="14" />
+          <span>{{ editor.spotDetecting() ? t.maskDetecting : t.spotAutoScan }}</span>
+        </button>
+      </div>
+
+      <div class="spot-mode-row">
+        <div class="segmented" role="group" [attr.aria-label]="t.sectionSpotHeal">
+          <button
+            type="button"
+            class="btn"
+            [attr.aria-pressed]="editor.spotMode() === 'heal'"
+            [disabled]="!editor.writable()"
+            (click)="editor.setSpotMode('heal')"
+          >
+            {{ t.spotModeHeal }}
+          </button>
+          <button
+            type="button"
+            class="btn"
+            [attr.aria-pressed]="editor.spotMode() === 'clone'"
+            [disabled]="!editor.writable()"
+            (click)="editor.setSpotMode('clone')"
+          >
+            {{ t.spotModeClone }}
+          </button>
+        </div>
+        <button
+          type="button"
+          class="btn quiet"
+          [attr.aria-pressed]="editor.spotPinsVisible()"
+          [disabled]="!editor.hasSpots() && !editor.spotHealMode()"
+          (click)="editor.toggleSpotPins()"
+        >
+          {{ t.spotPinsToggle }}
+        </button>
+      </div>
+
+      <div class="slider-row">
+        <div class="slider-meta">
+          <label for="pc-ed-spot-size">{{ t.spotSize }}</label>
+          <span class="val">{{ spotSizeUnits() }}</span>
+        </div>
+        <input
+          id="pc-ed-spot-size"
+          type="range"
+          min="2"
+          max="150"
+          step="1"
+          [value]="spotSizeUnits()"
+          [disabled]="!editor.writable()"
+          (pointerdown)="editor.beginGesture()"
+          (pointerup)="editor.commitGesture()"
+          (pointercancel)="editor.commitGesture()"
+          (input)="onSpotSizeInput($event)"
+        />
+      </div>
+
+      <div class="slider-row">
+        <div class="slider-meta">
+          <label for="pc-ed-spot-feather">{{ t.spotFeather }}</label>
+          <span class="val">{{ t.percentInt(spotFeatherPct()) }}</span>
+        </div>
+        <input
+          id="pc-ed-spot-feather"
+          type="range"
+          min="0"
+          max="100"
+          step="1"
+          [value]="spotFeatherPct()"
+          [disabled]="!editor.writable()"
+          (pointerdown)="editor.beginGesture()"
+          (pointerup)="editor.commitGesture()"
+          (pointercancel)="editor.commitGesture()"
+          (input)="onSpotFeatherInput($event)"
+        />
+      </div>
+
+      <div class="slider-row">
+        <div class="slider-meta">
+          <label for="pc-ed-spot-opacity">{{ t.spotOpacity }}</label>
+          <span class="val">{{ t.percentInt(editor.spotOpacity()) }}</span>
+        </div>
+        <input
+          id="pc-ed-spot-opacity"
+          type="range"
+          min="0"
+          max="100"
+          step="1"
+          [value]="editor.spotOpacity()"
+          [disabled]="!editor.writable()"
+          (pointerdown)="editor.beginGesture()"
+          (pointerup)="editor.commitGesture()"
+          (pointercancel)="editor.commitGesture()"
+          (input)="onSpotOpacityInput($event)"
+        />
+      </div>
+
+      @if (editor.hasSpots()) {
+        <div class="spot-list-head">
+          <span>{{ t.spotCount(editor.activeSpots().length) }}</span>
+          <button
+            type="button"
+            class="btn quiet"
+            [disabled]="!editor.writable()"
+            (click)="editor.clearAllSpots()"
+          >
+            {{ t.spotClearAll }}
+          </button>
+        </div>
+        <ul class="spot-list">
+          @for (sp of editor.activeSpots(); track sp.id; let i = $index) {
+            <li [class.selected]="editor.selectedSpotId() === sp.id">
+              <button type="button" class="spot-select" (click)="editor.selectSpot(sp.id)">
+                <span>{{ t.spotItemLabel(i + 1) }}</span>
+                <span class="spot-kind">{{
+                  sp.mode === 'clone' ? t.spotModeClone : t.spotModeHeal
+                }}</span>
+              </button>
+              <button
+                type="button"
+                class="btn quiet"
+                [attr.aria-pressed]="sp.enabled !== false"
+                [attr.aria-label]="sp.enabled !== false ? t.disableStep : t.enableStep"
+                [disabled]="!editor.writable()"
+                (click)="editor.toggleSpot(sp.id)"
+              >
+                <app-icon [name]="sp.enabled !== false ? 'eye' : 'eyeOff'" [size]="14" />
+              </button>
+              <button
+                type="button"
+                class="btn quiet"
+                [attr.aria-label]="t.spotDelete"
+                [disabled]="!editor.writable()"
+                (click)="editor.removeSpot(sp.id)"
+              >
+                <app-icon name="trash" [size]="14" />
+              </button>
+            </li>
+          }
+        </ul>
+      } @else {
+        <p class="spot-empty">{{ t.spotEmpty }}</p>
+      }
+    </div>
+  }
+</section>
+
 <!-- Masks (E35–E39) -->
 <section class="group">
   <button

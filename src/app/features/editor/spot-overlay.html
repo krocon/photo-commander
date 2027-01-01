@@ -1,0 +1,66 @@
+<svg #svg class="spot-svg" [attr.viewBox]="viewBox()" preserveAspectRatio="none" aria-hidden="true">
+  @for (item of renderedSpots(); track item.spot.id) {
+    @if (item.showSource) {
+      <line
+        class="spot-link"
+        [class.selected]="item.selected"
+        [class.disabled]="item.disabled"
+        [attr.x1]="item.sx"
+        [attr.y1]="item.sy"
+        [attr.x2]="item.tx"
+        [attr.y2]="item.ty"
+      />
+      <circle
+        class="spot-source-ring"
+        [class.selected]="item.selected"
+        [class.disabled]="item.disabled"
+        [attr.cx]="item.sx"
+        [attr.cy]="item.sy"
+        [attr.r]="item.r"
+      />
+    }
+    <circle
+      class="spot-target-ring"
+      [class.selected]="item.selected"
+      [class.disabled]="item.disabled"
+      [attr.cx]="item.tx"
+      [attr.cy]="item.ty"
+      [attr.r]="item.r"
+    />
+  }
+
+  @if (cursorSvg(); as c) {
+    <circle class="spot-cursor" [attr.cx]="c.cx" [attr.cy]="c.cy" [attr.r]="c.r" />
+  }
+</svg>
+
+@if (interactive()) {
+  @for (item of renderedSpots(); track item.spot.id) {
+    <button
+      type="button"
+      class="spot-handle target"
+      [class.selected]="item.selected"
+      [style.left.%]="item.spot.target[0] * 100"
+      [style.top.%]="item.spot.target[1] * 100"
+      [attr.aria-label]="t.spotHandleTarget(item.index)"
+      (pointerdown)="startDrag($event, item.spot.id, 'target')"
+      (keydown)="onHandleKey($event, item.spot, 'target')"
+    ></button>
+    @if (item.showSource) {
+      <button
+        type="button"
+        class="spot-handle source"
+        [class.selected]="item.selected"
+        [style.left.%]="item.spot.source[0] * 100"
+        [style.top.%]="item.spot.source[1] * 100"
+        [attr.aria-label]="t.spotHandleSource(item.index)"
+        (pointerdown)="startDrag($event, item.spot.id, 'source')"
+        (keydown)="onHandleKey($event, item.spot, 'source')"
+      ></button>
+    }
+  }
+
+  <p class="tool-hint" role="status" aria-live="polite">
+    {{ editor.spotDetecting() ? t.maskDetecting : t.spotHint }}
+  </p>
+}

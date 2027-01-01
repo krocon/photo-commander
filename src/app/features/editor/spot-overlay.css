@@ -1,0 +1,130 @@
+:host {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  -webkit-user-select: none;
+  user-select: none;
+
+  &.interactive {
+    pointer-events: auto;
+    touch-action: none;
+    cursor: none;
+  }
+}
+
+.spot-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.spot-target-ring {
+  fill: none;
+  stroke: var(--pc-spot-target);
+  stroke-width: 1.6;
+  vector-effect: non-scaling-stroke;
+
+  &.selected {
+    stroke-width: 2.4;
+  }
+
+  &.disabled {
+    opacity: 0.4;
+    stroke-dasharray: 3 3;
+  }
+}
+
+.spot-source-ring {
+  fill: none;
+  stroke: var(--pc-spot-source);
+  stroke-width: 1.4;
+  stroke-dasharray: 5 3;
+  vector-effect: non-scaling-stroke;
+
+  &.selected {
+    stroke-width: 2;
+  }
+
+  &.disabled {
+    opacity: 0.35;
+  }
+}
+
+.spot-link {
+  stroke: var(--pc-spot-source);
+  stroke-width: 1.2;
+  stroke-dasharray: 4 3;
+  opacity: 0.85;
+  vector-effect: non-scaling-stroke;
+
+  &.disabled {
+    opacity: 0.3;
+  }
+}
+
+.spot-cursor {
+  fill: none;
+  stroke: var(--pc-spot-target);
+  stroke-width: 1.8;
+  vector-effect: non-scaling-stroke;
+}
+
+.spot-handle {
+  position: absolute;
+  width: 14px;
+  height: 14px;
+  padding: 0;
+  translate: -50% -50%;
+  border-radius: 50%;
+  pointer-events: auto;
+  cursor: grab;
+
+  &:active {
+    cursor: grabbing;
+  }
+
+  &.target {
+    border: 2px solid var(--pc-spot-target);
+    background: var(--color-viewer-bar);
+
+    &.selected {
+      background: var(--pc-spot-target);
+    }
+  }
+
+  &.source {
+    border: 2px dashed var(--pc-spot-source);
+    background: var(--color-viewer-bar);
+
+    &.selected {
+      border-style: solid;
+    }
+  }
+
+  &::after {
+    content: '';
+    position: absolute;
+    inset: -6px;
+  }
+}
+
+.tool-hint {
+  position: absolute;
+  left: 50%;
+  bottom: var(--space-3);
+  translate: -50% 0;
+  max-width: calc(100% - 2 * var(--space-3));
+  margin: 0;
+  padding: 4px var(--space-3);
+  border-radius: var(--radius);
+  background: var(--color-viewer-bar);
+  color: var(--color-viewer-text);
+  font-size: var(--font-size-small);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+}

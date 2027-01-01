@@ -31,7 +31,33 @@ export const EDITOR_TEXTS_DE: Translation<EditorTextsEn> = {
   sectionCurves: 'Farbkurven',
   sectionGeometry: 'Geometrie',
   sectionDetails: 'Details',
+  sectionSpotHeal: 'Makel entfernen',
   sectionMasks: 'Masken',
+
+  spotToolStart: 'Pickel heilen',
+  spotToolDone: 'Fertig',
+  spotAutoScan: 'Auto-Scan',
+  spotPinsToggle: 'Pins',
+  spotModeHeal: 'Heilen',
+  spotModeClone: 'Stempel',
+  spotSize: 'Spot-Größe',
+  spotFeather: 'Weiche Kante',
+  spotOpacity: 'Deckkraft',
+  spotEmpty:
+    'Noch keine Stellen. Mit Q auf Pickel oder Sensorfleck klicken oder Auto-Scan starten.',
+  spotClearAll: 'Alle löschen',
+  spotDelete: 'Stelle entfernen',
+  spotOverlayRegion: 'Interaktives Makel-Overlay',
+  spotHandleTarget: (n) => `Ziel von Stelle ${num(n)} verschieben (Ziehen oder Pfeiltasten)`,
+  spotHandleSource: (n) => `Quelle von Stelle ${num(n)} verschieben (Ziehen oder Pfeiltasten)`,
+  spotHint:
+    'Auf Pickel klicken · Kreise ziehen · , / . oder Alt+Scroll für Größe · Shift+Q Pins · Esc beendet',
+  spotAutoNoneFound: 'Keine Gesichtsmakel automatisch erkannt.',
+  spotAutoAdded: (n) =>
+    n === 1 ? '1 Makel erkannt und geheilt.' : `${num(n)} Makel erkannt und geheilt.`,
+  spotItemLabel: (n) => `Stelle ${num(n)}`,
+  spotCount: (n) => (n === 1 ? '1 Stelle' : `${num(n)} Stellen`),
+  spotDefaultOpLabel: 'Makel entfernen',
 
   maskAutoTeeth: 'Zähne auto',
   maskAutoEyes: 'Augen auto',
@@ -197,6 +223,7 @@ export const EDITOR_TEXTS_DE: Translation<EditorTextsEn> = {
     flip: 'Spiegeln',
     crop: 'Zuschnitt',
     sharpen: 'Schärfen',
+    spotHeal: 'Makel entfernen',
     masked: 'Maske',
   },
 

@@ -21,6 +21,7 @@ import { CropOverlay } from '../editor/crop-overlay';
 import { EDITOR_TEXTS } from '../editor/editor-texts';
 import { EditorStore } from '../editor/editor.store';
 import { MaskOverlay } from '../editor/mask-overlay';
+import { SpotOverlay } from '../editor/spot-overlay';
 import { countPixels } from '../inspector/histogram-math';
 import { anchorAt, MenuAnchor } from '../menus/context-menu.service';
 import { PhotosStore } from '../photos/photos.store';
@@ -52,7 +53,7 @@ interface Press {
  */
 @Component({
   selector: 'app-viewer-stage',
-  imports: [CropOverlay, MaskOverlay],
+  imports: [CropOverlay, MaskOverlay, SpotOverlay],
   template: `
     <div #stageBox class="stage-box">
       <div
@@ -104,6 +105,14 @@ interface Press {
                 (apply)="editor.applyCrop($event)"
                 (cancel)="editor.cancelCrop()"
               />
+            </div>
+          } @else if (editor.spotHealMode() || (editor.spotPinsVisible() && editor.hasSpots())) {
+            <div
+              class="spot-host"
+              [class.interactive]="editor.spotHealMode()"
+              [style]="cropBoxStyle()"
+            >
+              <app-spot-overlay [imageSize]="cropImageSize()" />
             </div>
           } @else if (editor.maskTool() !== 'none' || editor.hoveredShapeId() !== null) {
             <div
@@ -507,7 +516,9 @@ export class ViewerStage {
   // ---- pointers ---------------------------------------------------------------------------
 
   protected down(e: PointerEvent): void {
-    if (this.editor.cropMode() || this.editor.maskTool() !== 'none') return;
+    if (this.editor.cropMode() || this.editor.maskTool() !== 'none' || this.editor.spotHealMode()) {
+      return;
+    }
     if (e.isPrimary) this.fingers.clear();
     this.fingers.add(e.pointerId);
     // a second finger: neither a tap nor a swipe any more
@@ -590,7 +601,7 @@ export class ViewerStage {
 
   protected wheel(e: WheelEvent): void {
     if (this.editor.cropMode()) return;
-    if (this.editor.maskTool() !== 'none' && e.altKey) return;
+    if ((this.editor.maskTool() !== 'none' || this.editor.spotHealMode()) && e.altKey) return;
     // the browser would zoom the whole page
     e.preventDefault();
     this.viewer.zoomBy(wheelFactor(e.deltaY, e.deltaMode, e.ctrlKey), this.point(e));

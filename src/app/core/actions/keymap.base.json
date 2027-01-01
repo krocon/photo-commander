@@ -118,6 +118,8 @@
     "p": "viewer.slideshow",
     "e": "editor.toggle",
     "c": "editor.crop",
+    "q": "editor.spotHeal",
+    "Shift+q": "editor.spotPins",
     "m": "editor.masks",
     "o": "editor.maskOverlay",
     "Shift+o": "editor.maskOverlayStyle",

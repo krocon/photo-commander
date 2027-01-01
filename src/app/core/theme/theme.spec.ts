@@ -83,6 +83,8 @@ const PAIRS: readonly (readonly [text: string, ground: string, min: number])[] =
   ['--pc-mask-add', '--color-viewer-bg', 3],
   ['--pc-mask-subtract', '--color-viewer-bg', 3],
   ['--pc-mask-outline', '--color-viewer-bg', 3],
+  ['--pc-spot-target', '--color-viewer-bg', 3],
+  ['--pc-spot-source', '--color-viewer-bg', 3],
 ];
 
 describe('colour schemes (A34)', () => {

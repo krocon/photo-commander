@@ -252,6 +252,37 @@
         "warmthPreserve": { "type": "number", "minimum": 0, "maximum": 100, "default": 40 },
         "lift": { "type": "number", "minimum": -100, "maximum": 100, "default": 0 }
       }
+    },
+    "spotHealMode": {
+      "type": "string",
+      "enum": ["heal", "clone"]
+    },
+    "spotHealEntry": {
+      "type": "object",
+      "required": ["id", "target", "source", "radius"],
+      "additionalProperties": true,
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "enabled": { "type": "boolean", "default": true },
+        "mode": { "$ref": "#/$defs/spotHealMode", "default": "heal" },
+        "target": { "$ref": "#/$defs/point2d" },
+        "source": { "$ref": "#/$defs/point2d" },
+        "radius": { "type": "number", "minimum": 0.001, "maximum": 0.15 },
+        "feather": { "type": "number", "minimum": 0, "maximum": 1, "default": 0.35 },
+        "opacity": { "type": "number", "minimum": 0, "maximum": 100, "default": 100 }
+      }
+    },
+    "spotHealParams": {
+      "type": "object",
+      "required": ["spots"],
+      "additionalProperties": true,
+      "properties": {
+        "spots": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/spotHealEntry" },
+          "maxItems": 64
+        }
+      }
     }
   }
 }
