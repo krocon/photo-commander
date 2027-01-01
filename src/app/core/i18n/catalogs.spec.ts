@@ -3,6 +3,7 @@ import { ActionDef, actionDef } from '../actions/action-catalog';
 import { describeFsError } from '../errors/fs-error';
 import '../sidecar/sidecar-texts';
 import '../../features/editor/editor-texts';
+import '../../features/export/export-texts';
 import { GRID_TEXTS } from '../../features/grid/grid-texts';
 import '../../features/help/help-texts';
 import '../../features/inspector/inspector-texts';

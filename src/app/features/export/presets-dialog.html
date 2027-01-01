@@ -1,0 +1,121 @@
+<app-modal [heading]="t.presetsTitle" width="36rem" (closed)="dialogs.close()">
+  @if (!library.writable()) {
+    <p class="ro-banner" role="note">{{ t.readOnlyNotice }}</p>
+  }
+
+  <div class="scroll">
+    <section class="section">
+      <h3 class="section-heading">{{ t.presetsSaveHeading }}</h3>
+      <form class="save-form" (submit)="savePreset($event)">
+        <div class="field">
+          <label for="pc-preset-name">{{ t.presetsNameLabel }}</label>
+          <div class="save-row">
+            <input
+              id="pc-preset-name"
+              name="presetName"
+              type="text"
+              class="input"
+              maxlength="80"
+              autocomplete="off"
+              [attr.data-autofocus]="
+                library.writable() && clipboard.presetsMode() === 'save' ? '' : null
+              "
+              [placeholder]="t.presetsNamePlaceholder"
+              [disabled]="!library.writable() || saving()"
+              [value]="presetName()"
+              (input)="onNameInput($event)"
+            />
+            <button type="submit" class="btn primary save-btn" [disabled]="!canSave()">
+              {{ saving() ? t.presetsSaving : t.presetsSaveAction }}
+            </button>
+          </div>
+        </div>
+        <p class="hint">
+          @if (currentOps().length > 0) {
+            {{ t.presetsCurrentOpsCount(currentOps().length) }}
+          } @else {
+            {{ t.presetsNoCurrentOps }}
+          }
+        </p>
+      </form>
+    </section>
+
+    <section class="section">
+      <h3 class="section-heading">{{ t.presetsListHeading }}</h3>
+
+      <fieldset class="mode-group">
+        <legend>{{ t.modeLegend }}</legend>
+        <div class="mode-options">
+          @for (m of modes; track m) {
+            <div class="mode-option">
+              <input
+                type="radio"
+                name="presetApplyMode"
+                [id]="'pc-preset-mode-' + m"
+                [value]="m"
+                [checked]="mode() === m"
+                [disabled]="!library.writable() || busy()"
+                (change)="setMode(m)"
+              />
+              <label [for]="'pc-preset-mode-' + m">{{ t.modes[m] }}</label>
+            </div>
+          }
+        </div>
+      </fieldset>
+
+      @if (error(); as err) {
+        <p class="error" role="alert">{{ err }}</p>
+      }
+
+      @if (loading()) {
+        <p class="empty" role="status">{{ t.presetsLoading }}</p>
+      } @else if (presets().length === 0) {
+        <p class="empty">{{ t.presetsEmpty }}</p>
+      } @else {
+        <ul class="preset-list">
+          @for (preset of presets(); track preset.slug) {
+            <li class="preset-card">
+              <div class="preset-info">
+                <div class="preset-head">
+                  <span class="preset-name">{{ preset.name }}</span>
+                  <span class="preset-count">{{ t.presetsOpCount(preset.ops.length) }}</span>
+                </div>
+                <ul class="badge-list">
+                  @for (op of preset.ops; track $index) {
+                    <li class="badge" [title]="opSummary(op)">{{ opName(op.op) }}</li>
+                  }
+                </ul>
+              </div>
+              <div class="preset-actions">
+                <button
+                  type="button"
+                  class="btn primary apply-btn"
+                  [disabled]="!canApply()"
+                  (click)="applyPreset(preset)"
+                >
+                  {{ t.presetsApplyTo(targetIds().length) }}
+                </button>
+                <button
+                  type="button"
+                  class="btn quiet delete-btn"
+                  [disabled]="!library.writable() || busy()"
+                  [attr.aria-label]="t.presetsDeleteLabel(preset.name)"
+                  [title]="t.presetsDeleteLabel(preset.name)"
+                  (click)="deletePreset(preset)"
+                >
+                  <app-icon name="trash" [size]="15" />
+                </button>
+              </div>
+            </li>
+          }
+        </ul>
+      }
+    </section>
+  </div>
+
+  <div class="buttons">
+    <button type="button" class="btn" [disabled]="busy()" (click)="dialogs.close()">
+      {{ t.close }}
+    </button>
+  </div>
+</app-modal>

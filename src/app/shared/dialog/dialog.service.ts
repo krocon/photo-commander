@@ -9,7 +9,10 @@ export type DialogKind =
   | 'about'
   | 'folderPicker'
   | 'renameVariant'
-  | 'deleteVariant';
+  | 'deleteVariant'
+  | 'batchDevelop'
+  | 'presets'
+  | 'export';
 
 /**
  * Which modal dialog is open. Remembers the focused element on `show` and gives the focus back

@@ -87,7 +87,7 @@ pub fn host_allowed(host: &str, allowed: &AllowedHosts) -> bool {
 pub enum Kind {
     /// `POST /api/<command>`.
     Command,
-    /// `/thumb`, `/photo`, `/download`.
+    /// `/thumb`, `/photo`, `/download`, `/export`.
     Resource,
     /// The frontend and `/api/health`.
     Page,
@@ -98,7 +98,7 @@ pub fn kind_of(method: &Method, path: &str) -> Kind {
         Kind::Page
     } else if path.starts_with("/api/") || path == "/api" {
         Kind::Command
-    } else if ["/thumb/", "/photo/", "/download/"]
+    } else if ["/thumb/", "/photo/", "/download/", "/export/"]
         .iter()
         .any(|p| path.starts_with(p))
     {
@@ -382,6 +382,10 @@ mod tests {
         assert_eq!(kind_of(&Method::GET, "/thumb/s.p.256"), Kind::Resource);
         assert_eq!(kind_of(&Method::GET, "/photo/s.p.0"), Kind::Resource);
         assert_eq!(kind_of(&Method::GET, "/download/s.p"), Kind::Resource);
+        assert_eq!(
+            kind_of(&Method::GET, "/export/0123456789abcdef0123456789abcdef"),
+            Kind::Resource
+        );
         assert_eq!(kind_of(&Method::GET, "/"), Kind::Page);
         assert_eq!(kind_of(&Method::GET, "/main-ABCDEFGH.js"), Kind::Page);
         assert_eq!(kind_of(&Method::GET, "/photos.html"), Kind::Page);

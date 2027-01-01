@@ -1,4 +1,5 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import { ActionService } from '../../core/actions/action.service';
 import { Icon } from '../../shared/icon';
 import { KnownOpType } from './action-chain.logic';
 import { CurvesEditor } from './curves-editor';
@@ -182,6 +183,7 @@ const SHARPEN_SLIDERS: readonly SliderDef[] = [
 })
 export class EditorPanel {
   protected readonly editor = inject(EditorStore);
+  protected readonly actions = inject(ActionService);
   protected readonly t = EDITOR_TEXTS;
   protected readonly lightSliders = LIGHT_SLIDERS;
   protected readonly colorSliders = COLOR_SLIDERS;

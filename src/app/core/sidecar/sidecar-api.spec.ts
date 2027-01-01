@@ -71,6 +71,36 @@ describe('BackendSidecarApi', () => {
       url: 'api/save_sidecar',
       body: { scanId: 'scan-1', photoId: 'id-a.jpg.v01', ops: [], label: null },
     });
+
+    await api.batchApplyOps(
+      'scan-1',
+      ['id-a.jpg'],
+      [{ op: 'exposure', enabled: true, params: { ev: 0.5 } }],
+      'replaceTypes',
+    );
+    expect(calls[4]).toEqual({
+      url: 'api/batch_apply_ops',
+      body: {
+        scanId: 'scan-1',
+        photoIds: ['id-a.jpg'],
+        ops: [{ op: 'exposure', enabled: true, params: { ev: 0.5 } }],
+        mode: 'replaceTypes',
+      },
+    });
+
+    await api.listPresets();
+    expect(calls[5]).toEqual({ url: 'api/list_presets', body: {} });
+
+    await api.savePreset('Warm', [{ op: 'exposure', enabled: true, params: { ev: 0.3 } }]);
+    expect(calls[6]).toEqual({
+      url: 'api/save_preset',
+      body: { name: 'Warm', ops: [{ op: 'exposure', enabled: true, params: { ev: 0.3 } }] },
+    });
+
+    await api.deletePreset('warm');
+    expect(calls[7]).toEqual({ url: 'api/delete_preset', body: { slug: 'warm' } });
+
+    expect(api.exportDownloadUrl('abc123')).toBe('export/abc123');
   });
 });
 

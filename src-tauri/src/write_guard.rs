@@ -12,7 +12,7 @@
 use std::path::{Path, PathBuf};
 
 /// Below `src-tauri/`: modules allowed to contain raw writing `std::fs` calls.
-const MAY_WRITE: [&str; 5] = [
+const MAY_WRITE: [&str; 7] = [
     "src/fs_atomic.rs",
     "src/config_file.rs",
     "src/scan_cache.rs",
@@ -20,20 +20,26 @@ const MAY_WRITE: [&str; 5] = [
     // Needs `remove_file` for cleaning up empty `.photo-commander.json` / base sidecars (A61);
     // every path is checked by `check_sidecar_target` which refuses photo extensions and symlinks.
     "src/sidecar_store.rs",
+    // Needs `remove_file` to delete `<config>/presets/<slug>.json` after slug & symlink checks.
+    "src/presets.rs",
+    // Controlled export writer (A46): creates target subfolders/archives and deletes temp export
+    // files; refuses overwriting originals (`WouldOverwriteOriginal`) and symlinks.
+    "src/export_writer.rs",
 ];
 
 /// Who has `fs_atomic` write a file into a folder of `Dirs`.
-const OWN_FILES: [&str; 5] = [
+const OWN_FILES: [&str; 6] = [
     "src/counts.rs",
     "src/keymap_file.rs",
     "src/library.rs",
+    "src/presets.rs",
     "src/scan_cache.rs",
     "src/settings.rs",
 ];
 
 /// Controlled writers allowed to write non-original files inside photo folders (A46).
 /// Originals are never touched.
-const PHOTO_FOLDER_WRITERS: [&str; 1] = ["src/sidecar_store.rs"];
+const PHOTO_FOLDER_WRITERS: [&str; 2] = ["src/sidecar_store.rs", "src/export_writer.rs"];
 
 /// Settings file export (A43): writes where the user chose, refusing every photo folder.
 const EXPORTS: &str = "src/settings_export.rs";
@@ -179,6 +185,9 @@ fn only_the_audited_writers_call_write_atomic_outside_own_folders() {
         "sidecar_store::rename_variant",
         "sidecar_store::delete_variant",
         "sidecar_store::save_sidecar",
+        "sidecar_store::batch_apply_ops",
+        "presets::save",
+        "presets::delete",
     ] {
         assert_eq!(who(call), [MAY_EXPORT], "{call}");
     }

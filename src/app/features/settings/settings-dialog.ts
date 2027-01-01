@@ -134,6 +134,20 @@ export class SettingsDialog {
     input.setAttribute('aria-invalid', 'false');
   }
 
+  protected setString(key: ShownKey, e: Event): void {
+    const input = e.target as HTMLInputElement;
+    const val = input.value;
+    const ok = acceptsValue(SCHEMA[key], val);
+    input.setAttribute('aria-invalid', String(!ok));
+    if (ok) this.store.set(key, val as never);
+  }
+
+  protected restoreString(key: ShownKey, e: Event): void {
+    const input = e.target as HTMLInputElement;
+    input.value = String(this.value(key));
+    input.setAttribute('aria-invalid', 'false');
+  }
+
   protected changed(section: Section): boolean {
     return SECTION_KEYS[section].some((k: ShownKey) => this.store.isChanged(k));
   }

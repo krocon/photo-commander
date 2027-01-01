@@ -40,6 +40,9 @@ export interface SettingsValues {
   'viewer.space': 'slideshow' | 'next';
   /** Seconds per photo of the slide show. */
   'viewer.interval': '3' | '5' | '10';
+  'editor.defaultExportFormat': 'jpeg' | 'png' | 'webp' | 'tiff';
+  'editor.defaultExportQuality': number;
+  'editor.defaultExportSubfolder': string;
   'cache.thumbsGiB': number;
   'cache.previewsGiB': number;
 }
@@ -58,6 +61,7 @@ export type SettingSpec = SpecBase &
     | { readonly type: 'enum'; readonly values: readonly string[]; readonly default: string }
     | { readonly type: 'int'; readonly min: number; readonly max: number; readonly default: number }
     | { readonly type: 'path'; readonly maxLength: number; readonly default: string }
+    | { readonly type: 'string'; readonly maxLength: number; readonly default: string }
   );
 
 export const SCHEMA = schemaJson as unknown as Readonly<Record<SettingKey, SettingSpec>>;
@@ -78,6 +82,19 @@ export function acceptsValue(spec: SettingSpec, v: unknown): boolean {
       return Number.isInteger(v) && (v as number) >= spec.min && (v as number) <= spec.max;
     case 'path':
       return typeof v === 'string' && v.length <= spec.maxLength && !/\p{Cc}/u.test(v);
+    case 'string': {
+      if (typeof v !== 'string') return false;
+      const trimmed = v.trim();
+      return (
+        trimmed.length > 0 &&
+        trimmed !== '.' &&
+        trimmed !== '..' &&
+        !v.includes('/') &&
+        !v.includes('\\') &&
+        v.length <= spec.maxLength &&
+        !/\p{Cc}/u.test(v)
+      );
+    }
   }
 }
 

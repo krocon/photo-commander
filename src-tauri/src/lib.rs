@@ -23,6 +23,8 @@ pub mod commands;
 pub mod config_file;
 pub mod counts;
 pub mod error;
+pub mod export_hub;
+pub mod export_writer;
 pub mod folders;
 pub mod fs_atomic;
 pub mod image;
@@ -36,6 +38,7 @@ pub mod paths;
 pub mod photo_file;
 pub mod photo_registry;
 pub mod platform;
+pub mod presets;
 pub mod scan;
 pub mod scan_cache;
 pub mod scan_hub;
@@ -154,6 +157,12 @@ pub fn run() {
             commands::delete_variant,
             commands::get_sidecar,
             commands::save_sidecar,
+            commands::batch_apply_ops,
+            commands::list_presets,
+            commands::save_preset,
+            commands::delete_preset,
+            commands::pick_export_folder,
+            commands::export_photos,
             commands::reveal_photo,
             commands::open_photo_external,
             commands::load_settings,

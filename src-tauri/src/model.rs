@@ -171,6 +171,168 @@ pub struct PhotoSidecar {
     pub updated_at: Option<String>,
 }
 
+fn default_true() -> bool {
+    true
+}
+
+/// Reusable edit operation without a photo-local `id` (presets and `batch_apply_ops`, A58).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EditOpTemplate {
+    pub op: String,
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+    #[serde(default)]
+    pub params: serde_json::Value,
+}
+
+/// Saved edit preset stored in `<config>/presets/<slug>.json` (A58).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EditPreset {
+    pub slug: String,
+    pub name: String,
+    pub ops: Vec<EditOpTemplate>,
+    pub updated_at: String,
+}
+
+/// Strategy for `batch_apply_ops` when combining templates with existing photo ops (E32).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum BatchOpMode {
+    Append,
+    ReplaceTypes,
+    ReplaceAll,
+}
+
+/// Output image format for photo export (A57, E33).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ExportFormat {
+    Jpeg,
+    Png,
+    Webp,
+    Tiff,
+}
+
+impl ExportFormat {
+    pub fn ext(self) -> &'static str {
+        match self {
+            Self::Jpeg => "jpg",
+            Self::Png => "png",
+            Self::Webp => "webp",
+            Self::Tiff => "tiff",
+        }
+    }
+
+    pub fn content_type(self) -> &'static str {
+        match self {
+            Self::Jpeg => "image/jpeg",
+            Self::Png => "image/png",
+            Self::Webp => "image/webp",
+            Self::Tiff => "image/tiff",
+        }
+    }
+}
+
+/// Target colour space for exported pixels and embedded ICC profile (A57).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ExportColorSpace {
+    Srgb,
+    DisplayP3,
+    Original,
+}
+
+/// Handling of filename collisions at the export destination (E33).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ConflictPolicy {
+    Unique,
+    Skip,
+    Overwrite,
+}
+
+/// Where exported photos are written (E33).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum ExportDestination {
+    Subfolder { name: String },
+    Folder { path: String },
+    Download,
+}
+
+/// Parameters for `export_photos` (A56, A57, E33).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExportRequest {
+    pub scan_id: String,
+    pub photo_ids: Vec<String>,
+    pub format: ExportFormat,
+    pub quality: u8,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bit_depth: Option<u8>,
+    #[serde(default)]
+    pub max_side: Option<u32>,
+    pub color_space: ExportColorSpace,
+    pub keep_exif: bool,
+    pub destination: ExportDestination,
+    pub conflict: ConflictPolicy,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name_template: Option<String>,
+}
+
+/// Immediate return value of `export_photos` before progress events stream (A56).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExportStarted {
+    pub total: usize,
+}
+
+/// Progress and completion events of `export_photos` (A56).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum ExportEvent {
+    Started {
+        total: usize,
+    },
+    FileDone {
+        id: String,
+        output_name: String,
+        done: usize,
+        total: usize,
+    },
+    FileSkipped {
+        id: String,
+        reason: String,
+        done: usize,
+        total: usize,
+    },
+    FileFailed {
+        id: String,
+        error: FsError,
+        done: usize,
+        total: usize,
+    },
+    Done {
+        written: usize,
+        skipped: usize,
+        failed: usize,
+        duration_ms: u64,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        download_token: Option<String>,
+    },
+    Cancelled {
+        written: usize,
+    },
+}
+
 /// Short metadata: status bar and sorting.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -441,6 +603,28 @@ mod tests {
         assert_eq!(
             serde_json::to_string(&ScanEvent::Cancelled).unwrap(),
             r#"{"kind":"cancelled"}"#
+        );
+        let exp = ExportEvent::Done {
+            written: 2,
+            skipped: 1,
+            failed: 0,
+            duration_ms: 42,
+            download_token: Some("abc".into()),
+        };
+        assert_eq!(
+            serde_json::to_string(&exp).unwrap(),
+            r#"{"kind":"done","written":2,"skipped":1,"failed":0,"durationMs":42,"downloadToken":"abc"}"#
+        );
+        let dest = ExportDestination::Subfolder {
+            name: "jpg-out".into(),
+        };
+        assert_eq!(
+            serde_json::to_string(&dest).unwrap(),
+            r#"{"kind":"subfolder","name":"jpg-out"}"#
+        );
+        assert_eq!(
+            serde_json::to_string(&ExportDestination::Download).unwrap(),
+            r#"{"kind":"download"}"#
         );
     }
 

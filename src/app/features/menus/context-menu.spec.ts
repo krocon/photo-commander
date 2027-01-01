@@ -73,7 +73,13 @@ describe('ContextMenu', () => {
     expect(el.querySelector('[role=menu]')).toBeNull();
     menus.photo(AT);
     await settle();
-    expect(labels()).toEqual(['Show large', 'Photo info', 'Download original', 'Copy path']);
+    expect(labels()).toEqual([
+      'Show large',
+      'Photo info',
+      'Export photos…',
+      'Download original',
+      'Copy path',
+    ]);
     expect(el.querySelector('[role=menu]')!.getAttribute('aria-label')).toBe('IMG_0001.jpg');
     expect(entry('Show large').querySelector('kbd')!.textContent).toBe('Enter');
     entry('Show large').click();
@@ -89,6 +95,7 @@ describe('ContextMenu', () => {
     expect(labels()).toEqual([
       'Show large',
       'Photo info',
+      'Export photos…',
       'Open with default app',
       'Show in file manager',
       'Copy path',

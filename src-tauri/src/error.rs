@@ -48,6 +48,8 @@ pub enum FsErrorCode {
     UnknownVariant,
     /// A development variant with that identifier already exists.
     VariantExists,
+    /// An export target would overwrite an existing original photo file (A46, E33).
+    WouldOverwriteOriginal,
 }
 
 /// The one error type every command returns.

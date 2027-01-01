@@ -17,9 +17,11 @@ use crate::keymap_file::KeymapOverrides;
 use crate::library::Roots;
 use crate::listener::Listener;
 use crate::model::{
-    AppInfo, CacheKind, CacheUsage, CreatedVariant, FolderListing, ItemState, LibraryState,
-    MetaEvent, OpenedFolder, PhotoInfo, PhotoSidecar, PhotoTagsPatch, ScanEvent,
+    AppInfo, BatchOpMode, CacheKind, CacheUsage, CreatedVariant, EditOpTemplate, EditPreset,
+    ExportEvent, ExportRequest, ExportStarted, FolderListing, ItemState, LibraryState, MetaEvent,
+    OpenedFolder, PhotoInfo, PhotoSidecar, PhotoTagsPatch, ScanEvent,
 };
+use crate::paths;
 use crate::settings::{LoadedSettings, SettingsWarning};
 use crate::streams::{Alive, Streams};
 use crate::{about, opener, platform, settings_export};
@@ -279,6 +281,87 @@ pub async fn save_sidecar(
     blocking(move || core(&app)?.save_sidecar(&scan_id, &photo_id, ops, label)).await
 }
 
+/// Applies edit op templates onto one or more photos/variants (E32).
+#[tauri::command]
+pub async fn batch_apply_ops(
+    app: AppHandle,
+    scan_id: String,
+    photo_ids: Vec<String>,
+    ops: Vec<EditOpTemplate>,
+    mode: BatchOpMode,
+) -> Result<Vec<ItemState>, FsError> {
+    blocking(move || core(&app)?.batch_apply_ops(&scan_id, &photo_ids, ops, mode)).await
+}
+
+/// Lists all saved edit presets (A58).
+#[tauri::command]
+pub async fn list_presets(app: AppHandle) -> Result<Vec<EditPreset>, FsError> {
+    blocking(move || Ok(core(&app)?.list_presets())).await
+}
+
+/// Validates and atomically saves an edit preset (A58).
+#[tauri::command]
+pub async fn save_preset(
+    app: AppHandle,
+    name: String,
+    ops: Vec<EditOpTemplate>,
+) -> Result<EditPreset, FsError> {
+    blocking(move || core(&app)?.save_preset(&name, ops)).await
+}
+
+/// Deletes a saved edit preset by slug (A58).
+#[tauri::command]
+pub async fn delete_preset(app: AppHandle, slug: String) -> Result<(), FsError> {
+    blocking(move || core(&app)?.delete_preset(&slug)).await
+}
+
+/// Native folder picker for choosing a desktop export destination (E33).
+#[tauri::command]
+pub async fn pick_export_folder(
+    app: AppHandle,
+    default_path: Option<String>,
+) -> Result<Option<String>, FsError> {
+    blocking(move || {
+        let core = core(&app)?;
+        let mut dialog = app.dialog().file();
+        if let Some(raw) = default_path.as_deref()
+            && let Ok(dir) = paths::validate(raw)
+            && dir.is_dir()
+        {
+            dialog = dialog.set_directory(dir);
+        } else if let Some(now) = core.load_library().roots.first() {
+            dialog = dialog.set_directory(&now.path);
+        }
+        let Some(picked) = dialog.blocking_pick_folder() else {
+            return Ok(None);
+        };
+        let path = picked
+            .into_path()
+            .map_err(|_| FsError::new(FsErrorCode::InvalidPath, "not a local folder", None))?;
+        Ok(Some(paths::text(&path)))
+    })
+    .await
+}
+
+/// Develops and exports one or more photos/variants, streaming progress events until done or
+/// cancelled via `cancel_stream` (A56, A57, E33).
+#[tauri::command]
+pub async fn export_photos(
+    app: AppHandle,
+    request: ExportRequest,
+    stream_id: u32,
+    on_event: Channel<ExportEvent>,
+) -> Result<ExportStarted, FsError> {
+    let streams = app.state::<AppState>().streams.clone();
+    let alive = streams.begin(stream_id);
+    let ear = listener(streams.clone(), stream_id, alive.clone(), on_event, |e| {
+        matches!(e, ExportEvent::Done { .. } | ExportEvent::Cancelled { .. })
+    });
+    blocking(move || core(&app)?.export_photos(request, ear))
+        .await
+        .inspect_err(|_| streams.end(stream_id, &alive))
+}
+
 /// Shows a listed photo in Finder / Explorer / the file manager.
 #[tauri::command]
 pub async fn reveal_photo(
@@ -465,6 +548,6 @@ mod command_rules {
                 count += 1;
             }
         }
-        assert_eq!(count, 29);
+        assert_eq!(count, 35);
     }
 }

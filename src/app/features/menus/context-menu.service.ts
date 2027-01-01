@@ -92,6 +92,7 @@ export class ContextMenuService {
       ...this.some('view.inspector'),
       ...this.tagging(),
       ...this.variants(),
+      ...this.develop(),
       null,
       ...this.file(),
       ...this.wayBack(),
@@ -108,6 +109,7 @@ export class ContextMenuService {
       ...this.some('viewer.slideshow', 'view.inspector'),
       ...this.tagging(),
       ...this.variants(),
+      ...this.develop(),
       null,
       ...this.file(),
       null,
@@ -207,6 +209,18 @@ export class ContextMenuService {
     return items.length ? [null, ...items] : [];
   }
 
+  /** Copy/paste edits and presets; omitted in read-only mode (E32). */
+  private develop(): PopupItem[] {
+    if (!this.library.writable()) return [];
+    const items = this.some(
+      'editor.copyOps',
+      'editor.pasteOps',
+      'editor.applyPreset',
+      'editor.savePreset',
+    );
+    return items.length ? [null, ...items] : [];
+  }
+
   /** Expand/collapse stack action when `grid.stackVariants` is active on a stacked group (E25). */
   private stackItem(): PopupItem[] {
     if (!this.settings.get('grid.stackVariants')) return [];
@@ -224,7 +238,13 @@ export class ContextMenuService {
   }
 
   private file(): PopupAction[] {
-    return this.some('photo.download', 'photo.openExternal', 'photo.reveal', 'photo.copyPath');
+    return this.some(
+      'photo.export',
+      'photo.download',
+      'photo.openExternal',
+      'photo.reveal',
+      'photo.copyPath',
+    );
   }
 
   /** Without a keyboard nothing else brings the panels back. */

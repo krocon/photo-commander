@@ -14,17 +14,19 @@ use crate::error::{FsError, FsErrorCode};
 use crate::folders::LinkGuard;
 use crate::fs_atomic::write_atomic;
 use crate::listener::lock;
-use crate::model::{ItemState, PhotoSidecar, PhotoTagsPatch};
+use crate::model::{BatchOpMode, EditOpTemplate, ItemState, PhotoSidecar, PhotoTagsPatch};
 use crate::paths;
+use crate::presets;
 use crate::scan;
 use crate::sidecar::{
     self, EditOp, FOLDER_INDEX_NAME, FolderIndex, MAX_FILE_BYTES, PhotoSidecarFile, SidecarKind,
     SidecarTags,
 };
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 /// Per-folder lock table serialising concurrent sidecar writes within the same folder (A51).
@@ -881,6 +883,237 @@ pub fn set_tags(
         } else {
             let bytes = sidecar::to_pretty_json(&index)?;
             write_sidecar_bytes(&index_path, &bytes, guard)?;
+        }
+    }
+
+    Ok(results.into_iter().flatten().collect())
+}
+
+/// Target of a `batch_apply_ops` update (base photo or development variant).
+#[derive(Debug, Clone)]
+pub struct BatchTarget {
+    pub photo_path: PathBuf,
+    pub item_id: String,
+    pub variant: Option<String>,
+}
+
+fn fresh_op_id(used: &mut HashSet<String>) -> String {
+    static SEQ: AtomicU64 = AtomicU64::new(1);
+    loop {
+        let seq = SEQ.fetch_add(1, Ordering::Relaxed);
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0u128, |d| d.as_nanos());
+        let seed = format!("{seq}:{nanos}:{}", std::process::id());
+        let id = format!("op_{}", &paths::short_hash(seed.as_bytes())[..8]);
+        if used.insert(id.clone()) {
+            return id;
+        }
+    }
+}
+
+fn make_op(template: &EditOpTemplate, used_ids: &mut HashSet<String>) -> EditOp {
+    EditOp {
+        id: fresh_op_id(used_ids),
+        op: template.op.clone(),
+        enabled: template.enabled,
+        label: template.label.clone(),
+        params: template.params.clone(),
+        extra: BTreeMap::new(),
+    }
+}
+
+fn merge_ops(
+    existing: Vec<EditOp>,
+    templates: &[EditOpTemplate],
+    mode: BatchOpMode,
+) -> Vec<EditOp> {
+    let mut used_ids: HashSet<String> = existing.iter().map(|op| op.id.clone()).collect();
+    match mode {
+        BatchOpMode::Append => {
+            let mut ops = existing;
+            for t in templates {
+                ops.push(make_op(t, &mut used_ids));
+            }
+            ops
+        }
+        BatchOpMode::ReplaceTypes => {
+            let mut ops = existing;
+            let original_len = ops.len();
+            let mut replaced = vec![false; original_len];
+            for t in templates {
+                let found = (0..original_len)
+                    .rev()
+                    .find(|&i| !replaced[i] && ops[i].op == t.op);
+                let next = make_op(t, &mut used_ids);
+                if let Some(pos) = found {
+                    ops[pos] = next;
+                    replaced[pos] = true;
+                } else {
+                    ops.push(next);
+                }
+            }
+            ops
+        }
+        BatchOpMode::ReplaceAll => {
+            let preserved_unknown: Vec<EditOp> = existing
+                .into_iter()
+                .filter(|op| !crate::image::edit::is_known_op(&op.op))
+                .collect();
+            let mut ops = Vec::with_capacity(templates.len() + preserved_unknown.len());
+            for t in templates {
+                ops.push(make_op(t, &mut used_ids));
+            }
+            ops.extend(preserved_unknown);
+            ops
+        }
+    }
+}
+
+/// Applies edit `templates` to a batch of base photos and/or development variants according to
+/// `mode`, serialised per folder (A48, A51, A58, A61, E32).
+///
+/// - Validates every template up front via `image::edit::ops::parse_ops`.
+/// - Mirrors reconciled tags into every written sidecar file.
+/// - Cleans up an empty base sidecar `<photo>.json` when `ReplaceAll` with empty templates leaves
+///   no ops or unknown extra fields (A61).
+/// - Never touches original photos.
+pub fn batch_apply_ops(
+    locks: &FolderLocks,
+    targets: &[BatchTarget],
+    templates: &[EditOpTemplate],
+    mode: BatchOpMode,
+    guard: &LinkGuard,
+) -> Result<Vec<ItemState>, FsError> {
+    presets::validate_op_templates(templates)?;
+    let normalized_templates: Vec<EditOpTemplate> = templates
+        .iter()
+        .map(|t| {
+            Ok(EditOpTemplate {
+                op: t.op.clone(),
+                enabled: t.enabled,
+                label: sidecar::validate_label(t.label.clone())?,
+                params: t.params.clone(),
+            })
+        })
+        .collect::<Result<_, FsError>>()?;
+
+    if targets.is_empty() {
+        return Ok(Vec::new());
+    }
+
+    // Group target indices by parent folder while preserving caller order in the output.
+    let mut groups: Vec<(PathBuf, Vec<usize>)> = Vec::new();
+    let mut dir_pos: HashMap<PathBuf, usize> = HashMap::new();
+    for (idx, t) in targets.iter().enumerate() {
+        if let Some(v) = t.variant.as_deref()
+            && !sidecar::is_valid_variant_id(v)
+        {
+            return Err(FsError::new(
+                FsErrorCode::UnknownVariant,
+                "invalid variant id",
+                None,
+            ));
+        }
+        let dir = t
+            .photo_path
+            .parent()
+            .ok_or_else(|| FsError::new(FsErrorCode::InvalidPath, "photo has no folder", None))?
+            .to_path_buf();
+        let pos = match dir_pos.get(&dir) {
+            Some(&p) => p,
+            None => {
+                let p = groups.len();
+                dir_pos.insert(dir.clone(), p);
+                groups.push((dir, Vec::new()));
+                p
+            }
+        };
+        groups[pos].1.push(idx);
+    }
+
+    let now = sidecar::now_iso8601_utc();
+    let mut results: Vec<Option<ItemState>> = vec![None; targets.len()];
+
+    for (dir, indices) in groups {
+        let dir_lock = locks.for_dir(&dir);
+        let _guard_lock = lock(&dir_lock);
+
+        let (existing_index, _) = read_folder_index(&dir, guard);
+
+        for idx in indices {
+            let target = &targets[idx];
+            let photo_name = target
+                .photo_path
+                .file_name()
+                .and_then(|n| n.to_str())
+                .ok_or_else(|| FsError::new(FsErrorCode::InvalidPath, "invalid photo name", None))?
+                .to_owned();
+            let variant = target.variant.as_deref();
+            let sc_name = sidecar::sidecar_filename(&photo_name, variant);
+            let sc_path = dir.join(&sc_name);
+            let idx_key = sidecar::index_key(&photo_name, variant);
+            check_sidecar_target(&sc_path, guard)?;
+
+            let existing_sc = match read_sidecar(&sc_path, guard) {
+                Ok(s) => s,
+                Err(e) if e.code == FsErrorCode::OutsideLibrary => return Err(e),
+                Err(_) => None,
+            };
+            if variant.is_some() && existing_sc.is_none() {
+                return Err(FsError::new(
+                    FsErrorCode::UnknownVariant,
+                    "variant sidecar does not exist",
+                    Some(&sc_path),
+                ));
+            }
+
+            let idx_item = existing_index.as_ref().and_then(|i| i.items.get(&idx_key));
+            let idx_tags = idx_item.map(|it| it.to_photo_tags());
+            let sc_tags = existing_sc
+                .as_ref()
+                .and_then(|s| s.tags.as_ref())
+                .map(|t| t.to_photo_tags());
+            let effective_tags = sidecar::reconcile_tags(idx_tags.as_ref(), sc_tags.as_ref());
+
+            let mut sc = existing_sc.unwrap_or_else(|| {
+                PhotoSidecarFile::new(photo_name.clone(), variant.map(str::to_owned))
+            });
+            sc.schema = Some(sidecar::SIDECAR_SCHEMA.into());
+            sc.source = photo_name;
+            sc.variant = variant.map(str::to_owned);
+            let tag_extra = sc.tags.take().map(|t| t.extra).unwrap_or_default();
+            let mirrored_tags = SidecarTags::from_photo_tags(&effective_tags, tag_extra);
+            sc.tags = if mirrored_tags.is_empty() {
+                None
+            } else {
+                Some(mirrored_tags)
+            };
+            let existing_ops = std::mem::take(&mut sc.ops);
+            sc.ops = merge_ops(existing_ops, &normalized_templates, mode);
+            sc.updated_at = Some(now.clone());
+
+            let edit_hash = sc.edit_hash();
+            let op_count = sc.active_op_count();
+            let variant_label = sc
+                .label
+                .clone()
+                .or_else(|| idx_item.and_then(|i| i.label.clone()));
+
+            if variant.is_none() && sc.ops.is_empty() && sc.extra.is_empty() {
+                remove_sidecar_file(&sc_path, guard)?;
+            } else {
+                let bytes = sidecar::to_pretty_json(&sc)?;
+                write_sidecar_bytes(&sc_path, &bytes, guard)?;
+            }
+
+            results[idx] = Some(ItemState {
+                id: target.item_id.clone(),
+                tags: effective_tags,
+                edit_hash,
+                op_count,
+                variant_label,
+            });
         }
     }
 

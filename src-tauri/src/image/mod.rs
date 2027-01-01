@@ -7,19 +7,19 @@
 //! inspector shows. `render` scales and writes JPEGs, `cache` keeps them on disk, `pool` and
 //! `budget` ration threads and memory, and `service` puts it all together.
 
-mod budget;
+pub(crate) mod budget;
 mod cache;
-mod decode;
-mod develop;
+pub(crate) mod decode;
+pub(crate) mod develop;
 pub mod edit;
 mod headers;
 mod meta;
 mod pool;
-mod raw;
-mod render;
+pub(crate) mod raw;
+pub(crate) mod render;
 mod service;
 #[cfg(test)]
-mod testimg;
+pub(crate) mod testimg;
 pub mod url;
 
 pub use decode::Picture;

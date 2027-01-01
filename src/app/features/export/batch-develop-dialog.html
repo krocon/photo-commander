@@ -1,0 +1,132 @@
+<app-modal [heading]="t.batchTitle" width="32rem" (closed)="dialogs.close()">
+  @if (!library.writable()) {
+    <p class="ro-banner" role="note">{{ t.readOnlyNotice }}</p>
+  }
+
+  <div class="context">
+    @if (clipboard.sourceName(); as source) {
+      <span class="source">{{ t.batchSource(source) }}</span>
+    }
+    <span class="targets">{{ t.batchTargetCount(targetIds().length) }}</span>
+  </div>
+
+  @if (!clipboard.hasOps()) {
+    <p class="empty">{{ t.batchEmpty }}</p>
+    <div class="buttons">
+      <button type="button" class="btn primary" data-autofocus (click)="dialogs.close()">
+        {{ t.close }}
+      </button>
+    </div>
+  } @else {
+    <form (submit)="apply($event)">
+      <div class="scroll">
+        <fieldset class="group">
+          <legend>{{ t.batchOpsLegend }}</legend>
+          <div class="quick-actions">
+            <button
+              type="button"
+              class="btn quiet small"
+              [disabled]="allSelected() || busy()"
+              (click)="selectAll()"
+            >
+              {{ t.selectAll }}
+            </button>
+            <button
+              type="button"
+              class="btn quiet small"
+              [disabled]="noneSelected() || busy()"
+              (click)="deselectAll()"
+            >
+              {{ t.deselectAll }}
+            </button>
+          </div>
+
+          @if (adjustmentOps().length > 0) {
+            <p class="subgroup-title">{{ t.batchAdjustmentsGroup }}</p>
+            <ul class="op-list">
+              @for (item of adjustmentOps(); track item.index) {
+                <li class="op-item">
+                  <input
+                    type="checkbox"
+                    [id]="'pc-batch-op-' + item.index"
+                    [name]="'op-' + item.index"
+                    [checked]="isSelected(item.index)"
+                    [disabled]="busy()"
+                    (change)="toggleIndex(item.index)"
+                  />
+                  <label [for]="'pc-batch-op-' + item.index" class="op-label">
+                    <span class="op-name">{{ opName(item.op.op) }}</span>
+                    <span class="op-summary">{{ opSummary(item.op) }}</span>
+                  </label>
+                </li>
+              }
+            </ul>
+          }
+
+          @if (geometryOps().length > 0) {
+            <p class="subgroup-title">{{ t.batchGeometryGroup }}</p>
+            <ul class="op-list">
+              @for (item of geometryOps(); track item.index) {
+                <li class="op-item">
+                  <input
+                    type="checkbox"
+                    [id]="'pc-batch-op-' + item.index"
+                    [name]="'op-' + item.index"
+                    [checked]="isSelected(item.index)"
+                    [disabled]="busy()"
+                    (change)="toggleIndex(item.index)"
+                  />
+                  <label [for]="'pc-batch-op-' + item.index" class="op-label">
+                    <span class="op-name">{{ opName(item.op.op) }}</span>
+                    <span class="op-summary">{{ opSummary(item.op) }}</span>
+                  </label>
+                </li>
+              }
+            </ul>
+          }
+        </fieldset>
+
+        <fieldset class="group">
+          <legend>{{ t.modeLegend }}</legend>
+          <div class="radio-list">
+            @for (m of modes; track m) {
+              <div class="radio-item">
+                <input
+                  type="radio"
+                  name="batchMode"
+                  [id]="'pc-batch-mode-' + m"
+                  [value]="m"
+                  [checked]="mode() === m"
+                  [disabled]="busy()"
+                  (change)="setMode(m)"
+                />
+                <label [for]="'pc-batch-mode-' + m" class="radio-label">
+                  <span class="radio-title">{{ t.modes[m] }}</span>
+                  <span class="hint">{{ t.modeHints[m] }}</span>
+                </label>
+              </div>
+            }
+          </div>
+        </fieldset>
+
+        @if (error(); as err) {
+          <p class="error" role="alert">{{ err }}</p>
+        }
+      </div>
+
+      <div class="buttons">
+        <button type="button" class="btn" [disabled]="busy()" (click)="dialogs.close()">
+          {{ t.cancel }}
+        </button>
+        <button
+          type="submit"
+          class="btn primary"
+          [attr.data-autofocus]="canSubmit() ? '' : null"
+          [disabled]="!canSubmit()"
+        >
+          {{ busy() ? t.applying : t.batchApply(targetIds().length) }}
+        </button>
+      </div>
+    </form>
+  }
+</app-modal>

@@ -26,6 +26,8 @@ export const ERROR_TEXTS_DE: Translation<ErrorTextsEn> = {
   invalid_sidecar: 'Die Seitendatei ist beschädigt oder nicht gültig.',
   unknown_variant: 'Diese Entwicklungsvariante gibt es nicht.',
   variant_exists: 'Eine Entwicklungsvariante mit dieser Nummer existiert bereits.',
+  would_overwrite_original:
+    'Export gestoppt, um dein Originalfoto zu schützen. Wähle einen anderen Ordner oder eine andere Namensregel.',
   backend_unavailable: 'Keine Verbindung zu Photo Commander.',
   cancelled: 'Abgebrochen.',
   unknown: 'Etwas ist schiefgegangen.',

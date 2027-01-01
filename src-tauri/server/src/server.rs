@@ -31,6 +31,8 @@ const MAX_SCANS: usize = 64;
 pub const MAX_CONNECTIONS: usize = 512;
 /// Downloads running at once; more are refused with 503.
 pub const MAX_DOWNLOADS: usize = 16;
+/// Concurrent `GET /export/<token>` downloads (A56); more are refused with 503.
+pub const MAX_EXPORT_DOWNLOADS: usize = 4;
 /// Time the open connections get to finish after the stop signal (event streams never do).
 pub const SHUTDOWN_GRACE: Duration = Duration::from_secs(2);
 
@@ -46,6 +48,7 @@ pub struct Server {
     pub wrong_password_delay: Duration,
     streams: Arc<AtomicUsize>,
     downloads: Arc<AtomicUsize>,
+    export_downloads: Arc<AtomicUsize>,
     refused_hosts: Mutex<HashSet<String>>,
 }
 
@@ -77,6 +80,7 @@ impl Server {
             wrong_password_delay: guard::WRONG_PASSWORD_DELAY,
             streams: Arc::new(AtomicUsize::new(0)),
             downloads: Arc::new(AtomicUsize::new(0)),
+            export_downloads: Arc::new(AtomicUsize::new(0)),
             refused_hosts: Mutex::new(HashSet::new()),
         })
     }
@@ -88,6 +92,10 @@ impl Server {
 
     pub fn download_permit(&self) -> Option<Permit> {
         Permit::take(&self.downloads, MAX_DOWNLOADS)
+    }
+
+    pub fn export_download_permit(&self) -> Option<Permit> {
+        Permit::take(&self.export_downloads, MAX_EXPORT_DOWNLOADS)
     }
 
     /// One line per refused host name – the hint for `PC_ALLOWED_HOSTS` (a reverse proxy that
@@ -110,6 +118,7 @@ pub fn router(server: Arc<Server>) -> Router {
         .route("/thumb/{file}", get(images::thumb))
         .route("/photo/{file}", get(images::photo))
         .route("/download/{file}", get(images::download))
+        .route("/export/{token}", get(images::export_download))
         .fallback(web::serve)
         .layer(DefaultBodyLimit::max(MAX_BODY))
         .layer(axum::middleware::from_fn_with_state(

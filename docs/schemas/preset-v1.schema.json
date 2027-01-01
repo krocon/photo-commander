@@ -1,0 +1,64 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://krocon.de/schemas/photo-commander/preset-v1.json",
+  "title": "Photo Commander Preset v1",
+  "description": "Reusable non-destructive edit operation preset stored in the app configuration folder.",
+  "type": "object",
+  "required": ["format", "version", "name", "ops", "updatedAt"],
+  "additionalProperties": true,
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "format": "uri"
+    },
+    "format": {
+      "const": "photo-commander-preset"
+    },
+    "version": {
+      "type": "integer",
+      "const": 1
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 80,
+      "description": "Human-readable preset display name."
+    },
+    "ops": {
+      "type": "array",
+      "description": "Ordered list of non-destructive edit operation templates applied in sequence.",
+      "items": {
+        "$ref": "#/$defs/editOpTemplate"
+      }
+    },
+    "updatedAt": {
+      "type": "string",
+      "format": "date-time"
+    }
+  },
+  "$defs": {
+    "editOpTemplate": {
+      "type": "object",
+      "required": ["op", "params"],
+      "additionalProperties": true,
+      "properties": {
+        "op": {
+          "type": "string",
+          "minLength": 1
+        },
+        "enabled": {
+          "type": "boolean",
+          "default": true
+        },
+        "label": {
+          "type": ["string", "null"],
+          "maxLength": 80
+        },
+        "params": {
+          "type": "object",
+          "additionalProperties": true
+        }
+      }
+    }
+  }
+}

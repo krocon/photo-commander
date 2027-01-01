@@ -16,6 +16,7 @@ use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use pc_lib::app::ImageKind;
 use pc_lib::error::FsErrorCode;
+use pc_lib::export_writer::ExportDownload;
 use pc_lib::image::{ImageBody, ImageReply};
 use pc_lib::photo_file::PhotoFile;
 use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
@@ -166,6 +167,99 @@ pub async fn download(State(server): State<Arc<Server>>, Path(file): Path<String
         .header(header::CACHE_CONTROL, "no-store")
         .body(body)
         .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
+}
+
+/// `GET /export/{token}`: streams a one-time short-lived exported photo or Store-ZIP archive
+/// (A47, A56), deleting the temporary cache file automatically when the response finishes.
+pub async fn export_download(
+    State(server): State<Arc<Server>>,
+    Path(token): Path<String>,
+) -> Response {
+    let Some(permit) = server.export_download_permit() else {
+        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+    };
+    let core = server.core.clone();
+    let opened = tokio::task::spawn_blocking(move || core.take_export_download(&token)).await;
+    let download = match opened {
+        Ok(Ok(found)) => found,
+        Ok(Err(e)) => {
+            let status = match e.code {
+                FsErrorCode::NotFound | FsErrorCode::InvalidPath => StatusCode::NOT_FOUND,
+                code => crate::api::status_of(code),
+            };
+            return status.into_response();
+        }
+        Err(_) => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    };
+    let len = download.size();
+    let content_type = download.content_type;
+    let name = content_disposition(&download.file_name);
+    let disposition =
+        HeaderValue::from_str(&name).unwrap_or_else(|_| HeaderValue::from_static("attachment"));
+    let body = Body::from_stream(ExportStream::new(download, permit));
+    Response::builder()
+        .header(header::CONTENT_TYPE, content_type)
+        .header(header::CONTENT_LENGTH, len)
+        .header(header::CONTENT_DISPOSITION, disposition)
+        .header(header::CACHE_CONTROL, "no-store")
+        .body(body)
+        .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
+}
+
+struct ExportStream {
+    download: ExportDownload,
+    at: u64,
+    reading: Option<JoinHandle<io::Result<Vec<u8>>>>,
+    _permit: Permit,
+}
+
+impl ExportStream {
+    fn new(download: ExportDownload, permit: Permit) -> Self {
+        Self {
+            download,
+            at: 0,
+            reading: None,
+            _permit: permit,
+        }
+    }
+}
+
+fn read_export_piece(download: &ExportDownload, at: u64) -> io::Result<Vec<u8>> {
+    let left = download.size() - at;
+    let mut piece = vec![0; left.min(CHUNK as u64) as usize];
+    let n = loop {
+        match download.read_at(&mut piece, at) {
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+            n => break n?,
+        }
+    };
+    if n == 0 {
+        return Err(io::ErrorKind::UnexpectedEof.into());
+    }
+    piece.truncate(n);
+    Ok(piece)
+}
+
+impl futures_core::Stream for ExportStream {
+    type Item = io::Result<Bytes>;
+
+    fn poll_next(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
+        let this = self.get_mut();
+        if this.at >= this.download.size() {
+            return Poll::Ready(None);
+        }
+        let reading = this.reading.get_or_insert_with(|| {
+            let (download, at) = (this.download.clone(), this.at);
+            tokio::task::spawn_blocking(move || read_export_piece(&download, at))
+        });
+        let piece = ready!(Pin::new(reading).poll(cx)).unwrap_or_else(|e| Err(io::Error::other(e)));
+        this.reading = None;
+        this.at = match &piece {
+            Ok(piece) => this.at + piece.len() as u64,
+            Err(_) => u64::MAX,
+        };
+        Poll::Ready(Some(piece.map(Bytes::from)))
+    }
 }
 
 /// A photo in pieces, as fast as the client takes them: only one is in memory. As long as the

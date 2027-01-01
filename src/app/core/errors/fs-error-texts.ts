@@ -27,6 +27,8 @@ const EN = {
   invalid_sidecar: 'The sidecar file is damaged or not valid.',
   unknown_variant: 'This development variant does not exist.',
   variant_exists: 'A development variant with this number already exists.',
+  would_overwrite_original:
+    'Export stopped to protect your original photo. Choose a different folder or filename option.',
   backend_unavailable: 'No connection to Photo Commander.',
   cancelled: 'Cancelled.',
   unknown: 'Something went wrong.',

@@ -167,7 +167,7 @@ describe('SettingsDialog', () => {
     expect(notes((await render()).el)).toEqual([]);
     TestBed.resetTestingModule();
     expect(notes((await render('web')).el)).toEqual([
-      ...Array(5).fill('Kept in this browser only.'),
+      ...Array(6).fill('Kept in this browser only.'),
       'Kept on the server, for all browsers.',
     ]);
   });

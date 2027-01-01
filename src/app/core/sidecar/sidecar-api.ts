@@ -1,8 +1,20 @@
 import { Injectable } from '@angular/core';
-import { call } from '../backend/call';
-import { CreatedVariant, EditOp, ItemState, PhotoSidecar, PhotoTagsPatch } from './sidecar.models';
+import { call, callStream, StreamOptions } from '../backend/call';
+import {
+  BatchOpMode,
+  CreatedVariant,
+  EditOp,
+  EditOpTemplate,
+  EditPreset,
+  ExportEvent,
+  ExportRequest,
+  ExportStarted,
+  ItemState,
+  PhotoSidecar,
+  PhotoTagsPatch,
+} from './sidecar.models';
 
-/** Typed facade for sidecar tag, variant and edit recipe updates; tests bind `FakeSidecarApi`. */
+/** Typed facade for sidecar tag, variant, edit, preset and export commands; tests bind `FakeSidecarApi`. */
 export abstract class SidecarApi {
   abstract setTags(
     scanId: string,
@@ -29,6 +41,30 @@ export abstract class SidecarApi {
     ops: readonly EditOp[],
     label?: string | null,
   ): Promise<PhotoSidecar>;
+
+  abstract batchApplyOps(
+    scanId: string,
+    photoIds: readonly string[],
+    ops: readonly EditOpTemplate[],
+    mode: BatchOpMode,
+  ): Promise<ItemState[]>;
+
+  abstract listPresets(): Promise<EditPreset[]>;
+
+  abstract savePreset(name: string, ops: readonly EditOpTemplate[]): Promise<EditPreset>;
+
+  abstract deletePreset(slug: string): Promise<void>;
+
+  /** Desktop only: native OS folder chooser for export output. */
+  abstract pickExportFolder(defaultPath?: string | null): Promise<string | null>;
+
+  abstract exportPhotos(
+    request: ExportRequest,
+    options: StreamOptions<ExportEvent>,
+  ): Promise<ExportStarted>;
+
+  /** Browser only: relative URL for downloading a completed single/ZIP export token. */
+  abstract exportDownloadUrl(token: string): string;
 }
 
 @Injectable()
@@ -77,5 +113,41 @@ export class BackendSidecarApi extends SidecarApi {
       'save_sidecar',
       label === undefined ? { scanId, photoId, ops } : { scanId, photoId, ops, label },
     );
+  }
+
+  batchApplyOps(
+    scanId: string,
+    photoIds: readonly string[],
+    ops: readonly EditOpTemplate[],
+    mode: BatchOpMode,
+  ): Promise<ItemState[]> {
+    return call<ItemState[]>('batch_apply_ops', { scanId, photoIds, ops, mode });
+  }
+
+  listPresets(): Promise<EditPreset[]> {
+    return call<EditPreset[]>('list_presets');
+  }
+
+  savePreset(name: string, ops: readonly EditOpTemplate[]): Promise<EditPreset> {
+    return call<EditPreset>('save_preset', { name, ops });
+  }
+
+  deletePreset(slug: string): Promise<void> {
+    return call<void>('delete_preset', { slug });
+  }
+
+  pickExportFolder(defaultPath?: string | null): Promise<string | null> {
+    return call<string | null>('pick_export_folder', { defaultPath: defaultPath ?? null });
+  }
+
+  exportPhotos(
+    request: ExportRequest,
+    options: StreamOptions<ExportEvent>,
+  ): Promise<ExportStarted> {
+    return callStream<ExportStarted, ExportEvent>('export_photos', { request }, options);
+  }
+
+  exportDownloadUrl(token: string): string {
+    return `export/${encodeURIComponent(token)}`;
   }
 }

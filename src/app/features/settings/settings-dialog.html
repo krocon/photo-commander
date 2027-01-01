@@ -85,6 +85,18 @@
                     />
                   }
                 }
+                @case ('string') {
+                  <input
+                    class="input"
+                    type="text"
+                    [id]="'pc-set-' + row.key"
+                    [attr.maxlength]="row.spec.maxLength"
+                    [value]="value(row.key)"
+                    [attr.aria-describedby]="hintId"
+                    (input)="setString(row.key, $event)"
+                    (blur)="restoreString(row.key, $event)"
+                  />
+                }
               }
             </div>
           </div>

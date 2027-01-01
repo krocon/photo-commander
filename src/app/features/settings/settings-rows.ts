@@ -1,7 +1,15 @@
 import { SCHEMA, SettingKey, SettingScope } from '../../core/settings/settings.models';
 
 /** The sections of the settings dialog, in this order. */
-export const SECTIONS = ['general', 'library', 'grid', 'tagging', 'viewer', 'cache'] as const;
+export const SECTIONS = [
+  'general',
+  'library',
+  'grid',
+  'tagging',
+  'viewer',
+  'export',
+  'cache',
+] as const;
 export type Section = (typeof SECTIONS)[number];
 
 export const SECTION_KEYS = {
@@ -19,6 +27,11 @@ export const SECTION_KEYS = {
   ],
   tagging: ['tagging.autoAdvance'],
   viewer: ['viewer.filmstrip', 'viewer.pinToolbar', 'viewer.space', 'viewer.interval'],
+  export: [
+    'editor.defaultExportFormat',
+    'editor.defaultExportQuality',
+    'editor.defaultExportSubfolder',
+  ],
   cache: ['cache.thumbsGiB', 'cache.previewsGiB'],
 } as const satisfies Record<Section, readonly SettingKey[]>;
 

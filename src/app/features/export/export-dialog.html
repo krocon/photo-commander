@@ -1,0 +1,444 @@
+<app-modal [heading]="t.exportTitle" width="38rem" (closed)="onModalClose()">
+  @if (phase() === 'idle') {
+    <form (submit)="startExport($event)">
+      <div class="scroll">
+        <div class="summary-bar">
+          <p class="target-summary">
+            @if (rawTargets().length === 0) {
+              {{ t.exportNoTargets }}
+            } @else {
+              {{
+                t.exportSummaryCount(
+                  effectiveTargets().length,
+                  rawTargets().length,
+                  excludedCount()
+                )
+              }}
+            }
+          </p>
+          <div class="check-row">
+            <input
+              id="pc-export-exclude-rejected"
+              name="excludeRejected"
+              type="checkbox"
+              [checked]="excludeRejected()"
+              (change)="onExcludeRejectedChange($event)"
+            />
+            <label for="pc-export-exclude-rejected">{{ t.exportExcludeRejected }}</label>
+          </div>
+        </div>
+
+        <fieldset class="group">
+          <legend>{{ t.exportFormatLegend }}</legend>
+
+          <div class="row">
+            <span class="row-label" id="pc-export-format-label">{{ t.exportFormatLabel }}</span>
+            <div class="inline-radios" role="radiogroup" aria-labelledby="pc-export-format-label">
+              @for (f of formats; track f) {
+                <div class="radio-chip">
+                  <input
+                    type="radio"
+                    name="exportFormat"
+                    [id]="'pc-export-format-' + f"
+                    [value]="f"
+                    [checked]="format() === f"
+                    (change)="setFormat(f)"
+                  />
+                  <label [for]="'pc-export-format-' + f">{{ t.formats[f] }}</label>
+                </div>
+              }
+            </div>
+          </div>
+
+          @if (showQuality()) {
+            <div class="row">
+              <label for="pc-export-quality" class="row-label">{{ t.exportQualityLabel }}</label>
+              <div class="range-wrap">
+                <input
+                  id="pc-export-quality"
+                  name="quality"
+                  type="range"
+                  min="60"
+                  max="100"
+                  step="1"
+                  [value]="quality()"
+                  (input)="onQualityInput($event)"
+                />
+                <span class="range-val">{{ t.exportQualityValue(quality()) }}</span>
+              </div>
+            </div>
+          }
+
+          @if (showBitDepth()) {
+            <div class="row">
+              <span class="row-label" id="pc-export-bitdepth-label">{{
+                t.exportBitDepthLegend
+              }}</span>
+              <div
+                class="inline-radios"
+                role="radiogroup"
+                aria-labelledby="pc-export-bitdepth-label"
+              >
+                <div class="radio-chip">
+                  <input
+                    id="pc-export-bitdepth-8"
+                    type="radio"
+                    name="bitDepth"
+                    value="8"
+                    [checked]="bitDepth() === 8"
+                    (change)="setBitDepth(8)"
+                  />
+                  <label for="pc-export-bitdepth-8">{{ t.exportBitDepth8 }}</label>
+                </div>
+                <div class="radio-chip">
+                  <input
+                    id="pc-export-bitdepth-16"
+                    type="radio"
+                    name="bitDepth"
+                    value="16"
+                    [checked]="bitDepth() === 16"
+                    (change)="setBitDepth(16)"
+                  />
+                  <label for="pc-export-bitdepth-16">{{ t.exportBitDepth16 }}</label>
+                </div>
+              </div>
+            </div>
+          }
+
+          <div class="row">
+            <label for="pc-export-size" class="row-label">{{ t.exportSizeLabel }}</label>
+            <div class="size-controls">
+              <select
+                id="pc-export-size"
+                name="sizePreset"
+                class="input"
+                [value]="sizePreset()"
+                (change)="onSizePresetChange($event)"
+              >
+                <option value="original">{{ t.exportSizeOriginal }}</option>
+                @for (px of sizePixels; track px) {
+                  <option [value]="'' + px">{{ t.exportSizePx(px) }}</option>
+                }
+                <option value="custom">{{ t.exportSizeCustom }}</option>
+              </select>
+
+              @if (sizePreset() === 'custom') {
+                <div class="custom-size">
+                  <label for="pc-export-custom-size" class="visually-hidden">
+                    {{ t.exportSizeCustomLabel }}
+                  </label>
+                  <input
+                    id="pc-export-custom-size"
+                    name="customSize"
+                    type="number"
+                    class="input number-input"
+                    min="64"
+                    max="16384"
+                    step="1"
+                    inputmode="numeric"
+                    aria-describedby="pc-export-custom-size-hint"
+                    [attr.aria-invalid]="customSizeInvalid() ? 'true' : null"
+                    [value]="customSizeText()"
+                    (input)="onCustomSizeInput($event)"
+                  />
+                  <span id="pc-export-custom-size-hint" class="hint">
+                    {{ customSizeInvalid() ? t.exportSizeCustomInvalid : t.exportSizeCustomHint }}
+                  </span>
+                </div>
+              }
+            </div>
+          </div>
+
+          <div class="row">
+            <span class="row-label" id="pc-export-colorspace-label">
+              {{ t.exportColorSpaceLabel }}
+            </span>
+            <div
+              class="inline-radios"
+              role="radiogroup"
+              aria-labelledby="pc-export-colorspace-label"
+            >
+              @for (space of colorSpaces; track space) {
+                <div class="radio-chip">
+                  <input
+                    type="radio"
+                    name="colorSpace"
+                    [id]="'pc-export-colorspace-' + space"
+                    [value]="space"
+                    [checked]="colorSpace() === space"
+                    (change)="setColorSpace(space)"
+                  />
+                  <label [for]="'pc-export-colorspace-' + space">{{ t.colorSpaces[space] }}</label>
+                </div>
+              }
+            </div>
+          </div>
+
+          <div class="check-row">
+            <input
+              id="pc-export-keep-exif"
+              name="keepExif"
+              type="checkbox"
+              [checked]="keepExif()"
+              (change)="onKeepExifChange($event)"
+            />
+            <label for="pc-export-keep-exif">{{ t.exportKeepExif }}</label>
+          </div>
+        </fieldset>
+
+        <fieldset class="group">
+          <legend>{{ t.exportDestinationLegend }}</legend>
+
+          @if (isDesktop) {
+            <div class="dest-list">
+              <div class="dest-option">
+                <div class="radio-item">
+                  <input
+                    id="pc-export-dest-subfolder"
+                    type="radio"
+                    name="exportDestination"
+                    value="subfolder"
+                    [checked]="destKind() === 'subfolder'"
+                    (change)="setDestKind('subfolder')"
+                  />
+                  <label for="pc-export-dest-subfolder">{{ t.exportDestSubfolder }}</label>
+                </div>
+                @if (destKind() === 'subfolder') {
+                  <div class="dest-detail">
+                    <label for="pc-export-subfolder" class="visually-hidden">
+                      {{ t.exportSubfolderLabel }}
+                    </label>
+                    <input
+                      id="pc-export-subfolder"
+                      name="subfolder"
+                      type="text"
+                      class="input"
+                      maxlength="120"
+                      autocomplete="off"
+                      autocorrect="off"
+                      autocapitalize="none"
+                      spellcheck="false"
+                      [placeholder]="t.exportSubfolderPlaceholder"
+                      [attr.aria-invalid]="subfolderInvalid() ? 'true' : null"
+                      [value]="subfolder()"
+                      (input)="onSubfolderInput($event)"
+                    />
+                    @if (subfolderInvalid()) {
+                      <span class="field-error">{{ t.exportSubfolderInvalid }}</span>
+                    }
+                  </div>
+                }
+              </div>
+
+              <div class="dest-option">
+                <div class="radio-item">
+                  <input
+                    id="pc-export-dest-folder"
+                    type="radio"
+                    name="exportDestination"
+                    value="folder"
+                    [checked]="destKind() === 'folder'"
+                    (change)="setDestKind('folder')"
+                  />
+                  <label for="pc-export-dest-folder">{{ t.exportDestFolder }}</label>
+                </div>
+                @if (destKind() === 'folder') {
+                  <div class="dest-detail folder-row">
+                    <button
+                      type="button"
+                      class="btn"
+                      [disabled]="pickingFolder()"
+                      (click)="browseFolder()"
+                    >
+                      {{ t.exportBrowseFolder }}
+                    </button>
+                    <span class="folder-path" [class.muted]="!customFolder()">
+                      {{ customFolder() ?? t.exportNoFolderChosen }}
+                    </span>
+                  </div>
+                }
+              </div>
+            </div>
+          } @else if (serverReadOnly()) {
+            <div class="dest-readonly">
+              <p class="dest-fixed">{{ t.exportDestDownload }}</p>
+              <p class="hint" role="note">{{ t.exportDestReadOnlyNote }}</p>
+            </div>
+          } @else if (serverWritable()) {
+            <div class="dest-list">
+              <div class="dest-option">
+                <div class="radio-item">
+                  <input
+                    id="pc-export-dest-download"
+                    type="radio"
+                    name="exportDestination"
+                    value="download"
+                    [checked]="destKind() === 'download'"
+                    (change)="setDestKind('download')"
+                  />
+                  <label for="pc-export-dest-download">{{ t.exportDestDownload }}</label>
+                </div>
+              </div>
+
+              <div class="dest-option">
+                <div class="radio-item">
+                  <input
+                    id="pc-export-dest-subfolder"
+                    type="radio"
+                    name="exportDestination"
+                    value="subfolder"
+                    [checked]="destKind() === 'subfolder'"
+                    (change)="setDestKind('subfolder')"
+                  />
+                  <label for="pc-export-dest-subfolder">{{ t.exportDestSubfolder }}</label>
+                </div>
+                @if (destKind() === 'subfolder') {
+                  <div class="dest-detail">
+                    <label for="pc-export-subfolder" class="visually-hidden">
+                      {{ t.exportSubfolderLabel }}
+                    </label>
+                    <input
+                      id="pc-export-subfolder"
+                      name="subfolder"
+                      type="text"
+                      class="input"
+                      maxlength="120"
+                      autocomplete="off"
+                      autocorrect="off"
+                      autocapitalize="none"
+                      spellcheck="false"
+                      [placeholder]="t.exportSubfolderPlaceholder"
+                      [attr.aria-invalid]="subfolderInvalid() ? 'true' : null"
+                      [value]="subfolder()"
+                      (input)="onSubfolderInput($event)"
+                    />
+                    @if (subfolderInvalid()) {
+                      <span class="field-error">{{ t.exportSubfolderInvalid }}</span>
+                    }
+                  </div>
+                }
+              </div>
+            </div>
+          }
+        </fieldset>
+
+        @if (showConflict()) {
+          <fieldset class="group">
+            <legend>{{ t.exportConflictLegend }}</legend>
+            <div class="conflict-list">
+              @for (c of conflicts; track c) {
+                <div class="radio-item">
+                  <input
+                    type="radio"
+                    name="conflictPolicy"
+                    [id]="'pc-export-conflict-' + c"
+                    [value]="c"
+                    [checked]="conflict() === c"
+                    (change)="setConflict(c)"
+                  />
+                  <label [for]="'pc-export-conflict-' + c">{{ t.conflicts[c] }}</label>
+                </div>
+              }
+            </div>
+          </fieldset>
+        }
+
+        @if (error(); as err) {
+          <p class="error" role="alert">{{ err }}</p>
+        }
+      </div>
+
+      <div class="buttons">
+        <button type="button" class="btn" (click)="dialogs.close()">{{ t.cancel }}</button>
+        <button
+          type="submit"
+          class="btn primary"
+          [attr.data-autofocus]="canExport() ? '' : null"
+          [disabled]="!canExport()"
+        >
+          {{ t.exportAction(effectiveTargets().length) }}
+        </button>
+      </div>
+    </form>
+  } @else if (phase() === 'running') {
+    <div class="progress-panel">
+      <label class="progress-label" for="pc-export-progress">{{ t.exportProgressLabel }}</label>
+      <progress
+        id="pc-export-progress"
+        class="progress"
+        [attr.max]="totalCount() || 1"
+        [attr.value]="started() ? doneCount() : null"
+      ></progress>
+      <p class="progress-detail" role="status" aria-live="polite">{{ progressText() }}</p>
+    </div>
+
+    @if (fileErrors().length > 0) {
+      <div class="error-box" role="alert">
+        <p class="error-heading">{{ t.exportErrorsHeading }}</p>
+        <ul class="error-list">
+          @for (item of fileErrors(); track item.id + '-' + $index) {
+            <li>
+              <span class="error-file">{{ item.name }}</span>: {{ item.message }}
+            </li>
+          }
+        </ul>
+      </div>
+    }
+
+    <div class="buttons">
+      <button type="button" class="btn" data-autofocus (click)="cancelExport()">
+        {{ t.exportCancelRun }}
+      </button>
+    </div>
+  } @else {
+    <div class="scroll">
+      @if (phase() === 'done') {
+        <div class="result-box" role="status" aria-live="polite">
+          <p class="result-heading">{{ t.exportCompleteHeading }}</p>
+          <p class="result-summary">
+            {{ t.exportSummary(writtenCount(), skippedCount(), failedCount()) }}
+          </p>
+        </div>
+
+        @if (downloadUrl(); as url) {
+          <div class="download-box">
+            <p class="hint">{{ t.exportDownloadHint }}</p>
+            <a class="btn primary download-link" [href]="url" download="">
+              {{ t.exportDownloadAgain }}
+            </a>
+          </div>
+        }
+      } @else if (phase() === 'cancelled') {
+        <div class="result-box" role="status" aria-live="polite">
+          <p class="result-summary">{{ t.exportCancelled(writtenCount()) }}</p>
+        </div>
+      } @else if (phase() === 'error') {
+        <div class="error-box" role="alert">
+          <p class="error-heading">{{ t.exportFailedHeading }}</p>
+          @if (error(); as err) {
+            <p>{{ err }}</p>
+          }
+        </div>
+      }
+
+      @if (fileErrors().length > 0) {
+        <div class="error-box" role="alert">
+          <p class="error-heading">{{ t.exportErrorsHeading }}</p>
+          <ul class="error-list">
+            @for (item of fileErrors(); track item.id + '-' + $index) {
+              <li>
+                <span class="error-file">{{ item.name }}</span>: {{ item.message }}
+              </li>
+            }
+          </ul>
+        </div>
+      }
+    </div>
+
+    <div class="buttons">
+      <button type="button" class="btn primary" data-autofocus (click)="dialogs.close()">
+        {{ t.close }}
+      </button>
+    </div>
+  }
+</app-modal>

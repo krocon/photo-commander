@@ -23,6 +23,11 @@ const EN = {
   resetAll: 'Reset all',
   undo: 'Undo',
   redo: 'Redo',
+  copyOps: 'Copy edits',
+  presets: 'Presets…',
+  exportPhoto: 'Export…',
+  copiedOps: (n: number) => (n === 1 ? '1 edit copied.' : `${num(n)} edits copied.`),
+  noOpsToCopy: 'No active edits to copy.',
 
   // Collapsible sections
   sectionLight: 'Light',

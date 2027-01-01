@@ -90,5 +90,5 @@ flowchart LR
 - [x] M2: [`004-variants-and-multiselect.prompt.md`](004-variants-and-multiselect.prompt.md)
 - [x] M3: [`005-edit-engine-and-pipeline.prompt.md`](005-edit-engine-and-pipeline.prompt.md)
 - [x] M4: [`006-edit-ui-and-action-chain.prompt.md`](006-edit-ui-and-action-chain.prompt.md)
-- [ ] M5: [`007-export-and-batch-develop.prompt.md`](007-export-and-batch-develop.prompt.md)
+- [x] M5: [`007-export-and-batch-develop.prompt.md`](007-export-and-batch-develop.prompt.md)
 - [ ] M6: [`008-mcp-server.prompt.md`](008-mcp-server.prompt.md)

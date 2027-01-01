@@ -21,7 +21,7 @@ use axum::response::{IntoResponse, Response};
 use pc_lib::app::AppCore;
 use pc_lib::error::{FsError, FsErrorCode};
 use pc_lib::listener::Listener;
-use pc_lib::model::{CacheKind, PhotoTagsPatch};
+use pc_lib::model::{BatchOpMode, CacheKind, EditOpTemplate, ExportRequest, PhotoTagsPatch};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
@@ -33,7 +33,7 @@ pub fn status_of(code: FsErrorCode) -> StatusCode {
     use FsErrorCode as C;
     match code {
         C::NotFound | C::UnknownScan | C::UnknownPhoto | C::UnknownVariant => StatusCode::NOT_FOUND,
-        C::VariantExists => StatusCode::CONFLICT,
+        C::VariantExists | C::WouldOverwriteOriginal => StatusCode::CONFLICT,
         C::InvalidPath
         | C::NotADirectory
         | C::OutsideLibrary
@@ -209,6 +209,31 @@ struct SaveSidecar {
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct BatchApplyOps {
+    scan_id: String,
+    photo_ids: Vec<String>,
+    ops: Vec<EditOpTemplate>,
+    mode: BatchOpMode,
+}
+
+#[derive(Deserialize)]
+struct SavePreset {
+    name: String,
+    ops: Vec<EditOpTemplate>,
+}
+
+#[derive(Deserialize)]
+struct DeletePreset {
+    slug: String,
+}
+
+#[derive(Deserialize)]
+struct ExportPhotos {
+    request: ExportRequest,
+}
+
+#[derive(Deserialize)]
 struct SaveSettings {
     settings: serde_json::Map<String, serde_json::Value>,
 }
@@ -316,6 +341,26 @@ pub async fn command(
         "save_sidecar" => {
             let a = args!(SaveSidecar);
             run(move || core.save_sidecar(&a.scan_id, &a.photo_id, a.ops, a.label)).await
+        }
+        "batch_apply_ops" => {
+            let a = args!(BatchApplyOps);
+            run(move || core.batch_apply_ops(&a.scan_id, &a.photo_ids, a.ops, a.mode)).await
+        }
+        "list_presets" => run(move || Ok(core.list_presets())).await,
+        "save_preset" => {
+            let a = args!(SavePreset);
+            run(move || core.save_preset(&a.name, a.ops)).await
+        }
+        "delete_preset" => {
+            let a = args!(DeletePreset);
+            run(move || core.delete_preset(&a.slug)).await
+        }
+        "export_photos" => {
+            let a = args!(ExportPhotos);
+            stream(&server, move |out| {
+                core.export_photos(a.request, listener(out))
+            })
+            .await
         }
         "load_settings" => run(move || Ok(core.load_settings())).await,
         "save_settings" => {
@@ -557,6 +602,7 @@ mod tests {
         // what needs a desktop does not exist here
         for desktop in [
             "pick_start_folder",
+            "pick_export_folder",
             "use_recent_folder",
             "cancel_stream",
             "reveal_photo",
@@ -1050,5 +1096,319 @@ mod tests {
         assert_eq!(cleared["editHash"], Value::Null);
         assert!(!rw.lib.join("a.jpg.json").exists());
         assert_eq!(std::fs::read(rw.lib.join("a.jpg")).unwrap(), original);
+    }
+
+    #[tokio::test]
+    async fn presets_and_batch_apply_ops_respect_pc_writable() {
+        let ro = server();
+        std::fs::write(ro.lib.join("a.jpg"), jpeg(24, 16, 1)).unwrap();
+        let scan = frames(
+            ro.send(post(
+                "open_folder",
+                json!({ "path": ro.lib, "recursive": false }),
+            ))
+            .await,
+        )
+        .await;
+        let scan_id = scan[0].1["scanId"].as_str().unwrap().to_owned();
+        let photo_id = scan[2].1["photos"][0]["id"].as_str().unwrap().to_owned();
+
+        // list_presets works in read-only; save/delete/batch_apply_ops return 403 read_only
+        let (status, list) = ro.call("list_presets", json!({})).await;
+        assert_eq!((status, list), (StatusCode::OK, json!([])));
+
+        let op = json!({ "op": "exposure", "enabled": true, "params": { "ev": 0.5 } });
+        let (status, err) = ro
+            .call("save_preset", json!({ "name": "Bright", "ops": [op] }))
+            .await;
+        assert_eq!(
+            (status, err["code"].as_str()),
+            (StatusCode::FORBIDDEN, Some("read_only"))
+        );
+        let (status, err) = ro
+            .call(
+                "batch_apply_ops",
+                json!({
+                    "scanId": scan_id,
+                    "photoIds": [photo_id],
+                    "ops": [op],
+                    "mode": "replaceTypes"
+                }),
+            )
+            .await;
+        assert_eq!(
+            (status, err["code"].as_str()),
+            (StatusCode::FORBIDDEN, Some("read_only"))
+        );
+
+        // PC_WRITABLE=true allows presets CRUD and batch_apply_ops
+        let rw = server_with(|c| c.writable = true);
+        let original = jpeg(24, 16, 2);
+        std::fs::write(rw.lib.join("a.jpg"), &original).unwrap();
+        let scan = frames(
+            rw.send(post(
+                "open_folder",
+                json!({ "path": rw.lib, "recursive": false }),
+            ))
+            .await,
+        )
+        .await;
+        let scan_id = scan[0].1["scanId"].as_str().unwrap().to_owned();
+        let photo_id = scan[2].1["photos"][0]["id"].as_str().unwrap().to_owned();
+
+        let (status, saved) = rw
+            .call("save_preset", json!({ "name": "Bright", "ops": [op] }))
+            .await;
+        assert_eq!(status, StatusCode::OK, "{saved}");
+        assert_eq!(saved["slug"], "bright");
+        let (status, list) = rw.call("list_presets", json!({})).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(list.as_array().unwrap().len(), 1);
+
+        let (status, states) = rw
+            .call(
+                "batch_apply_ops",
+                json!({
+                    "scanId": scan_id,
+                    "photoIds": [photo_id],
+                    "ops": [op],
+                    "mode": "replaceTypes"
+                }),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{states}");
+        assert_eq!(states[0]["opCount"], 1);
+        assert!(states[0]["editHash"].is_string());
+
+        let (status, _) = rw.call("delete_preset", json!({ "slug": "bright" })).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(rw.call("list_presets", json!({})).await.1, json!([]));
+        assert_eq!(std::fs::read(rw.lib.join("a.jpg")).unwrap(), original);
+    }
+
+    #[tokio::test]
+    async fn export_download_works_read_only_and_subfolder_requires_pc_writable() {
+        // Read-only server (`PC_WRITABLE=false`):
+        // - Subfolder export returns 403 read_only
+        // - Download export (1 file + 2 files ZIP) succeeds and serves GET /export/<token>
+        // - Unknown / already-consumed token returns 404
+        // - Concurrent export downloads limited to MAX_EXPORT_DOWNLOADS (4) -> 503
+        let ro = server();
+        std::fs::write(ro.lib.join("a.jpg"), jpeg(40, 30, 1)).unwrap();
+        std::fs::write(ro.lib.join("b.jpg"), jpeg(40, 30, 2)).unwrap();
+        let scan = frames(
+            ro.send(post(
+                "open_folder",
+                json!({ "path": ro.lib, "recursive": false }),
+            ))
+            .await,
+        )
+        .await;
+        let scan_id = scan[0].1["scanId"].as_str().unwrap().to_owned();
+        let photos = scan[2].1["photos"].as_array().unwrap();
+        let id_a = photos[0]["id"].as_str().unwrap().to_owned();
+        let id_b = photos[1]["id"].as_str().unwrap().to_owned();
+
+        // Subfolder refused in read-only mode
+        let (status, err) = ro
+            .call(
+                "export_photos",
+                json!({
+                    "request": {
+                        "scanId": scan_id,
+                        "photoIds": [id_a],
+                        "format": "jpeg",
+                        "quality": 90,
+                        "maxSide": null,
+                        "colorSpace": "srgb",
+                        "keepExif": false,
+                        "destination": { "kind": "subfolder", "name": "jpg-out" },
+                        "conflict": "unique"
+                    }
+                }),
+            )
+            .await;
+        assert_eq!(
+            (status, err["code"].as_str()),
+            (StatusCode::FORBIDDEN, Some("read_only"))
+        );
+        assert!(!ro.lib.join("jpg-out").exists());
+
+        // Single-file browser download works in read-only mode!
+        let evs = frames(
+            ro.send(post(
+                "export_photos",
+                json!({
+                    "request": {
+                        "scanId": scan_id,
+                        "photoIds": [id_a],
+                        "format": "jpeg",
+                        "quality": 90,
+                        "maxSide": 20,
+                        "colorSpace": "srgb",
+                        "keepExif": false,
+                        "destination": { "kind": "download" },
+                        "conflict": "unique"
+                    }
+                }),
+            ))
+            .await,
+        )
+        .await;
+        assert_eq!(evs[0], ("result".into(), json!({ "total": 1 })));
+        assert_eq!(evs.last().unwrap().0, "end");
+        let done = evs
+            .iter()
+            .find(|(e, d)| e == "message" && d["kind"] == "done")
+            .unwrap();
+        let token = done.1["downloadToken"].as_str().unwrap().to_owned();
+        assert_eq!(token.len(), 32);
+
+        let resp = ro.send(get(&format!("/export/{token}"))).await;
+        assert_eq!(resp.status(), StatusCode::OK);
+        assert_eq!(resp.headers()["content-type"], "image/jpeg");
+        assert_eq!(resp.headers()["cache-control"], "no-store");
+        assert!(
+            resp.headers()["content-disposition"]
+                .to_str()
+                .unwrap()
+                .starts_with("attachment; filename=")
+        );
+        let body = resp.into_body().collect().await.unwrap().to_bytes();
+        let decoded = image::load_from_memory(&body).unwrap();
+        assert_eq!((decoded.width(), decoded.height()), (20, 15));
+
+        // Token is one-time: second fetch returns 404; unknown token returns 404
+        assert_eq!(
+            ro.fetch(get(&format!("/export/{token}"))).await.0,
+            StatusCode::NOT_FOUND
+        );
+        assert_eq!(
+            ro.fetch(get(&format!("/export/{}", "0".repeat(32))))
+                .await
+                .0,
+            StatusCode::NOT_FOUND
+        );
+
+        // Multi-file browser download yields a Store-ZIP archive!
+        let evs_zip = frames(
+            ro.send(post(
+                "export_photos",
+                json!({
+                    "request": {
+                        "scanId": scan_id,
+                        "photoIds": [id_a, id_b],
+                        "format": "png",
+                        "quality": 90,
+                        "bitDepth": 8,
+                        "maxSide": null,
+                        "colorSpace": "srgb",
+                        "keepExif": false,
+                        "destination": { "kind": "download" },
+                        "conflict": "unique"
+                    }
+                }),
+            ))
+            .await,
+        )
+        .await;
+        let done_zip = evs_zip
+            .iter()
+            .find(|(e, d)| e == "message" && d["kind"] == "done")
+            .unwrap();
+        let zip_tok = done_zip.1["downloadToken"].as_str().unwrap().to_owned();
+        let resp_zip = ro.send(get(&format!("/export/{zip_tok}"))).await;
+        assert_eq!(resp_zip.status(), StatusCode::OK);
+        assert_eq!(resp_zip.headers()["content-type"], "application/zip");
+        let zip_bytes = resp_zip.into_body().collect().await.unwrap().to_bytes();
+        assert!(zip_bytes.starts_with(b"PK\x03\x04"));
+
+        // Concurrent export download limit (MAX_EXPORT_DOWNLOADS = 4) -> 503
+        let held: Vec<_> = (0..crate::server::MAX_EXPORT_DOWNLOADS)
+            .map(|_| ro.server.export_download_permit().unwrap())
+            .collect();
+        assert_eq!(
+            ro.fetch(get(&format!("/export/{}", "a".repeat(32))))
+                .await
+                .0,
+            StatusCode::SERVICE_UNAVAILABLE
+        );
+        drop(held);
+
+        // Writable server (`PC_WRITABLE=true`): subfolder export succeeds, original untouched,
+        // and overwriting source original fails with `would_overwrite_original`!
+        let rw = server_with(|c| c.writable = true);
+        let original = jpeg(40, 30, 3);
+        std::fs::write(rw.lib.join("a.jpg"), &original).unwrap();
+        let scan = frames(
+            rw.send(post(
+                "open_folder",
+                json!({ "path": rw.lib, "recursive": false }),
+            ))
+            .await,
+        )
+        .await;
+        let scan_id = scan[0].1["scanId"].as_str().unwrap().to_owned();
+        let photo_id = scan[2].1["photos"][0]["id"].as_str().unwrap().to_owned();
+
+        let evs_sub = frames(
+            rw.send(post(
+                "export_photos",
+                json!({
+                    "request": {
+                        "scanId": scan_id,
+                        "photoIds": [photo_id],
+                        "format": "jpeg",
+                        "quality": 90,
+                        "maxSide": null,
+                        "colorSpace": "srgb",
+                        "keepExif": false,
+                        "destination": { "kind": "subfolder", "name": "jpg-out" },
+                        "conflict": "unique"
+                    }
+                }),
+            ))
+            .await,
+        )
+        .await;
+        let done_sub = evs_sub
+            .iter()
+            .find(|(e, d)| e == "message" && d["kind"] == "done")
+            .unwrap();
+        assert_eq!(done_sub.1["written"], 1);
+        assert!(rw.lib.join("jpg-out/a.jpg").is_file());
+        assert_eq!(std::fs::read(rw.lib.join("a.jpg")).unwrap(), original);
+
+        // Trying to overwrite original in-place via `folder` destination -> would_overwrite_original
+        let evs_overwrite = frames(
+            rw.send(post(
+                "export_photos",
+                json!({
+                    "request": {
+                        "scanId": scan_id,
+                        "photoIds": [photo_id],
+                        "format": "jpeg",
+                        "quality": 90,
+                        "maxSide": null,
+                        "colorSpace": "srgb",
+                        "keepExif": false,
+                        "destination": { "kind": "folder", "path": rw.lib },
+                        "conflict": "overwrite"
+                    }
+                }),
+            ))
+            .await,
+        )
+        .await;
+        let failed = evs_overwrite
+            .iter()
+            .find(|(e, d)| e == "message" && d["kind"] == "fileFailed")
+            .unwrap();
+        assert_eq!(failed.1["error"]["code"], "would_overwrite_original");
+        assert_eq!(std::fs::read(rw.lib.join("a.jpg")).unwrap(), original);
+        assert_eq!(
+            status_of(FsErrorCode::WouldOverwriteOriginal),
+            StatusCode::CONFLICT
+        );
     }
 }

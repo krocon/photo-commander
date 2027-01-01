@@ -379,3 +379,20 @@
     </div>
   }
 </section>
+
+<!-- Batch / Presets / Export shortcuts -->
+<div class="panel-actions">
+  @if (editor.writable()) {
+    <button type="button" class="btn" (click)="actions.run('editor.applyPreset')">
+      {{ t.presets }}
+    </button>
+    <button type="button" class="btn" (click)="actions.run('editor.copyOps')">
+      <app-icon name="copy" [size]="14" />
+      <span>{{ t.copyOps }}</span>
+    </button>
+  }
+  <button type="button" class="btn primary export-btn" (click)="actions.run('photo.export')">
+    <app-icon name="download" [size]="14" />
+    <span>{{ t.exportPhoto }}</span>
+  </button>
+</div>

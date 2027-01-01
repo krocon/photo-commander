@@ -28,6 +28,8 @@ export function buildMenuModel(os: Os): TopMenuNode[] {
       items: [
         a('folder.pick'),
         sep,
+        a('photo.export'),
+        sep,
         a('photo.openExternal'),
         a('photo.reveal'),
         a('photo.copyPath'),

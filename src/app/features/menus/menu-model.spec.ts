@@ -82,6 +82,7 @@ describe('menu model', () => {
     const withKeys = actionsOf('mac').filter((i) => i.accelerator);
     expect(Object.fromEntries(withKeys.map((i) => [i.id, i.accelerator]))).toEqual({
       'folder.pick': 'Mod+o',
+      'photo.export': 'Mod+e',
       'photo.openExternal': 'Mod+Shift+o',
       'photo.reveal': 'Mod+Shift+r',
       'photo.copyPath': 'Mod+Shift+c',

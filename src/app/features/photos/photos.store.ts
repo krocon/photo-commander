@@ -370,6 +370,20 @@ export class PhotosStore {
     if (prevHash !== nextHash) this._editedVersion.update((v) => v + 1);
   }
 
+  /** Merges updated `ItemState`s (e.g. from `batch_apply_ops`) without replacing `PhotoEntry`s (A30). */
+  applyItemStates(items: readonly ItemState[]): void {
+    if (items.length === 0) return;
+    let editedChanged = false;
+    for (const item of items) {
+      const prevHash = this.rawEditHashOf(item.id);
+      const nextHash = normalizeEditHash(item.editHash ?? null);
+      this.states.set(item.id, item);
+      if (prevHash !== nextHash) editedChanged = true;
+    }
+    this.stateVersion.update((v) => v + 1);
+    if (editedChanged) this._editedVersion.update((v) => v + 1);
+  }
+
   /** Stack badge info for a lead tile when `grid.stackVariants` is active; reactive. */
   stackOf(photoId: string): StackInfo | undefined {
     return this.stacked().stacks.get(photoId);

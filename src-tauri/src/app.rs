@@ -7,20 +7,24 @@
 
 use crate::counts::Counts;
 use crate::error::{FsError, FsErrorCode};
+use crate::export_hub::{self, ExportHub, ExportJob, ExportListener};
+use crate::export_writer::{self, ExportDownload, ProtectedOriginals};
 use crate::image::{self, ImageOptions, ImageReply, ImageService};
 use crate::keymap_file::{self, KeymapOverrides};
 use crate::library::{self, Library, Roots};
 use crate::listener::lock;
 use crate::meta_hub::{MetaHub, MetaListener};
 use crate::model::{
-    CacheKind, CacheUsage, CreatedVariant, FolderListing, FolderNode, ItemState, LibraryState,
-    OpenedFolder, PhotoEntry, PhotoInfo, PhotoSidecar, PhotoTagsPatch,
+    BatchOpMode, CacheKind, CacheUsage, CreatedVariant, EditOpTemplate, EditPreset,
+    ExportDestination, ExportRequest, ExportStarted, FolderListing, FolderNode, ItemState,
+    LibraryState, OpenedFolder, PhotoEntry, PhotoInfo, PhotoSidecar, PhotoTagsPatch,
 };
 use crate::photo_file::PhotoFile;
 use crate::photo_registry::PhotoRegistry;
+use crate::presets;
 use crate::scan_hub::{ScanHub, ScanListener, Target};
 use crate::settings::{self, LoadedSettings, SettingsWarning};
-use crate::sidecar_store::{self, FolderLocks, TagTarget};
+use crate::sidecar_store::{self, BatchTarget, FolderLocks, TagTarget};
 use crate::{folders, opener, paths, scan, scan_cache, settings_export};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -75,8 +79,9 @@ pub struct AppCore {
     hub: ScanHub,
     meta: MetaHub,
     images: ImageService,
+    exports: ExportHub,
     folder_locks: FolderLocks,
-    /// One reader or writer of `settings.json`, one writer of `keymap.json` at a time.
+    /// One reader or writer of `settings.json`, `keymap.json` or presets at a time.
     settings_lock: Mutex<()>,
 }
 
@@ -98,6 +103,7 @@ impl AppCore {
                 previews_limit: limits.previews_limit,
             },
         );
+        let exports = ExportHub::new(dirs.cache.clone(), images.budget());
         Arc::new(Self {
             dirs,
             writable: options.writable,
@@ -107,6 +113,7 @@ impl AppCore {
             hub,
             meta,
             images,
+            exports,
             folder_locks: FolderLocks::default(),
             settings_lock: Mutex::new(()),
         })
@@ -115,6 +122,7 @@ impl AppCore {
     /// Once per start, in the background.
     pub fn tidy_up(&self) {
         scan_cache::prune(&self.dirs.cache, scan_cache::MAX_FILES);
+        self.exports.tidy_up();
     }
 
     // --- library and folders ----------------------------------------------------------------
@@ -374,6 +382,125 @@ impl AppCore {
         Ok(saved)
     }
 
+    /// Batch-applies edit operation templates onto one or more listed photos/variants (A58, E32).
+    pub fn batch_apply_ops(
+        &self,
+        scan_id: &str,
+        photo_ids: &[String],
+        ops: Vec<EditOpTemplate>,
+        mode: BatchOpMode,
+    ) -> Result<Vec<ItemState>, FsError> {
+        self.require_writable()?;
+        presets::validate_op_templates(&ops)?;
+        if photo_ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        let mut targets = Vec::with_capacity(photo_ids.len());
+        for id in photo_ids {
+            let entry = self.registry.entry(scan_id, id)?;
+            targets.push(BatchTarget {
+                photo_path: entry.path,
+                item_id: entry.id,
+                variant: entry.variant,
+            });
+        }
+        let states = sidecar_store::batch_apply_ops(
+            &self.folder_locks,
+            &targets,
+            &ops,
+            mode,
+            &self.library.guard(),
+        )?;
+        for state in &states {
+            self.registry
+                .set_edit_hash(scan_id, &state.id, state.edit_hash.clone());
+        }
+        Ok(states)
+    }
+
+    /// Lists all reusable edit presets stored in `<config>/presets/` (A58). Always allowed.
+    pub fn list_presets(&self) -> Vec<EditPreset> {
+        let _one = lock(&self.settings_lock);
+        presets::list(&self.dirs.config)
+    }
+
+    /// Validates and atomically saves a reusable edit preset (A58).
+    pub fn save_preset(&self, name: &str, ops: Vec<EditOpTemplate>) -> Result<EditPreset, FsError> {
+        self.require_writable()?;
+        let _one = lock(&self.settings_lock);
+        presets::save(&self.dirs.config, name, ops)
+    }
+
+    /// Deletes a saved edit preset by slug (A58).
+    pub fn delete_preset(&self, slug: &str) -> Result<(), FsError> {
+        self.require_writable()?;
+        let _one = lock(&self.settings_lock);
+        presets::delete(&self.dirs.config, slug)
+    }
+
+    /// Develops and exports 1 or N listed photos/variants (A46, A56, A57, E33).
+    ///
+    /// - `destination: Download` is always allowed, even when `PC_WRITABLE=false` (A47).
+    /// - `destination: Subfolder | Folder` requires `writable == true`.
+    /// - Never overwrites an original photo (`FsErrorCode::WouldOverwriteOriginal`).
+    pub fn export_photos(
+        &self,
+        request: ExportRequest,
+        listener: ExportListener,
+    ) -> Result<ExportStarted, FsError> {
+        if !matches!(request.destination, ExportDestination::Download) {
+            self.require_writable()?;
+        }
+        export_hub::validate_request_params(&request)?;
+
+        let guard = self.library.guard();
+        let restrict_folder = !self.library.state().can_pick;
+        let app_dirs = self.dirs.all();
+        match &request.destination {
+            ExportDestination::Subfolder { name } => {
+                export_writer::validate_subfolder_name(name)?;
+            }
+            ExportDestination::Folder { path } => {
+                export_writer::validate_folder_destination(
+                    path,
+                    restrict_folder,
+                    &guard,
+                    &app_dirs,
+                )?;
+            }
+            ExportDestination::Download => {}
+        }
+
+        // Snapshot all original photo paths in this scan so no export target can ever overwrite
+        // an original in the folder (A46, E33).
+        let listed = self.registry.all(&request.scan_id)?;
+        let mut protected = ProtectedOriginals::from_paths(listed.iter().map(|item| &item.path));
+
+        let mut entries = Vec::with_capacity(request.photo_ids.len());
+        for id in &request.photo_ids {
+            let entry = self.registry.entry(&request.scan_id, id)?;
+            protected.insert(&entry.path);
+            entries.push(entry);
+        }
+
+        self.exports.start(
+            ExportJob {
+                request,
+                entries,
+                protected,
+                guard,
+                app_dirs,
+                restrict_folder_to_guard: restrict_folder,
+            },
+            listener,
+        )
+    }
+
+    /// Consumes a one-time short-lived download token produced by `export_photos` (`Download`).
+    pub fn take_export_download(&self, token: &str) -> Result<ExportDownload, FsError> {
+        self.exports.take_download(token)
+    }
+
     fn require_writable(&self) -> Result<(), FsError> {
         if self.writable {
             Ok(())
@@ -491,9 +618,9 @@ impl AppCore {
         settings_export::write(target, text, &self.library.guard().roots())
     }
 
-    /// No scan and no metadata pass is running.
+    /// No scan, metadata pass or export batch is running.
     pub fn is_idle(&self) -> bool {
-        self.hub.is_idle() && self.meta.is_idle()
+        self.hub.is_idle() && self.meta.is_idle() && self.exports.is_idle()
     }
 }
 
@@ -1203,5 +1330,342 @@ mod tests {
         assert!(cleared.edit_hash.is_none());
         assert!(!f.lib.join("a.jpg.json").exists());
         assert_eq!(photo_snapshot(&f.lib), orig_before);
+    }
+
+    #[test]
+    fn batch_apply_ops_all_three_modes_on_base_and_variants_and_read_only() {
+        let f = fixture(&["a.jpg", "b.jpg"]);
+        let orig_before = photo_snapshot(&f.lib);
+
+        let exp_tpl = |ev: f64| EditOpTemplate {
+            op: "exposure".into(),
+            enabled: true,
+            label: None,
+            params: serde_json::json!({ "ev": ev }),
+        };
+        let contrast_tpl = |val: i32| EditOpTemplate {
+            op: "contrast".into(),
+            enabled: true,
+            label: None,
+            params: serde_json::json!({ "value": val }),
+        };
+
+        // Read-only refuses batch_apply_ops and preset writes
+        let ro = f.server_with_writable(false);
+        let (ro_open, ro_photos) = scan(&ro, &f.lib);
+        assert_eq!(
+            ro.batch_apply_ops(
+                &ro_open.scan_id,
+                &[ro_photos[0].id.clone()],
+                vec![exp_tpl(0.5)],
+                BatchOpMode::Append
+            )
+            .unwrap_err()
+            .code,
+            FsErrorCode::ReadOnly
+        );
+        assert_eq!(
+            ro.save_preset("Warm", vec![exp_tpl(0.5)]).unwrap_err().code,
+            FsErrorCode::ReadOnly
+        );
+        assert!(ro.list_presets().is_empty());
+
+        // Writable core: create a variant of a.jpg and seed a.jpg with an unknown future op
+        let rw = f.server_with_writable(true);
+        let (opened, photos) = scan(&rw, &f.lib);
+        let a_id = photos
+            .iter()
+            .find(|p| p.name == "a.jpg")
+            .unwrap()
+            .id
+            .clone();
+        let b_id = photos
+            .iter()
+            .find(|p| p.name == "b.jpg")
+            .unwrap()
+            .id
+            .clone();
+        let v1 = rw
+            .create_variant(&opened.scan_id, &a_id, None, Some("S/W 16:9".into()))
+            .unwrap();
+        let v1_id = v1.entry.id.clone();
+
+        // Tag a.jpg so we verify tags are mirrored on batch_apply_ops
+        rw.set_tags(
+            &opened.scan_id,
+            std::slice::from_ref(&a_id),
+            PhotoTagsPatch {
+                rating: Some(5),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+
+        // Seed a.jpg with exposure + unknown forward-compat op
+        rw.save_sidecar(
+            &opened.scan_id,
+            &a_id,
+            vec![
+                crate::sidecar::EditOp {
+                    id: "orig_exp".into(),
+                    op: "exposure".into(),
+                    enabled: true,
+                    label: None,
+                    params: serde_json::json!({ "ev": 0.2 }),
+                    extra: Default::default(),
+                },
+                crate::sidecar::EditOp {
+                    id: "future_1".into(),
+                    op: "futureAiDen".into(),
+                    enabled: true,
+                    label: None,
+                    params: serde_json::json!({ "strength": 0.7 }),
+                    extra: Default::default(),
+                },
+            ],
+            None,
+        )
+        .unwrap();
+
+        let targets = vec![a_id.clone(), v1_id.clone(), b_id.clone()];
+
+        // 1) Append: appends fresh op_ IDs onto base + variant + untouched photo
+        let st_append = rw
+            .batch_apply_ops(
+                &opened.scan_id,
+                &targets,
+                vec![contrast_tpl(15)],
+                BatchOpMode::Append,
+            )
+            .unwrap();
+        assert_eq!(st_append.len(), 3);
+        assert_eq!(st_append[0].tags.rating, 5);
+        assert_eq!(st_append[0].op_count, 2); // exposure + contrast (unknown ignored in op_count)
+        assert_eq!(st_append[1].variant_label.as_deref(), Some("S/W 16:9"));
+        assert_eq!(st_append[1].op_count, 1);
+        assert_eq!(st_append[2].op_count, 1);
+
+        let sc_a = rw.get_sidecar(&opened.scan_id, &a_id).unwrap();
+        assert_eq!(sc_a.ops.len(), 3);
+        assert!(sc_a.ops[2].id.starts_with("op_"));
+
+        // 2) ReplaceTypes: replaces existing exposure on a.jpg, appends exposure on v1 & b.jpg,
+        //    and replaces contrast on all three
+        let st_replace_types = rw
+            .batch_apply_ops(
+                &opened.scan_id,
+                &targets,
+                vec![exp_tpl(1.25), contrast_tpl(30)],
+                BatchOpMode::ReplaceTypes,
+            )
+            .unwrap();
+        assert_eq!(st_replace_types[0].op_count, 2);
+        assert_eq!(st_replace_types[1].op_count, 2);
+        assert_eq!(st_replace_types[2].op_count, 2);
+        let sc_a = rw.get_sidecar(&opened.scan_id, &a_id).unwrap();
+        assert_eq!(sc_a.ops.len(), 3); // exposure replaced in-place, unknown kept, contrast replaced
+        assert_eq!(sc_a.ops[0].op, "exposure");
+        assert_eq!(sc_a.ops[0].params["ev"], 1.25);
+        assert_eq!(sc_a.ops[1].op, "futureAiDen");
+        assert_eq!(sc_a.ops[2].op, "contrast");
+        assert_eq!(sc_a.ops[2].params["value"], 30);
+
+        // 3) ReplaceAll: replaces all known ops while preserving unknown future ops!
+        let st_replace_all = rw
+            .batch_apply_ops(
+                &opened.scan_id,
+                &targets,
+                vec![EditOpTemplate {
+                    op: "monochrome".into(),
+                    enabled: true,
+                    label: None,
+                    params: serde_json::json!({ "red": 0.30, "green": 0.59, "blue": 0.11 }),
+                }],
+                BatchOpMode::ReplaceAll,
+            )
+            .unwrap();
+        assert_eq!(st_replace_all[0].op_count, 1);
+        assert_eq!(st_replace_all[1].op_count, 1);
+        assert_eq!(st_replace_all[2].op_count, 1);
+        let sc_a = rw.get_sidecar(&opened.scan_id, &a_id).unwrap();
+        assert_eq!(sc_a.ops.len(), 2);
+        assert_eq!(sc_a.ops[0].op, "monochrome");
+        assert_eq!(sc_a.ops[1].op, "futureAiDen");
+
+        // ReplaceAll with empty ops cleans up base sidecar b.jpg.json (A61), keeps v1 sidecar
+        rw.batch_apply_ops(
+            &opened.scan_id,
+            &[b_id.clone(), v1_id.clone()],
+            vec![],
+            BatchOpMode::ReplaceAll,
+        )
+        .unwrap();
+        assert!(!f.lib.join("b.jpg.json").exists());
+        assert!(f.lib.join("a.jpg.01.json").is_file());
+
+        // Invalid op fails atomically before modifying any sidecar
+        assert_eq!(
+            rw.batch_apply_ops(
+                &opened.scan_id,
+                &[b_id],
+                vec![exp_tpl(99.0)],
+                BatchOpMode::Append
+            )
+            .unwrap_err()
+            .code,
+            FsErrorCode::InvalidSidecar
+        );
+
+        // Presets CRUD on writable core
+        let preset = rw
+            .save_preset("Warm B&W", vec![exp_tpl(0.4), contrast_tpl(20)])
+            .unwrap();
+        assert_eq!(preset.slug, "warm-b-w");
+        assert_eq!(ro.list_presets().len(), 1);
+        rw.delete_preset(&preset.slug).unwrap();
+        assert!(ro.list_presets().is_empty());
+
+        assert_eq!(photo_snapshot(&f.lib), orig_before);
+    }
+
+    #[test]
+    fn export_photos_respects_writable_protects_originals_and_supports_variants() {
+        use crate::model::{
+            ConflictPolicy, ExportColorSpace, ExportEvent, ExportFormat, ExportRequest,
+        };
+
+        let f = fixture(&["a.jpg"]);
+        let orig_bytes = fs::read(f.lib.join("a.jpg")).unwrap();
+
+        // Read-only server refuses Subfolder export, allows Download export!
+        let ro = f.server_with_writable(false);
+        let (ro_open, ro_photos) = scan(&ro, &f.lib);
+        let a_id = ro_photos[0].id.clone();
+        let make_req = |dest, conflict| ExportRequest {
+            scan_id: ro_open.scan_id.clone(),
+            photo_ids: vec![a_id.clone()],
+            format: ExportFormat::Jpeg,
+            quality: 90,
+            bit_depth: None,
+            max_side: Some(16),
+            color_space: ExportColorSpace::Srgb,
+            keep_exif: false,
+            destination: dest,
+            conflict,
+            name_template: None,
+        };
+
+        let err = ro
+            .export_photos(
+                make_req(
+                    ExportDestination::Subfolder {
+                        name: "jpg-out".into(),
+                    },
+                    ConflictPolicy::Unique,
+                ),
+                Listener::new(|_| {}, || true),
+            )
+            .unwrap_err();
+        assert_eq!(err.code, FsErrorCode::ReadOnly);
+
+        let (started, dl_events) = events(|l| {
+            ro.export_photos(
+                make_req(ExportDestination::Download, ConflictPolicy::Unique),
+                l,
+            )
+            .unwrap()
+        });
+        assert_eq!(started.total, 1);
+        let Some(ExportEvent::Done {
+            written: 1,
+            download_token: Some(tok),
+            ..
+        }) = dl_events.last().cloned()
+        else {
+            panic!("expected download token in read-only mode: {dl_events:?}");
+        };
+        let dl = ro.take_export_download(&tok).unwrap();
+        assert_eq!(dl.file_name, "a.jpg");
+        assert_eq!(
+            craft_image_codecs::decode(&dl.read_all().unwrap())
+                .unwrap()
+                .dimensions(),
+            (16, 11)
+        );
+        drop(dl);
+
+        // Writable mode: export into source folder with Overwrite fails with WouldOverwriteOriginal
+        let rw = f.server_with_writable(true);
+        let (rw_open, _) = scan(&rw, &f.lib);
+        let mut overwrite_orig = make_req(
+            ExportDestination::Folder {
+                path: paths::text(&f.lib),
+            },
+            ConflictPolicy::Overwrite,
+        );
+        overwrite_orig.scan_id = rw_open.scan_id.clone();
+        let (_, evs) = events(|l| rw.export_photos(overwrite_orig, l).unwrap());
+        assert!(
+            evs.iter().any(|e| matches!(
+                e,
+                ExportEvent::FileFailed { error, .. } if error.code == FsErrorCode::WouldOverwriteOriginal
+            )),
+            "expected WouldOverwriteOriginal: {evs:?}"
+        );
+        assert_eq!(fs::read(f.lib.join("a.jpg")).unwrap(), orig_bytes);
+
+        // Subfolder export with variant label produces sanitized suffix and respects Skip/Unique
+        let v1 = rw
+            .create_variant(&rw_open.scan_id, &a_id, None, Some("S/W 16:9".into()))
+            .unwrap();
+        let mut sub_req = make_req(
+            ExportDestination::Subfolder {
+                name: "jpg-out".into(),
+            },
+            ConflictPolicy::Unique,
+        );
+        sub_req.scan_id = rw_open.scan_id.clone();
+        sub_req.photo_ids = vec![a_id.clone(), v1.entry.id.clone()];
+        let (_, evs1) = events(|l| rw.export_photos(sub_req.clone(), l).unwrap());
+        assert!(matches!(
+            evs1.last(),
+            Some(ExportEvent::Done {
+                written: 2,
+                skipped: 0,
+                failed: 0,
+                ..
+            })
+        ));
+        assert!(f.lib.join("jpg-out/a.jpg").is_file());
+        assert!(f.lib.join("jpg-out/a-s-w-16-9.jpg").is_file());
+
+        // Second run with Skip skips both existing files
+        sub_req.conflict = ConflictPolicy::Skip;
+        let (_, evs2) = events(|l| rw.export_photos(sub_req.clone(), l).unwrap());
+        assert!(matches!(
+            evs2.last(),
+            Some(ExportEvent::Done {
+                written: 0,
+                skipped: 2,
+                failed: 0,
+                ..
+            })
+        ));
+
+        // Third run with Unique writes a_1.jpg and a-s-w-16-9_1.jpg
+        sub_req.conflict = ConflictPolicy::Unique;
+        let (_, evs3) = events(|l| rw.export_photos(sub_req, l).unwrap());
+        assert!(matches!(
+            evs3.last(),
+            Some(ExportEvent::Done {
+                written: 2,
+                skipped: 0,
+                failed: 0,
+                ..
+            })
+        ));
+        assert!(f.lib.join("jpg-out/a_1.jpg").is_file());
+        assert!(f.lib.join("jpg-out/a-s-w-16-9_1.jpg").is_file());
+        assert_eq!(fs::read(f.lib.join("a.jpg")).unwrap(), orig_bytes);
     }
 }

@@ -24,6 +24,7 @@ const BACKEND_CODES = [
   'invalid_sidecar',
   'unknown_variant',
   'variant_exists',
+  'would_overwrite_original',
 ] as const;
 
 export type FsErrorCode =

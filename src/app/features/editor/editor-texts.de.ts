@@ -20,6 +20,11 @@ export const EDITOR_TEXTS_DE: Translation<EditorTextsEn> = {
   resetAll: 'Alle zurücksetzen',
   undo: 'Rückgängig',
   redo: 'Wiederholen',
+  copyOps: 'Bearbeitungen kopieren',
+  presets: 'Presets …',
+  exportPhoto: 'Exportieren …',
+  copiedOps: (n) => (n === 1 ? '1 Bearbeitung kopiert.' : `${num(n)} Bearbeitungen kopiert.`),
+  noOpsToCopy: 'Keine aktiven Bearbeitungen zum Kopieren.',
 
   sectionLight: 'Licht',
   sectionColor: 'Farbe',

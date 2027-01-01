@@ -18,6 +18,9 @@ import { PhotoGrid } from './features/grid/photo-grid';
 import { AboutDialog } from './features/help/about-dialog';
 import { ShortcutsDialog } from './features/help/shortcuts-dialog';
 import { Inspector } from './features/inspector/inspector';
+import { BatchDevelopDialog } from './features/export/batch-develop-dialog';
+import { ExportDialog } from './features/export/export-dialog';
+import { PresetsDialog } from './features/export/presets-dialog';
 import { FolderPicker } from './features/library/folder-picker';
 import { LibraryStore } from './features/library/library.store';
 import { CommandPalette } from './features/menus/command-palette';
@@ -53,15 +56,18 @@ const WHILE_VIEWING = new Set([
   selector: 'app-root',
   imports: [
     AboutDialog,
+    BatchDevelopDialog,
     CommandPalette,
     ContextMenu,
     DeleteVariantDialog,
+    ExportDialog,
     FolderPicker,
     ImportDialog,
     Inspector,
     MenuBar,
     Notices,
     PhotoGrid,
+    PresetsDialog,
     RenameVariantDialog,
     SettingsDialog,
     ShortcutsDialog,

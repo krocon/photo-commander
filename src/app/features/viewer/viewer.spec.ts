@@ -561,6 +561,7 @@ describe('Viewer: context menu', () => {
       'viewer.slideshow',
       'view.inspector',
       '-',
+      'photo.export',
       'photo.download',
       'photo.copyPath',
       '-',

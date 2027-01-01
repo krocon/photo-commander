@@ -120,6 +120,25 @@
     "default": "5",
     "scope": "device"
   },
+  "editor.defaultExportFormat": {
+    "type": "enum",
+    "values": ["jpeg", "png", "webp", "tiff"],
+    "default": "jpeg",
+    "scope": "device"
+  },
+  "editor.defaultExportQuality": {
+    "type": "int",
+    "min": 60,
+    "max": 100,
+    "default": 90,
+    "scope": "device"
+  },
+  "editor.defaultExportSubfolder": {
+    "type": "string",
+    "default": "jpg-out",
+    "maxLength": 120,
+    "scope": "device"
+  },
   "cache.thumbsGiB": {
     "type": "int",
     "min": 1,

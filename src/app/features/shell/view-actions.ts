@@ -9,17 +9,20 @@ import { ImagesApi } from '../../core/photos/images-api';
 import { PhotosApi } from '../../core/photos/photos-api';
 import { DEFAULTS, SettingsValues } from '../../core/settings/settings.models';
 import { SettingsStore } from '../../core/settings/settings.store';
+import { SidecarApi } from '../../core/sidecar/sidecar-api';
 import { COLOR_LABELS, RATINGS } from '../../core/sidecar/sidecar.models';
 import { SIDECAR_TEXTS } from '../../core/sidecar/sidecar-texts';
 import { DialogKind, DialogService } from '../../shared/dialog/dialog.service';
 import { NoticeService } from '../../shared/notices';
+import { EDITOR_TEXTS } from '../editor/editor-texts';
+import { EditorStore } from '../editor/editor.store';
+import { EditClipboardStore } from '../export/edit-clipboard.store';
 import { nextTileWidth } from '../grid/tile-size';
 import { LibraryStore } from '../library/library.store';
 import { FormatFilter } from '../photos/photo-filter';
 import { PhotosStore } from '../photos/photos.store';
 import { SelectionStore } from '../photos/selection.store';
 import { SettingsTransfer } from '../settings/settings-transfer';
-import { EditorStore } from '../editor/editor.store';
 import { ViewerStore } from '../viewer/viewer.store';
 import { copyAndTell } from './copy-path';
 import { escStep } from './esc-step';
@@ -46,6 +49,8 @@ export class ViewActions {
   private readonly selection = inject(SelectionStore);
   private readonly viewer = inject(ViewerStore);
   private readonly editor = inject(EditorStore);
+  private readonly clipboard = inject(EditClipboardStore);
+  private readonly sidecarApi = inject(SidecarApi);
   private readonly layout = inject(LayoutStore);
   private readonly fullscreen = inject(FullscreenService);
   private readonly dialogs = inject(DialogService);
@@ -146,6 +151,43 @@ export class ViewActions {
           if (canWriteVariant()) this.dialogs.show('deleteVariant');
         },
         enabled: canWriteVariant,
+      },
+      'editor.copyOps': {
+        run: () => void this.copyEdits(),
+        enabled: () => photos.currentPhoto() !== null && photos.opened() !== null,
+      },
+      'editor.pasteOps': {
+        run: () => {
+          if (library.writable() && this.clipboard.hasOps()) this.dialogs.show('batchDevelop');
+        },
+        enabled: () =>
+          library.writable() &&
+          this.clipboard.hasOps() &&
+          photos.opened() !== null &&
+          targetIds().length > 0,
+      },
+      'editor.savePreset': {
+        run: () => {
+          if (!canWritePhoto()) return;
+          this.clipboard.presetsMode.set('save');
+          this.dialogs.show('presets');
+        },
+        enabled: canWritePhoto,
+      },
+      'editor.applyPreset': {
+        run: () => {
+          if (!canWritePhoto()) return;
+          this.clipboard.presetsMode.set('apply');
+          this.dialogs.show('presets');
+        },
+        enabled: canWritePhoto,
+      },
+      'photo.export': {
+        run: () => {
+          if (photos.opened() === null || targetIds().length === 0) return;
+          void this.editor.flushSave().then(() => this.dialogs.show('export'));
+        },
+        enabled: () => photos.opened() !== null && targetIds().length > 0,
       },
       'photo.copyPath': this.onPhoto((scanId, id) => this.copyPath(scanId, id)),
 
@@ -296,6 +338,22 @@ export class ViewActions {
   private async copyPath(scanId: string, photoId: string): Promise<void> {
     const { location } = await this.photosApi.info(scanId, photoId);
     await copyAndTell(location, this.doc, this.notices);
+  }
+
+  private async copyEdits(): Promise<void> {
+    const scanId = this.photos.opened()?.scanId;
+    const photo = this.photos.currentPhoto();
+    if (!scanId || !photo) return;
+    try {
+      const ops =
+        this.editor.active() && this.editor.photoId() === photo.id
+          ? this.editor.ops()
+          : (await this.sidecarApi.getSidecar(scanId, photo.id)).ops;
+      const count = this.clipboard.copyFromOps(photo.name, ops);
+      this.notices.show(count > 0 ? EDITOR_TEXTS.copiedOps(count) : EDITOR_TEXTS.noOpsToCopy);
+    } catch (e) {
+      this.notices.show(describeFsError(toFsError(e)), 'error');
+    }
   }
 
   private resizeTiles(direction: 1 | -1): void {

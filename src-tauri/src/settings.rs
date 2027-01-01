@@ -48,6 +48,12 @@ pub enum Spec {
         #[serde(rename = "maxLength")]
         max_length: usize,
     },
+    /// Non-empty short label/subfolder name: no control chars, path separators or `..`.
+    String {
+        default: String,
+        #[serde(rename = "maxLength")]
+        max_length: usize,
+    },
 }
 
 impl Spec {
@@ -56,7 +62,9 @@ impl Spec {
             Spec::Bool { default } => Value::Bool(*default),
             Spec::Enum { default, .. } => Value::String(default.clone()),
             Spec::Int { default, .. } => Value::from(*default),
-            Spec::Path { default, .. } => Value::String(default.clone()),
+            Spec::Path { default, .. } | Spec::String { default, .. } => {
+                Value::String(default.clone())
+            }
         }
     }
 
@@ -67,6 +75,16 @@ impl Spec {
             Spec::Int { min, max, .. } => v.as_i64().is_some_and(|n| n >= *min && n <= *max),
             Spec::Path { max_length, .. } => v.as_str().is_some_and(|s| {
                 s.encode_utf16().count() <= *max_length && !s.chars().any(char::is_control)
+            }),
+            Spec::String { max_length, .. } => v.as_str().is_some_and(|s| {
+                let trimmed = s.trim();
+                !trimmed.is_empty()
+                    && trimmed != "."
+                    && trimmed != ".."
+                    && !s.contains('/')
+                    && !s.contains('\\')
+                    && s.encode_utf16().count() <= *max_length
+                    && !s.chars().any(char::is_control)
             }),
         }
     }
@@ -266,7 +284,7 @@ mod tests {
 
     #[test]
     fn the_schema_is_valid_and_every_default_is_accepted() {
-        assert_eq!(SCHEMA.len(), 24);
+        assert_eq!(SCHEMA.len(), 27);
         for (key, spec) in SCHEMA.iter() {
             assert!(spec.accepts(&spec.default_value()), "{key}");
         }

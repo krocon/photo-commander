@@ -10,7 +10,7 @@ const WITHOUT_KEY = [
   /^view\.(fit|names|badges|folders)$/,
   /^photos\.(sort|format)\./,
   /^photo\.(duplicateVariant|renameVariant|deleteVariant)$/,
-  /^editor\.reset$/,
+  /^editor\.(reset|savePreset|applyPreset)$/,
   /^app\.(about|exportSettings|importSettings)$/,
   /^app\.focusMenu$/,
 ];
@@ -153,6 +153,15 @@ describe('keymap', () => {
       expect(k.byContext.viewer.get('Mod+z')).toBe('editor.undo');
       expect(k.byContext.viewer.get('Mod+Shift+z')).toBe('editor.redo');
       expect(k.byContext.viewer.get('Mod+y')).toBe('editor.redo');
+    }
+  });
+
+  it('binds batch develop and photo export shortcuts (E32, E33)', () => {
+    for (const os of SYSTEMS) {
+      const k = buildKeymap(os);
+      expect(k.byContext.global.get('Mod+Alt+c')).toBe('editor.copyOps');
+      expect(k.byContext.global.get('Mod+Alt+v')).toBe('editor.pasteOps');
+      expect(k.byContext.global.get('Mod+e')).toBe('photo.export');
     }
   });
 });

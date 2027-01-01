@@ -260,6 +260,11 @@ impl ImageService {
         }
     }
 
+    /// Shared decoding memory budget (`A17`), reused by [`crate::export_hub::ExportHub`] (`A56`).
+    pub(crate) fn budget(&self) -> Budget {
+        self.inner.shared.budget.clone()
+    }
+
     /// Returns what is left.
     pub fn clear(&self, what: CacheKind) -> Result<CacheUsage, FsError> {
         if matches!(what, CacheKind::Thumbs | CacheKind::All) {

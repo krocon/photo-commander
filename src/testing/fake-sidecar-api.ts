@@ -1,17 +1,25 @@
 import { Injectable } from '@angular/core';
+import { StreamOptions } from '../app/core/backend/call';
 import { FsError } from '../app/core/errors/fs-error';
 import { PhotoEntry } from '../app/core/photos/photos.models';
 import { SidecarApi } from '../app/core/sidecar/sidecar-api';
 import {
   applyTagsPatch,
+  BatchOpMode,
   CreatedVariant,
   EditOp,
+  EditOpTemplate,
+  EditPreset,
   EMPTY_TAGS,
   emptyItemState,
+  ExportEvent,
+  ExportRequest,
+  ExportStarted,
   ItemState,
   PhotoSidecar,
   PhotoTagsPatch,
 } from '../app/core/sidecar/sidecar.models';
+import { isKnownOp } from '../app/features/editor/action-chain.logic';
 import { photo, variantPhoto } from './fixtures';
 
 export interface SetTagsCall {
@@ -48,6 +56,20 @@ export interface SaveSidecarCall {
   readonly photoId: string;
   readonly ops: readonly EditOp[];
   readonly label?: string | null;
+}
+
+export interface BatchApplyOpsCall {
+  readonly scanId: string;
+  readonly photoIds: readonly string[];
+  readonly ops: readonly EditOpTemplate[];
+  readonly mode: BatchOpMode;
+}
+
+export interface ExportRun {
+  readonly request: ExportRequest;
+  readonly signal?: AbortSignal;
+  emit(event: ExportEvent): void;
+  lose(): void;
 }
 
 const READ_ONLY_ERROR: FsError = { code: 'read_only', message: 'read-only' };
@@ -99,11 +121,15 @@ export class FakeSidecarApi extends SidecarApi {
   readonly deleteCalls: DeleteVariantCall[] = [];
   readonly getSidecarCalls: GetSidecarCall[] = [];
   readonly saveSidecarCalls: SaveSidecarCall[] = [];
+  readonly batchApplyCalls: BatchApplyOpsCall[] = [];
+  readonly exportRuns: ExportRun[] = [];
+  readonly presets: EditPreset[] = [];
   readonly states = new Map<string, ItemState>();
   readonly sidecars = new Map<string, PhotoSidecar>();
   /** Optional base entries to clone when creating variants in tests. */
   readonly entries = new Map<string, PhotoEntry>();
   private readonly nextVariant = new Map<string, number>();
+  private batchOpCounter = 0;
 
   /** Simulates `PC_WRITABLE=false`: rejects mutating sidecar writes while still allowing `getSidecar`. */
   readOnly = false;
@@ -113,6 +139,13 @@ export class FakeSidecarApi extends SidecarApi {
   failDeleteVariant: FsError | null = null;
   failGetSidecar: FsError | null = null;
   failSaveSidecar: FsError | null = null;
+  failBatchApply: FsError | null = null;
+  failSavePreset: FsError | null = null;
+  failDeletePreset: FsError | null = null;
+  failExport: FsError | null = null;
+  pickedExportFolder: string | null = '/exports';
+  /** When set, `exportPhotos` resolves and lets the test drive events via `exportRuns.at(-1)`. */
+  manualExport = false;
 
   /** Optional custom responder (e.g. deferred promise to test optimistic updates and rollback). */
   responder:
@@ -314,6 +347,145 @@ export class FakeSidecarApi extends SidecarApi {
     };
     this.states.set(photoId, nextState);
     return Promise.resolve({ ...sidecar, ops: clonedOps.map(cloneOp) });
+  }
+
+  async batchApplyOps(
+    scanId: string,
+    photoIds: readonly string[],
+    ops: readonly EditOpTemplate[],
+    mode: BatchOpMode,
+  ): Promise<ItemState[]> {
+    const cloned = ops.map((o) => structuredClone(o));
+    this.batchApplyCalls.push({ scanId, photoIds: [...photoIds], ops: cloned, mode });
+    if (this.failBatchApply) throw this.failBatchApply;
+    if (this.readOnly) throw READ_ONLY_ERROR;
+    const out: ItemState[] = [];
+    for (const id of photoIds) {
+      const existing = (await this.getSidecar(scanId, id)).ops;
+      const toOp = (t: EditOpTemplate): EditOp => ({
+        id: `op_b${++this.batchOpCounter}`,
+        op: t.op,
+        enabled: t.enabled,
+        ...(t.label !== undefined ? { label: t.label } : {}),
+        params: structuredClone(t.params),
+      });
+      let next: EditOp[];
+      if (mode === 'append') {
+        next = [...existing, ...cloned.map(toOp)];
+      } else if (mode === 'replaceAll') {
+        next = [...existing.filter((o) => !isKnownOp(o.op)), ...cloned.map(toOp)];
+      } else {
+        next = existing.map(cloneOp);
+        for (const tpl of cloned) {
+          let idx = -1;
+          for (let i = next.length - 1; i >= 0; i--) {
+            if (next[i].op === tpl.op) {
+              idx = i;
+              break;
+            }
+          }
+          if (idx >= 0) {
+            next[idx] = {
+              ...next[idx],
+              enabled: tpl.enabled,
+              ...(tpl.label !== undefined ? { label: tpl.label } : {}),
+              params: structuredClone(tpl.params),
+            };
+          } else {
+            next.push(toOp(tpl));
+          }
+        }
+      }
+      await this.saveSidecar(scanId, id, next);
+      out.push(this.currentState(id));
+    }
+    return out;
+  }
+
+  listPresets(): Promise<EditPreset[]> {
+    return Promise.resolve(this.presets.map((p) => structuredClone(p)));
+  }
+
+  savePreset(name: string, ops: readonly EditOpTemplate[]): Promise<EditPreset> {
+    if (this.failSavePreset) return Promise.reject(this.failSavePreset);
+    if (this.readOnly) return Promise.reject(READ_ONLY_ERROR);
+    const trimmed = name.trim();
+    const slug =
+      trimmed
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-|-$/g, '') || 'preset';
+    const preset: EditPreset = {
+      slug,
+      name: trimmed,
+      ops: ops.map((o) => structuredClone(o)),
+      updatedAt: new Date().toISOString(),
+    };
+    const idx = this.presets.findIndex((p) => p.slug === slug);
+    if (idx >= 0) this.presets[idx] = preset;
+    else this.presets.push(preset);
+    return Promise.resolve(structuredClone(preset));
+  }
+
+  deletePreset(slug: string): Promise<void> {
+    if (this.failDeletePreset) return Promise.reject(this.failDeletePreset);
+    if (this.readOnly) return Promise.reject(READ_ONLY_ERROR);
+    const idx = this.presets.findIndex((p) => p.slug === slug);
+    if (idx >= 0) this.presets.splice(idx, 1);
+    return Promise.resolve();
+  }
+
+  pickExportFolder(): Promise<string | null> {
+    return Promise.resolve(this.pickedExportFolder);
+  }
+
+  exportPhotos(
+    request: ExportRequest,
+    options: StreamOptions<ExportEvent>,
+  ): Promise<ExportStarted> {
+    if (this.failExport) return Promise.reject(this.failExport);
+    if (this.readOnly && request.destination.kind !== 'download') {
+      return Promise.reject(READ_ONLY_ERROR);
+    }
+    const run: ExportRun = {
+      request: structuredClone(request),
+      signal: options.signal,
+      emit: (e) => {
+        if (!options.signal?.aborted) options.onEvent(e);
+      },
+      lose: () => {
+        if (!options.signal?.aborted) options.onLost?.();
+      },
+    };
+    this.exportRuns.push(run);
+    const total = request.photoIds.length;
+    if (!this.manualExport) {
+      queueMicrotask(() => {
+        run.emit({ kind: 'started', total });
+        request.photoIds.forEach((id, i) => {
+          run.emit({
+            kind: 'fileDone',
+            id,
+            outputName: `${id}.${request.format === 'jpeg' ? 'jpg' : request.format}`,
+            done: i + 1,
+            total,
+          });
+        });
+        run.emit({
+          kind: 'done',
+          written: total,
+          skipped: 0,
+          failed: 0,
+          durationMs: 12,
+          ...(request.destination.kind === 'download' ? { downloadToken: 'tok-test-123' } : {}),
+        });
+      });
+    }
+    return Promise.resolve({ total });
+  }
+
+  exportDownloadUrl(token: string): string {
+    return `export/${encodeURIComponent(token)}`;
   }
 
   private currentState(photoId: string): ItemState {
