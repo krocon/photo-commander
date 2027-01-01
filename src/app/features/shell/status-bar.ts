@@ -10,6 +10,7 @@ import {
 import { ActionService } from '../../core/actions/action.service';
 import { bytes } from '../../core/i18n/format';
 import { SettingsStore } from '../../core/settings/settings.store';
+import { SIDECAR_TEXTS } from '../../core/sidecar/sidecar-texts';
 import { Icon } from '../../shared/icon';
 import { NoticeService } from '../../shared/notices';
 import { GRID_TEXTS } from '../grid/grid-texts';
@@ -17,6 +18,7 @@ import { TILE_WIDTH } from '../grid/tile-size';
 import { PhotoInfoStore } from '../inspector/photo-info.store';
 import { FolderCache } from '../library/folder-cache';
 import { isPhoto, PhotosStore } from '../photos/photos.store';
+import { SelectionStore } from '../photos/selection.store';
 import { SHELL_TEXTS } from './shell-texts';
 
 /** Hits are said when nobody types any more, after the grid said where the cursor is (ms). */
@@ -35,6 +37,7 @@ export const SAY_HITS_MS = 700;
 })
 export class StatusBar {
   private readonly photos = inject(PhotosStore);
+  private readonly selection = inject(SelectionStore);
   private readonly folders = inject(FolderCache);
   private readonly info = inject(PhotoInfoStore);
   private readonly settings = inject(SettingsStore);
@@ -52,11 +55,21 @@ export class StatusBar {
     }
     const position = this.t.position(this.photos.photoIndex() + 1, this.photos.visible().length);
     const size = this.info.info() ?? this.photos.metaOf(item.id);
+    const variantLabel = item.variant !== null ? this.photos.variantLabelOf(item) : undefined;
+    const variantTag =
+      item.variant !== null
+        ? ` (${SIDECAR_TEXTS.variantShort(item.variant)}${variantLabel ? ` · ${variantLabel}` : ''})`
+        : '';
     return [
-      `${position} ${item.rel}`,
+      `${position} ${item.rel}${variantTag}`,
       ...(size?.width && size.height ? [this.t.dimensions(size.width, size.height)] : []),
       bytes(item.size),
     ].join(' · ');
+  });
+
+  protected readonly selectionText = computed(() => {
+    const n = this.selection.count();
+    return n > 0 ? this.t.selected(n, this.photos.visible().length) : '';
   });
 
   protected readonly hits = computed(() =>
@@ -98,6 +111,10 @@ export class StatusBar {
       this.actions.run('view.justified');
     }
     if (look !== this.look()) this.actions.run('view.fit');
+  }
+
+  protected clearSelection(): void {
+    this.selection.clear();
   }
 
   protected onSlide(e: Event): void {

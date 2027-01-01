@@ -1,3 +1,5 @@
+import type { PhotoEntry } from '../photos/photos.models';
+
 /** Mirror of Rust `model.rs` / `sidecar.rs` (design 002 §5.1); every change on both sides. */
 
 export type ColorLabel = 'red' | 'yellow' | 'green' | 'blue';
@@ -28,6 +30,12 @@ export interface ItemState {
   readonly editHash?: string;
   readonly opCount: number;
   readonly variantLabel?: string;
+}
+
+/** Result of `create_variant` (design 002 §5.3). */
+export interface CreatedVariant {
+  readonly entry: PhotoEntry;
+  readonly state: ItemState;
 }
 
 export const EMPTY_TAGS: PhotoTags = Object.freeze({

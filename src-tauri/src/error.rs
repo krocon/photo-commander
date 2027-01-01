@@ -44,6 +44,10 @@ pub enum FsErrorCode {
     ReadOnly,
     /// A sidecar or edit recipe is invalid or corrupt (A50).
     InvalidSidecar,
+    /// The requested photo is not a known development variant (A49).
+    UnknownVariant,
+    /// A development variant with that identifier already exists.
+    VariantExists,
 }
 
 /// The one error type every command returns.

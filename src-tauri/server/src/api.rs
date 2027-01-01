@@ -32,7 +32,8 @@ use std::time::Duration;
 pub fn status_of(code: FsErrorCode) -> StatusCode {
     use FsErrorCode as C;
     match code {
-        C::NotFound | C::UnknownScan | C::UnknownPhoto => StatusCode::NOT_FOUND,
+        C::NotFound | C::UnknownScan | C::UnknownPhoto | C::UnknownVariant => StatusCode::NOT_FOUND,
+        C::VariantExists => StatusCode::CONFLICT,
         C::InvalidPath
         | C::NotADirectory
         | C::OutsideLibrary
@@ -178,6 +179,26 @@ struct SetTags {
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct CreateVariant {
+    scan_id: String,
+    source_photo_id: String,
+    #[serde(default)]
+    from_photo_id: Option<String>,
+    #[serde(default)]
+    label: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RenameVariant {
+    scan_id: String,
+    photo_id: String,
+    #[serde(default)]
+    label: Option<String>,
+}
+
+#[derive(Deserialize)]
 struct SaveSettings {
     settings: serde_json::Map<String, serde_json::Value>,
 }
@@ -257,6 +278,26 @@ pub async fn command(
         "set_tags" => {
             let a = args!(SetTags);
             run(move || core.set_tags(&a.scan_id, &a.photo_ids, a.patch)).await
+        }
+        "create_variant" => {
+            let a = args!(CreateVariant);
+            run(move || {
+                core.create_variant(
+                    &a.scan_id,
+                    &a.source_photo_id,
+                    a.from_photo_id.as_deref(),
+                    a.label,
+                )
+            })
+            .await
+        }
+        "rename_variant" => {
+            let a = args!(RenameVariant);
+            run(move || core.rename_variant(&a.scan_id, &a.photo_id, a.label)).await
+        }
+        "delete_variant" => {
+            let a = args!(Photo);
+            run(move || core.delete_variant(&a.scan_id, &a.photo_id)).await
         }
         "load_settings" => run(move || Ok(core.load_settings())).await,
         "save_settings" => {
@@ -810,6 +851,87 @@ mod tests {
         assert_eq!(states[0]["tags"]["rating"], 4);
         assert_eq!(states[0]["tags"]["color"], "blue");
         assert!(rw.lib.join(".photo-commander.json").is_file());
+        assert_eq!(std::fs::read(rw.lib.join("a.jpg")).unwrap(), original);
+    }
+
+    #[tokio::test]
+    async fn variants_respect_pc_writable_and_protect_originals() {
+        let ro = server();
+        std::fs::write(ro.lib.join("a.jpg"), jpeg(20, 20, 1)).unwrap();
+        let scan = frames(
+            ro.send(post(
+                "open_folder",
+                json!({ "path": ro.lib, "recursive": false }),
+            ))
+            .await,
+        )
+        .await;
+        let scan_id = scan[0].1["scanId"].as_str().unwrap().to_owned();
+        let photo_id = scan[2].1["photos"][0]["id"].as_str().unwrap().to_owned();
+        let (status, err) = ro
+            .call(
+                "create_variant",
+                json!({ "scanId": scan_id, "sourcePhotoId": photo_id }),
+            )
+            .await;
+        assert_eq!(
+            (status, err["code"].as_str()),
+            (StatusCode::FORBIDDEN, Some("read_only"))
+        );
+
+        let rw = server_with(|c| c.writable = true);
+        let original = jpeg(20, 20, 3);
+        std::fs::write(rw.lib.join("a.jpg"), &original).unwrap();
+        let scan = frames(
+            rw.send(post(
+                "open_folder",
+                json!({ "path": rw.lib, "recursive": false }),
+            ))
+            .await,
+        )
+        .await;
+        let scan_id = scan[0].1["scanId"].as_str().unwrap().to_owned();
+        let photo_id = scan[2].1["photos"][0]["id"].as_str().unwrap().to_owned();
+        let (status, created) = rw
+            .call(
+                "create_variant",
+                json!({ "scanId": scan_id, "sourcePhotoId": photo_id, "label": "Warm" }),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{created}");
+        let vid = created["entry"]["id"].as_str().unwrap().to_owned();
+        assert_eq!(created["entry"]["variant"], "01");
+        assert_eq!(created["entry"]["sourceId"], photo_id);
+
+        let (status, renamed) = rw
+            .call(
+                "rename_variant",
+                json!({ "scanId": scan_id, "photoId": vid, "label": "Cool" }),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(renamed["variantLabel"], "Cool");
+
+        // Deleting base photo fails with 404 unknown_variant
+        let (status, err) = rw
+            .call(
+                "delete_variant",
+                json!({ "scanId": scan_id, "photoId": photo_id }),
+            )
+            .await;
+        assert_eq!(
+            (status, err["code"].as_str()),
+            (StatusCode::NOT_FOUND, Some("unknown_variant"))
+        );
+
+        let (status, _) = rw
+            .call(
+                "delete_variant",
+                json!({ "scanId": scan_id, "photoId": vid }),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(!rw.lib.join("a.jpg.01.json").exists());
         assert_eq!(std::fs::read(rw.lib.join("a.jpg")).unwrap(), original);
     }
 }

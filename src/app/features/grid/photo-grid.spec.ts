@@ -1,11 +1,13 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { FocusModel, TableApi } from '@guiexpert/table';
-import { photos, stats } from '../../../testing/fixtures';
+import { photo, photos, stats, variantPhoto } from '../../../testing/fixtures';
 import { fakes, openWith, tick } from '../../../testing/setup';
+import { ActionService } from '../../core/actions/action.service';
 import { SettingsStore } from '../../core/settings/settings.store';
 import { PhotoEntry } from '../../core/photos/photos.models';
 import { PhotosStore } from '../photos/photos.store';
+import { SelectionStore } from '../photos/selection.store';
 import { LibraryStore } from '../library/library.store';
 import { ViewerStore } from '../viewer/viewer.store';
 import { PhotoGrid } from './photo-grid';
@@ -115,5 +117,71 @@ describe('PhotoGrid', () => {
     TestBed.inject(SettingsStore).set('grid.fit', 'cover');
     await settle();
     expect(fixture.nativeElement.querySelector('.tiles.cover')).not.toBeNull();
+  });
+
+  it('registers selectAll, clearSelection and toggleSelect and handles click modifiers & stack badge', async () => {
+    vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(1000);
+    vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(600);
+    try {
+      api.library.tree = {};
+      const a = photo('a.jpg');
+      const a01 = variantPhoto(a, '01');
+      const b = photo('b.jpg');
+      const c = photo('c.jpg');
+      await openWith(api.photos, [a, a01, b, c]);
+      await settle();
+
+      const actions = TestBed.inject(ActionService);
+      const selection = TestBed.inject(SelectionStore);
+      const settings = TestBed.inject(SettingsStore);
+
+      actions.run('photos.selectAll');
+      await settle();
+      expect(selection.count()).toBe(4);
+      actions.run('photos.clearSelection');
+      await settle();
+      expect(selection.count()).toBe(0);
+
+      store.setCursor(a.id);
+      actions.run('photos.toggleSelect');
+      await settle();
+      expect(selection.isSelected(a.id)).toBe(true);
+
+      // Click modifiers in uniform tiles
+      const tileEl = (rel: string) =>
+        [...fixture.nativeElement.querySelectorAll('.pc-tile')].find(
+          (t: HTMLElement) => t.title === rel,
+        ) as HTMLElement;
+      tileEl('b.jpg').dispatchEvent(new MouseEvent('click', { bubbles: true, shiftKey: true }));
+      await settle();
+      expect([...selection.selectedIds()]).toEqual([a.id, a01.id, b.id]);
+
+      // Shift+ArrowRight extends selection in uniform tiles
+      const gridEl = fixture.nativeElement.querySelector('app-uniform-tiles') as HTMLElement;
+      gridEl.dispatchEvent(
+        new KeyboardEvent('keydown', {
+          key: 'ArrowRight',
+          shiftKey: true,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+      await settle();
+      expect([...selection.selectedIds()]).toEqual([a.id, a01.id, b.id, c.id]);
+
+      // Stack mode collapses a + a01 and clicking .pc-stack expands without opening viewer
+      settings.set('grid.stackVariants', true);
+      await settle();
+      expect(store.visible().map((p) => p.id)).toEqual([a.id, b.id, c.id]);
+      const stackBtn = fixture.nativeElement.querySelector('.pc-stack') as HTMLButtonElement;
+      expect(stackBtn).not.toBeNull();
+      expect(stackBtn.textContent).toBe('+1');
+      stackBtn.click();
+      await settle();
+      expect(TestBed.inject(ViewerStore).open()).toBe(false);
+      expect(store.visible().map((p) => p.id)).toEqual([a.id, a01.id, b.id, c.id]);
+    } finally {
+      vi.restoreAllMocks();
+    }
   });
 });

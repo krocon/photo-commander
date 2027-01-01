@@ -36,6 +36,19 @@ pub fn photo_id(path: &Path) -> String {
     paths::short_hash(path.as_os_str().as_encoded_bytes())
 }
 
+/// The id of a development variant (`SHA-256(path + "\0" + variant)[..16]`, A49).
+pub fn variant_id(path: &Path, variant: &str) -> String {
+    format!("{:016x}", variant_id_u64(path, variant))
+}
+
+/// [`variant_id`] as a number.
+pub fn variant_id_u64(path: &Path, variant: &str) -> u64 {
+    let mut bytes = path.as_os_str().as_encoded_bytes().to_vec();
+    bytes.push(0);
+    bytes.extend_from_slice(variant.as_bytes());
+    paths::short_hash_u64(&bytes)
+}
+
 /// Format and badge text of a file name; `None`: not a photo.
 pub fn format_of(name: &str) -> Option<(PhotoFormat, String)> {
     let (stem, ext) = name.rsplit_once('.')?;
@@ -45,10 +58,17 @@ pub fn format_of(name: &str) -> Option<(PhotoFormat, String)> {
     Some((PhotoFormat::from_ext(ext)?, ext.to_ascii_uppercase()))
 }
 
-/// The order of the cache: natural, by the path below the folder. The display order is the
-/// frontend's.
+/// The order of the cache: natural, by the path below the folder, with variants directly after
+/// their base photo in natural variant order (`None`, `"01"`, `"02"`, ..., `"100"`).
 pub fn sort_photos(photos: &mut [PhotoEntry]) {
-    photos.sort_by(|a, b| natural_cmp(&a.rel, &b.rel));
+    photos.sort_by(|a, b| {
+        natural_cmp(&a.rel, &b.rel).then_with(|| match (&a.variant, &b.variant) {
+            (None, None) => std::cmp::Ordering::Equal,
+            (None, Some(_)) => std::cmp::Ordering::Less,
+            (Some(_), None) => std::cmp::Ordering::Greater,
+            (Some(va), Some(vb)) => natural_cmp(va, vb),
+        })
+    });
 }
 
 /// Milliseconds since 1970 – `None` for a time before (or a file system without times).
@@ -258,14 +278,19 @@ pub fn walk(
                 break 'walk;
             }
             stats.photos += 1;
+            let id = photo_id(&path);
             let photo = PhotoEntry {
-                id: photo_id(&path),
+                source_id: id.clone(),
+                id,
+                variant: None,
+                variant_label: None,
                 name: name.to_owned(),
                 rel,
                 ext,
                 format,
                 size: meta.len(),
                 modified_ms: modified_ms(&meta),
+                edit_hash: None,
             };
             on(WalkEvent::Photo(photo), stats);
         }

@@ -1,7 +1,8 @@
 import { TestBed } from '@angular/core/testing';
-import { folder, listing, photoInfo, photos } from '../../../testing/fixtures';
+import { folder, listing, photo, photoInfo, photos, variantPhoto } from '../../../testing/fixtures';
 import { fakes, openWith, tick } from '../../../testing/setup';
 import { Host } from '../../core/backend/host';
+import { SettingsStore } from '../../core/settings/settings.store';
 import { NoticeService } from '../../shared/notices';
 import { FolderCache } from '../library/folder-cache';
 import { LibraryStore } from '../library/library.store';
@@ -304,6 +305,49 @@ describe('ContextMenu', () => {
     entry('Rate 5 stars').click();
     await settle();
     expect(store.tagsOf('id-IMG_0001.jpg').rating).toBe(5);
+  });
+
+  it('offers variant actions when writable and stack expand/collapse when stacking is active', async () => {
+    const { api, menus, settle, labels, entry } = await setup('desktop');
+    const library = TestBed.inject(LibraryStore);
+    const store = TestBed.inject(PhotosStore);
+    const settings = TestBed.inject(SettingsStore);
+    const base = photo('DSC01510.ARW');
+    const v01 = variantPhoto(base, '01');
+    await openWith(api.photos, [base, v01], '/photos/variants');
+    library.state.set(api.library.state);
+
+    // On base photo: create & duplicate, not rename/delete
+    store.setCursor(base.id);
+    menus.photo(AT);
+    await settle();
+    expect(labels()).toContain('New development (variant)');
+    expect(labels()).toContain('Duplicate development');
+    expect(labels()).not.toContain('Rename variant…');
+    expect(labels()).not.toContain('Delete variant…');
+    menus.close();
+
+    // On variant: also rename & delete
+    store.setCursor(v01.id);
+    menus.photo(AT);
+    await settle();
+    expect(labels()).toContain('Rename variant…');
+    expect(labels()).toContain('Delete variant…');
+    menus.close();
+
+    // Stack mode: Expand stack / Collapse stack
+    settings.set('grid.stackVariants', true);
+    store.setCursor(base.id);
+    menus.photo(AT);
+    await settle();
+    expect(labels()).toContain('Expand stack');
+    entry('Expand stack').click();
+    await settle();
+    expect(store.visible().map((p) => p.id)).toEqual([base.id, v01.id]);
+
+    menus.photo(AT);
+    await settle();
+    expect(labels()).toContain('Collapse stack');
   });
 });
 

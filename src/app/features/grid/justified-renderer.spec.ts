@@ -6,7 +6,13 @@ import { GridItem } from '../photos/photos.store';
 import { JustifiedPhotoRowRenderer } from './justified-renderer';
 
 function setup() {
-  const look = { names: true, size: 256, tagBadges: true, tags: new Map<string, PhotoTags>() };
+  const look = {
+    names: true,
+    size: 256,
+    tagBadges: true,
+    tags: new Map<string, PhotoTags>(),
+    selected: new Set<string>(),
+  };
   const renderer = new JustifiedPhotoRowRenderer({
     src: (p) => `/img/${p.id}.${look.size}`,
     failed: () => undefined,
@@ -14,6 +20,7 @@ function setup() {
     badges: () => true,
     tagBadges: () => look.tagBadges,
     tags: (p) => look.tags.get(p.id) ?? EMPTY_TAGS,
+    selected: (p) => look.selected.has(p.id),
     count: () => '3 photos',
   });
   const draw = (items: readonly GridItem[], first = 0, width = 200) => {
@@ -112,5 +119,16 @@ describe('JustifiedPhotoRowRenderer', () => {
     expect(cell.querySelector('.pc-stars')?.textContent).toBe('★★★★');
     expect(cell.querySelector('.pc-color-strip.pc-color-blue')).not.toBeNull();
     expect(cell.querySelector('.pc-rejected')?.textContent).toBe('✕');
+  });
+
+  it('refreshes selection state in place without recreating images', () => {
+    const { renderer, draw, look } = setup();
+    const { cell, imgs } = draw([a, b]);
+    expect(cell.querySelector('.pc-check')).toBeNull();
+    look.selected.add(b.id);
+    renderer.refreshSelection();
+    expect([...cell.querySelectorAll('img')]).toEqual(imgs);
+    expect(cell.querySelectorAll('.pc-tile.is-selected')).toHaveLength(1);
+    expect(cell.querySelector('.pc-check')?.textContent).toBe('✓');
   });
 });

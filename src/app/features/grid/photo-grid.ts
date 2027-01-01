@@ -24,6 +24,7 @@ import {
   pointOf,
 } from '../menus/context-menu.service';
 import { GridItem, isPhoto, keyOfItem, PhotosStore } from '../photos/photos.store';
+import { SelectionStore } from '../photos/selection.store';
 import { LayoutStore } from '../shell/layout.store';
 import { ViewerStore } from '../viewer/viewer.store';
 import { GridLayout, GridPlace } from './grid-layout';
@@ -57,6 +58,7 @@ const NAVIGATION: ReadonlySet<string> = new Set(
 })
 export class PhotoGrid {
   protected readonly store = inject(PhotosStore);
+  private readonly selection = inject(SelectionStore);
   protected readonly library = inject(LibraryStore);
   private readonly viewer = inject(ViewerStore);
   private readonly settings = inject(SettingsStore);
@@ -87,7 +89,27 @@ export class PhotoGrid {
   constructor() {
     const destroyRef = inject(DestroyRef);
     destroyRef.onDestroy(() => clearTimeout(this.sayTimer));
-    inject(ActionService).register('grid.menu', { run: () => this.menuAtCursor() }, destroyRef);
+    inject(ActionService).registerAll(
+      {
+        'grid.menu': { run: () => this.menuAtCursor() },
+        'photos.selectAll': {
+          run: () => this.selection.selectAll(this.store.visible().map((p) => p.id)),
+          enabled: () => this.store.visible().length > 0,
+        },
+        'photos.clearSelection': {
+          run: () => this.selection.clear(),
+          enabled: () => this.selection.hasSelection(),
+        },
+        'photos.toggleSelect': {
+          run: () => {
+            const photo = this.store.currentPhoto();
+            if (photo) this.selection.toggle(photo.id);
+          },
+          enabled: () => this.store.currentPhoto() !== null,
+        },
+      },
+      destroyRef,
+    );
     effect(() => {
       const justified = this.settings.values()['grid.justified'];
       untracked(() => {

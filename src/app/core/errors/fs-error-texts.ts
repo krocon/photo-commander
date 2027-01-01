@@ -25,6 +25,8 @@ const EN = {
   invalid_settings: 'These settings are not valid.',
   read_only: 'Read-only mode: changes cannot be saved.',
   invalid_sidecar: 'The sidecar file is damaged or not valid.',
+  unknown_variant: 'This development variant does not exist.',
+  variant_exists: 'A development variant with this number already exists.',
   backend_unavailable: 'No connection to Photo Commander.',
   cancelled: 'Cancelled.',
   unknown: 'Something went wrong.',

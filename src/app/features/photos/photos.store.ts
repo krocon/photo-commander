@@ -20,6 +20,7 @@ import {
 } from '../../core/photos/photos.models';
 import { SettingsStore } from '../../core/settings/settings.store';
 import { SidecarApi } from '../../core/sidecar/sidecar-api';
+import { SIDECAR_TEXTS } from '../../core/sidecar/sidecar-texts';
 import {
   applyTagsPatch,
   ColorLabel,
@@ -31,6 +32,7 @@ import {
   Rating,
 } from '../../core/sidecar/sidecar.models';
 import { NoticeService } from '../../shared/notices';
+import { StackInfo, stackVariants } from '../grid/variant-stack';
 import { FolderCache } from '../library/folder-cache';
 import {
   filterPhotos,
@@ -43,7 +45,7 @@ import {
   searchWords,
   TagFilter,
 } from './photo-filter';
-import { comparator, mergeSorted } from './photo-order';
+import { buildRepresentatives, comparator, mergeSorted, sortPhotos } from './photo-order';
 
 /** What a tile of the grid stands for: a photo, or a folder to go into (E10). */
 export type GridItem = PhotoEntry | FolderNode;
@@ -77,6 +79,7 @@ export interface OpenOptions {
 const FLUSH_MS = 60;
 /** Sorting by date taken again while the dates are being read (ms). */
 const RESORT_MS = 2000;
+const EMPTY_STACKS: ReadonlyMap<string, StackInfo> = new Map();
 
 /** Where `key` is; looks next to `hint` first (moving by one is the usual case). */
 export function indexOfKey(items: readonly GridItem[], key: string | null, hint = 0): number {
@@ -114,6 +117,8 @@ export class PhotosStore {
   readonly minRating = signal<RatingFilter>(null);
   readonly colors = signal<ReadonlySet<ColorLabel>>(new Set());
   readonly rejectedFilter = signal<RejectedFilter>('all');
+  /** `sourceId`s whose variant stack is temporarily expanded while `grid.stackVariants` is on. */
+  readonly expandedStacks = signal<ReadonlySet<string>>(new Set());
 
   readonly tagFilter = computed<TagFilter>(() => ({
     minRating: this.minRating(),
@@ -134,6 +139,8 @@ export class PhotosStore {
 
   /** All photos of the folder, in arrival order; objects keep their identity (A30). */
   private readonly all = signal<readonly PhotoEntry[]>([]);
+  private byId = new Map<string, PhotoEntry>();
+  private hasVariants = false;
   private readonly sorted = signal<readonly PhotoEntry[]>([]);
   private meta = new Map<string, PhotoMeta>();
   private readonly metaVersion = signal(0);
@@ -150,18 +157,40 @@ export class PhotosStore {
   );
 
   readonly total = computed(() => this.all().length);
-  /** The photos the grid and the large view show, in order. */
-  readonly visible = computed(() => {
+  /** Filtered photos before optional variant stacking. */
+  private readonly filteredPhotos = computed(() => {
     const tagFilter = this.tagFilter();
-    if (isTagFilterActive(tagFilter)) this.stateVersion();
-    return filterPhotos(
+    const sort = this.sort();
+    const desc = this.sortDesc();
+    if (isTagFilterActive(tagFilter) || sort === 'rating') this.stateVersion();
+    const hits = filterPhotos(
       this.sorted(),
       searchWords(this.query()),
       this.format(),
       tagFilter,
       (id) => this.states.get(id)?.tags ?? EMPTY_TAGS,
     );
+    // When filtering removes a base original while sorting by rating, matching variants sort by their own rating.
+    if (this.filtered() && sort === 'rating' && this.hasVariants) {
+      return sortPhotos(
+        hits,
+        'rating',
+        desc,
+        (id) => this.meta.get(id),
+        (id) => this.states.get(id)?.tags.rating ?? 0,
+      );
+    }
+    return hits;
   });
+  private readonly stacked = computed(() => {
+    const list = this.filteredPhotos();
+    if (!this.settings.values()['grid.stackVariants']) {
+      return { photos: list, stacks: EMPTY_STACKS, bySource: EMPTY_STACKS };
+    }
+    return stackVariants(list, this.expandedStacks());
+  });
+  /** The photos the grid and the large view show, in order. */
+  readonly visible = computed(() => this.stacked().photos);
   /** The folders in this folder, as tiles in front of the photos (E10). */
   readonly folders = computed<readonly FolderNode[]>(() => {
     const opened = this.opened();
@@ -270,7 +299,16 @@ export class PhotosStore {
   /** What is known of a photo without asking (read for the whole folder). Reactive. */
   metaOf(id: string): PhotoMeta | undefined {
     this.metaVersion();
-    return this.meta.get(id);
+    const direct = this.meta.get(id);
+    if (direct) return direct;
+    const entry = this.byId.get(id);
+    return entry && entry.variant !== null ? this.meta.get(entry.sourceId) : undefined;
+  }
+
+  /** Looks up a photo or variant entry by id; reactive. */
+  photoById(id: string): PhotoEntry | undefined {
+    this.all();
+    return this.byId.get(id);
   }
 
   /** Tag and edit state of a photo; reactive. */
@@ -282,6 +320,121 @@ export class PhotosStore {
   /** Tags of a photo; reactive. */
   tagsOf(id: string): PhotoTags {
     return this.stateOf(id).tags;
+  }
+
+  /** Current human-readable label of a variant without replacing the `PhotoEntry` object (A30). */
+  variantLabelOf(photo: PhotoEntry): string | undefined {
+    this.stateVersion();
+    return this.states.has(photo.id) ? this.states.get(photo.id)!.variantLabel : photo.variantLabel;
+  }
+
+  /** Stack badge info for a lead tile when `grid.stackVariants` is active; reactive. */
+  stackOf(photoId: string): StackInfo | undefined {
+    return this.stacked().stacks.get(photoId);
+  }
+
+  /** Stack info for any tile belonging to `sourceId` when `grid.stackVariants` is active; reactive. */
+  stackForSource(sourceId: string): StackInfo | undefined {
+    return this.stacked().bySource.get(sourceId);
+  }
+
+  /** Expands or collapses a single photo's variant stack in the grid (E25). */
+  toggleStack(sourceId: string): void {
+    this.expandedStacks.update((current) => {
+      const next = new Set(current);
+      if (next.has(sourceId)) next.delete(sourceId);
+      else next.add(sourceId);
+      return next;
+    });
+  }
+
+  /** Ensures `sourceId`'s variant stack is expanded. */
+  expandStack(sourceId: string): void {
+    if (this.expandedStacks().has(sourceId)) return;
+    this.expandedStacks.update((current) => {
+      const next = new Set(current);
+      next.add(sourceId);
+      return next;
+    });
+  }
+
+  /** Creates a new development variant without rescanning the folder (E24, E25). */
+  async createVariant(
+    sourcePhotoId: string,
+    fromPhotoId?: string | null,
+    label?: string | null,
+  ): Promise<PhotoEntry | null> {
+    const scanId = this.opened()?.scanId;
+    if (!scanId) return null;
+    try {
+      const created = await this.sidecar.createVariant(
+        scanId,
+        sourcePhotoId,
+        fromPhotoId ?? null,
+        label ?? null,
+      );
+      if (this.opened()?.scanId !== scanId) return null;
+      this.states.set(created.entry.id, created.state);
+      this.stateVersion.update((v) => v + 1);
+      this.setAll([...this.all(), created.entry]);
+      this.resort();
+      if (this.settings.get('grid.stackVariants')) this.expandStack(created.entry.sourceId);
+      this.chosen.set(created.entry.id);
+      this.notices.show(SIDECAR_TEXTS.variantCreated(created.entry.variant ?? ''));
+      return created.entry;
+    } catch (e) {
+      this.notices.show(describeFsError(toFsError(e)), 'error');
+      return null;
+    }
+  }
+
+  /** Renames a variant in place without replacing its `PhotoEntry` object identity (A30). */
+  async renameVariant(photoId: string, label: string | null): Promise<boolean> {
+    const scanId = this.opened()?.scanId;
+    if (!scanId) return false;
+    const clean = label?.trim() ? label.trim() : null;
+    try {
+      const updated = await this.sidecar.renameVariant(scanId, photoId, clean);
+      if (this.opened()?.scanId !== scanId) return false;
+      this.states.set(photoId, updated);
+      this.stateVersion.update((v) => v + 1);
+      this.notices.show(SIDECAR_TEXTS.variantRenamed);
+      return true;
+    } catch (e) {
+      this.notices.show(describeFsError(toFsError(e)), 'error');
+      return false;
+    }
+  }
+
+  /** Deletes a development variant sidecar (never a base original) and moves cursor cleanly. */
+  async deleteVariant(photoId: string): Promise<boolean> {
+    const scanId = this.opened()?.scanId;
+    const entry = this.byId.get(photoId);
+    if (!scanId || !entry || entry.variant === null) return false;
+    try {
+      await this.sidecar.deleteVariant(scanId, photoId);
+      if (this.opened()?.scanId !== scanId) return false;
+      let nextCursor: string | null = null;
+      if (this.cursor() === photoId) {
+        const siblings = this.visible().filter((p) => p.sourceId === entry.sourceId);
+        const at = siblings.findIndex((p) => p.id === photoId);
+        const fallback = siblings[at - 1] ?? siblings[at + 1] ?? null;
+        nextCursor = fallback?.id ?? null;
+      }
+      this.meta.delete(photoId);
+      this.states.delete(photoId);
+      this.pendingTagOps.delete(photoId);
+      this.rollbackStates.delete(photoId);
+      this.setAll(this.all().filter((p) => p.id !== photoId));
+      this.sorted.set(this.sorted().filter((p) => p.id !== photoId));
+      this.stateVersion.update((v) => v + 1);
+      if (nextCursor !== null) this.chosen.set(nextCursor);
+      this.notices.show(SIDECAR_TEXTS.variantDeleted);
+      return true;
+    } catch (e) {
+      this.notices.show(describeFsError(toFsError(e)), 'error');
+      return false;
+    }
   }
 
   /** Toggles one colour in the active colour filter (multi-select). */
@@ -305,7 +458,12 @@ export class PhotosStore {
     for (const id of ids) {
       if (!this.rollbackStates.has(id)) this.rollbackStates.set(id, this.states.get(id));
       this.pendingTagOps.set(id, (this.pendingTagOps.get(id) ?? 0) + 1);
-      const current = this.states.get(id) ?? emptyItemState(id);
+      const entry = this.byId.get(id);
+      const current =
+        this.states.get(id) ??
+        (entry?.variantLabel
+          ? { ...emptyItemState(id), variantLabel: entry.variantLabel }
+          : emptyItemState(id));
       this.states.set(id, { ...current, tags: applyTagsPatch(current.tags, patch) });
     }
     this.stateVersion.update((v) => v + 1);
@@ -480,6 +638,7 @@ export class PhotosStore {
     this.minRating.set(null);
     this.colors.set(new Set());
     this.rejectedFilter.set('all');
+    this.expandedStacks.set(new Set());
     this.chosen.set(null);
     this.meta = new Map();
     this.metaVersion.update((v) => v + 1);
@@ -488,7 +647,7 @@ export class PhotosStore {
     this.rollbackStates.clear();
     this.states = new Map();
     this.stateVersion.update((v) => v + 1);
-    this.all.set([]);
+    this.setAll([]);
     this.sorted.set([]);
   }
 
@@ -593,14 +752,14 @@ export class PhotosStore {
     const added = this.pending;
     if (added.length === 0) return;
     this.pending = [];
-    this.all.set([...this.all(), ...added]);
+    this.setAll([...this.all(), ...added]);
     this.sorted.set(mergeSorted(this.sorted(), added, this.compare()));
   }
 
   /** Photos that did not change stay the same objects: their tiles are not drawn again. */
   private replaceAll(next: readonly PhotoEntry[]): void {
     const old = new Map(this.all().map((p) => [p.id, p]));
-    this.all.set(
+    this.setAll(
       next.map((p) => {
         const known = old.get(p.id);
         return known && same(known, p) ? known : p;
@@ -622,16 +781,30 @@ export class PhotosStore {
     const rest = this.all()
       .filter((p) => !gone.has(p.id))
       .map((p) => other.get(p.id) ?? p);
-    this.all.set([...rest, ...added]);
+    this.setAll([...rest, ...added]);
     this.resort();
   }
 
+  private setAll(next: readonly PhotoEntry[]): void {
+    this.all.set(next);
+    const map = new Map<string, PhotoEntry>();
+    let variants = false;
+    for (const p of next) {
+      map.set(p.id, p);
+      if (p.variant !== null) variants = true;
+    }
+    this.byId = map;
+    this.hasVariants = variants;
+  }
+
   private compare() {
+    const reps = this.hasVariants ? buildRepresentatives(this.all()) : undefined;
     return comparator(
       this.sort(),
       this.sortDesc(),
       (id) => this.meta.get(id),
       (id) => this.states.get(id)?.tags.rating ?? 0,
+      reps ? (sid) => reps.get(sid) : undefined,
     );
   }
 
@@ -680,5 +853,14 @@ export class PhotosStore {
 }
 
 function same(a: PhotoEntry, b: PhotoEntry): boolean {
-  return a.name === b.name && a.rel === b.rel && a.size === b.size && a.modifiedMs === b.modifiedMs;
+  return (
+    a.sourceId === b.sourceId &&
+    a.variant === b.variant &&
+    a.variantLabel === b.variantLabel &&
+    a.editHash === b.editHash &&
+    a.name === b.name &&
+    a.rel === b.rel &&
+    a.size === b.size &&
+    a.modifiedMs === b.modifiedMs
+  );
 }

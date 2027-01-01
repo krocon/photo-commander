@@ -9,6 +9,7 @@ const SYSTEMS = ['mac', 'other'] as const;
 const WITHOUT_KEY = [
   /^view\.(fit|names|badges|folders)$/,
   /^photos\.(sort|format)\./,
+  /^photo\.(duplicateVariant|renameVariant|deleteVariant)$/,
   /^app\.(about|exportSettings|importSettings)$/,
   /^app\.focusMenu$/,
 ];
@@ -125,6 +126,17 @@ describe('keymap', () => {
       expect(k.byContext.viewer.has('1')).toBe(false);
       expect(k.byContext.viewer.get('z')).toBe('viewer.toggleActual');
       expect(k.byContext.viewer.get('Mod+0')).toBe('viewer.fit');
+    }
+  });
+
+  it('binds variant stacking, variant creation and grid multi-select shortcuts (E25, E26)', () => {
+    for (const os of SYSTEMS) {
+      const k = buildKeymap(os);
+      expect(k.byContext.global.get('v')).toBe('grid.stackVariants');
+      expect(k.byContext.global.get('Mod+Shift+n')).toBe('photo.createVariant');
+      expect(k.byContext.grid.get('Mod+a')).toBe('photos.selectAll');
+      expect(k.byContext.grid.get('Mod+d')).toBe('photos.clearSelection');
+      expect(k.byContext.grid.get('Mod+Space')).toBe('photos.toggleSelect');
     }
   });
 });

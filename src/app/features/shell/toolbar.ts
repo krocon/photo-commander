@@ -136,7 +136,7 @@ export class Toolbar {
       null,
       ...this.sorts(),
       null,
-      ...items('view.loupe', 'view.inspector', 'view.fit', 'view.fullscreen'),
+      ...items('view.loupe', 'view.inspector', 'grid.stackVariants', 'view.fit', 'view.fullscreen'),
       null,
       ...items('app.shortcuts', 'app.settings', 'app.exportSettings', 'app.importSettings'),
       ...items('app.about'),

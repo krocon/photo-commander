@@ -12,6 +12,25 @@
 </header>
 @if (photo()) {
   <app-histogram [src]="src()" />
+  @if (variantBanner(); as v) {
+    <div class="variant-banner" role="note">
+      <div class="variant-meta">
+        <span class="variant-pill">{{ v.badge }}</span>
+        <span class="variant-summary">{{ v.summary }}</span>
+      </div>
+      @if (writable()) {
+        <button
+          type="button"
+          class="btn quiet variant-rename"
+          [attr.aria-label]="st.renameVariant"
+          [title]="st.renameVariant"
+          (click)="renameVariant()"
+        >
+          {{ st.rename }}
+        </button>
+      }
+    </div>
+  }
   <div class="tagging" role="group" [attr.aria-label]="st.tagging">
     @if (writable()) {
       <div class="tag-row">

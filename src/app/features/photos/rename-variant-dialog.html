@@ -1,0 +1,31 @@
+<app-modal [heading]="st.renameVariantTitle" width="26rem" (closed)="dialogs.close()">
+  @if (contextText()) {
+    <p class="context">{{ contextText() }}</p>
+  }
+  <form (submit)="save($event)">
+    <div class="field">
+      <label for="pc-variant-label">{{ st.variantLabelField }}</label>
+      <p id="pc-variant-label-hint" class="hint">{{ st.variantLabelHint }}</p>
+      <input
+        id="pc-variant-label"
+        type="text"
+        class="input"
+        maxlength="80"
+        autocomplete="off"
+        data-autofocus
+        aria-describedby="pc-variant-label-hint"
+        [placeholder]="st.variantLabelPlaceholder"
+        [value]="label()"
+        (input)="onInput($event)"
+      />
+    </div>
+    <div class="buttons">
+      <button type="button" class="btn" [disabled]="saving()" (click)="dialogs.close()">
+        {{ st.cancel }}
+      </button>
+      <button type="submit" class="btn primary" [disabled]="saving()">
+        {{ st.save }}
+      </button>
+    </div>
+  </form>
+</app-modal>

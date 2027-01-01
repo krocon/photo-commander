@@ -173,7 +173,14 @@ fn only_the_audited_writers_call_write_atomic_outside_own_folders() {
     expected.sort();
     assert_eq!(writers, expected);
     assert_eq!(who("settings_export::write"), [MAY_EXPORT]);
-    assert_eq!(who("sidecar_store::set_tags"), [MAY_EXPORT]);
+    for call in [
+        "sidecar_store::set_tags",
+        "sidecar_store::create_variant",
+        "sidecar_store::rename_variant",
+        "sidecar_store::delete_variant",
+    ] {
+        assert_eq!(who(call), [MAY_EXPORT], "{call}");
+    }
 }
 
 #[test]

@@ -7,6 +7,7 @@ import { NoticeService } from '../../shared/notices';
 import { INFO_DELAY_MS } from '../inspector/photo-info.store';
 import { LibraryStore } from '../library/library.store';
 import { PhotosStore } from '../photos/photos.store';
+import { SelectionStore } from '../photos/selection.store';
 import { SAY_HITS_MS, StatusBar } from './status-bar';
 import { ViewActions } from './view-actions';
 
@@ -140,5 +141,29 @@ describe('StatusBar', () => {
     expect(pressed()).toEqual([false, true, false]);
     await click(1);
     expect(pressed()).toEqual([false, true, false]);
+  });
+
+  it('shows selection count and a Clear selection button when photos are selected (E26)', async () => {
+    const { api, el, fixture, text } = await setup();
+    const list = photos(12);
+    await openWith(api.photos, list);
+    const selection = TestBed.inject(SelectionStore);
+    expect(await text('.selection-count')).toBeNull();
+
+    selection.selectRange(
+      list.map((p) => p.id),
+      list[3].id,
+      list[0].id,
+    );
+    expect(await text('.selection-count')).toBe('4 of 12 selected');
+    setLanguage('de');
+    expect(await text('.selection-count')).toBe('4 von 12 ausgewählt');
+    setLanguage('en');
+    await fixture.whenStable();
+
+    el.querySelector<HTMLButtonElement>('.clear-selection')!.click();
+    await fixture.whenStable();
+    expect(selection.count()).toBe(0);
+    expect(await text('.selection-count')).toBeNull();
   });
 });

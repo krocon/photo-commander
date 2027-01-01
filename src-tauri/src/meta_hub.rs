@@ -107,20 +107,37 @@ impl MetaHub {
             return Ok(total - done);
         }
         // under the lock: the next caller joins instead of reading the same file
+        // Group listed items by `source_id` so variants share their original's metadata without
+        // reading the original file more than once (A49).
         let mut known = scan_cache::read_meta(&inner.cache_dir, scan_id);
-        let mut todo = Vec::new();
+        let mut groups: Vec<(Listed, Vec<String>)> = Vec::new();
+        let mut by_source: HashMap<String, usize> = HashMap::new();
+        for p in photos {
+            match by_source.get(&p.source_id) {
+                Some(&idx) => groups[idx].1.push(p.id),
+                None => {
+                    let idx = groups.len();
+                    by_source.insert(p.source_id.clone(), idx);
+                    let id = p.id.clone();
+                    groups.push((p, vec![id]));
+                }
+            }
+        }
+        let mut todo: Vec<(Listed, Vec<String>)> = Vec::new();
         let mut sent = Vec::new();
         let mut kept = MetaCache::with_capacity(known.len());
-        for p in photos {
-            match known.remove(&p.id) {
-                Some(k) if k.size == p.size && k.modified_ms == p.modified_ms => {
-                    sent.push(MetaItem {
-                        id: p.id.clone(),
-                        meta: k.meta.clone(),
-                    });
-                    kept.insert(p.id, k);
+        for (rep, ids) in groups {
+            match known.remove(&rep.source_id) {
+                Some(k) if k.size == rep.size && k.modified_ms == rep.modified_ms => {
+                    for id in ids {
+                        sent.push(MetaItem {
+                            id,
+                            meta: k.meta.clone(),
+                        });
+                    }
+                    kept.insert(rep.source_id, k);
                 }
-                _ => todo.push(p),
+                _ => todo.push((rep, ids)),
             }
         }
         let total = todo.len() as u64;
@@ -161,8 +178,8 @@ fn deliver_items(listener: &Listener<MetaEvent>, items: &[MetaItem]) {
 }
 
 impl Inner {
-    fn run(&self, key: &str, mut todo: Vec<Listed>, mut known: MetaCache) {
-        // looked at, whatever came of it
+    fn run(&self, key: &str, mut todo: Vec<(Listed, Vec<String>)>, mut known: MetaCache) {
+        // looked at, whatever came of it (keyed by source_id)
         let mut seen: HashMap<String, Version> = known
             .iter()
             .map(|(id, k)| (id.clone(), (k.size, k.modified_ms)))
@@ -175,12 +192,29 @@ impl Inner {
                 let _ = scan_cache::write_meta(&self.cache_dir, key, &known);
             }
             before += todo.len() as u64;
-            seen.extend(todo.drain(..).map(|p| (p.id, (p.size, p.modified_ms))));
+            seen.extend(
+                todo.drain(..)
+                    .map(|(p, _)| (p.source_id, (p.size, p.modified_ms))),
+            );
             // under the lock: nobody can join between the last look and the end
             let mut map = lock(&self.running);
             if complete {
-                todo = self.registry.all(key).unwrap_or_default();
-                todo.retain(|p| seen.get(&p.id) != Some(&(p.size, p.modified_ms)));
+                let listed = self.registry.all(key).unwrap_or_default();
+                let mut by_source: HashMap<String, usize> = HashMap::new();
+                for p in listed {
+                    if seen.get(&p.source_id) == Some(&(p.size, p.modified_ms)) {
+                        continue;
+                    }
+                    match by_source.get(&p.source_id) {
+                        Some(&idx) => todo[idx].1.push(p.id),
+                        None => {
+                            let idx = todo.len();
+                            by_source.insert(p.source_id.clone(), idx);
+                            let id = p.id.clone();
+                            todo.push((p, vec![id]));
+                        }
+                    }
+                }
             }
             match map.get_mut(key) {
                 Some(run) if !todo.is_empty() && !run.cancelled => {
@@ -196,7 +230,13 @@ impl Inner {
     }
 
     /// Reads `todo` after `before` others. `true`: everything was read.
-    fn pass(&self, key: &str, todo: &[Listed], before: u64, known: &mut MetaCache) -> bool {
+    fn pass(
+        &self,
+        key: &str,
+        todo: &[(Listed, Vec<String>)],
+        before: u64,
+        known: &mut MetaCache,
+    ) -> bool {
         if todo.is_empty() {
             return true;
         }
@@ -212,7 +252,7 @@ impl Inner {
                 scope.spawn(move || {
                     while !stop.load(Ordering::Relaxed) {
                         let i = next.fetch_add(1, Ordering::Relaxed);
-                        let Some(photo) = todo.get(i) else { break };
+                        let Some((photo, _)) = todo.get(i) else { break };
                         if tx.send((i, self.read_one(photo))).is_err() {
                             break;
                         }
@@ -229,13 +269,15 @@ impl Inner {
                     Ok((i, meta)) => {
                         done += 1;
                         if let Some(meta) = meta {
-                            let photo = &todo[i];
-                            fresh.push(MetaItem {
-                                id: photo.id.clone(),
-                                meta: meta.clone(),
-                            });
+                            let (photo, ids) = &todo[i];
+                            for id in ids {
+                                fresh.push(MetaItem {
+                                    id: id.clone(),
+                                    meta: meta.clone(),
+                                });
+                            }
                             known.insert(
-                                photo.id.clone(),
+                                photo.source_id.clone(),
                                 KnownMeta {
                                     size: photo.size,
                                     modified_ms: photo.modified_ms,
@@ -371,14 +413,21 @@ mod tests {
         fn list(&self, names: &[String], size: u64) {
             let photos: Vec<PhotoEntry> = names
                 .iter()
-                .map(|n| PhotoEntry {
-                    id: self.id(n),
-                    name: n.clone(),
-                    rel: n.clone(),
-                    ext: "JPG".into(),
-                    format: crate::model::PhotoFormat::Jpeg,
-                    size,
-                    modified_ms: Some(1),
+                .map(|n| {
+                    let id = self.id(n);
+                    PhotoEntry {
+                        source_id: id.clone(),
+                        id,
+                        variant: None,
+                        variant_label: None,
+                        name: n.clone(),
+                        rel: n.clone(),
+                        ext: "JPG".into(),
+                        format: crate::model::PhotoFormat::Jpeg,
+                        size,
+                        modified_ms: Some(1),
+                        edit_hash: None,
+                    }
                 })
                 .collect();
             self.registry.open(SCAN, self.lib.clone());
@@ -556,5 +605,44 @@ mod tests {
         let (l, _, _) = ear();
         let missing = hub.read(SCAN, l).unwrap();
         assert!(missing > 0 && missing < 400, "{missing}");
+    }
+
+    #[test]
+    fn variants_share_original_metadata_with_single_read() {
+        let f = fixture(&["a.jpg".into()], 0);
+        let path = f.lib.join("a.jpg");
+        let base_id = scan::photo_id(&path);
+        let v1_id = scan::variant_id(&path, "01");
+        let v2_id = scan::variant_id(&path, "02");
+        let make = |id: String, variant: Option<&str>| PhotoEntry {
+            id,
+            source_id: base_id.clone(),
+            variant: variant.map(str::to_owned),
+            variant_label: None,
+            name: "a.jpg".into(),
+            rel: "a.jpg".into(),
+            ext: "JPG".into(),
+            format: crate::model::PhotoFormat::Jpeg,
+            size: 1,
+            modified_ms: Some(1),
+            edit_hash: None,
+        };
+        f.registry.replace(
+            SCAN,
+            &[
+                make(base_id.clone(), None),
+                make(v1_id.clone(), Some("01")),
+                make(v2_id.clone(), Some("02")),
+            ],
+        );
+        let (l, log, _) = ear();
+        assert_eq!(f.hub.read(SCAN, l).unwrap(), 1);
+        f.wait();
+        assert_eq!(f.reads.load(Ordering::SeqCst), 1, "original read only once");
+        let got = items(&log);
+        assert_eq!(got.len(), 3);
+        assert_eq!(got[&base_id].iso, Some(100));
+        assert_eq!(got[&v1_id].iso, Some(100));
+        assert_eq!(got[&v2_id].iso, Some(100));
     }
 }

@@ -54,6 +54,7 @@ export function buildMenuModel(os: Os): TopMenuNode[] {
         a('view.fit', t.fillTiles),
         a('view.names'),
         a('view.badges'),
+        a('grid.stackVariants'),
         a('view.folders'),
       ],
     },

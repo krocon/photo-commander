@@ -2,8 +2,11 @@ import { AreaIdent, AreaModelIf, CellRendererIf, RendererCleanupFnType } from '@
 import { FolderNode } from '../../core/library/library.models';
 import { PhotoEntry } from '../../core/photos/photos.models';
 import { EMPTY_TAGS, PhotoTags } from '../../core/sidecar/sidecar.models';
+import { SIDECAR_TEXTS } from '../../core/sidecar/sidecar-texts';
 import { iconElement } from '../../shared/icon';
 import { GridItem, isPhoto, keyOfItem } from '../photos/photos.store';
+import { GRID_TEXTS } from './grid-texts';
+import { StackInfo } from './variant-stack';
 
 /** What the renderer asks the grid. */
 export interface TileContext {
@@ -15,6 +18,14 @@ export interface TileContext {
   badges(): boolean;
   tagBadges?(): boolean;
   tags?(photo: PhotoEntry): PhotoTags;
+  /** Human-readable label of a variant (read from live state to preserve `PhotoEntry` identity). */
+  variantLabel?(photo: PhotoEntry): string | undefined;
+  /** Stack metadata when `grid.stackVariants` is active on a lead tile. */
+  stack?(photo: PhotoEntry): StackInfo | undefined;
+  /** Whether the tile is part of the current grid multi-selection (E26). */
+  selected?(photo: PhotoEntry): boolean;
+  /** Toggles expansion of a stacked photo group. */
+  toggleStack?(sourceId: string): void;
   /** Text below the name of a folder, `''` = the number of photos is not known. */
   count(folder: FolderNode): string;
   /** The thumbnail is there; its pixels tell the shape of the photo. */
@@ -27,8 +38,10 @@ export interface DrawnTile {
   readonly cleanup?: RendererCleanupFnType;
   /** Another size or scan: the image stays until the one from the new address is there. */
   readonly refresh?: () => void;
-  /** Updates only the tag overlay DOM in place without touching the image. */
+  /** Updates only the tag & variant label overlay DOM in place without touching the image. */
   readonly refreshTags?: () => void;
+  /** Updates only the selection ring & checkmark badge in place without touching the image. */
+  readonly refreshSelection?: () => void;
 }
 
 /** Which item a tile stands for; not in the DOM, because the key of a folder is its path. */
@@ -55,12 +68,24 @@ export function tileOfItem(grid: Element, key: string): Element | undefined {
  */
 export class TileRenderer implements CellRendererIf {
   private readonly liveTagUpdaters = new Set<() => void>();
+  private readonly liveSelectionUpdaters = new Set<() => void>();
+  private readonly liveStackUpdaters = new Set<() => void>();
 
   constructor(private readonly ctx: TileContext) {}
 
-  /** Updates tag overlays on all currently mounted tiles without repainting or recreating `<img>`. */
+  /** Updates tag & variant label overlays on all mounted tiles without repainting or recreating `<img>`. */
   refreshTags(): void {
     for (const update of this.liveTagUpdaters) update();
+  }
+
+  /** Updates selection state & checkmark badges on all mounted tiles in place without repainting. */
+  refreshSelection(): void {
+    for (const update of this.liveSelectionUpdaters) update();
+  }
+
+  /** Updates stack badges on all mounted tiles in place without recreating `<img>`. */
+  refreshStacks(): void {
+    for (const update of this.liveStackUpdaters) update();
   }
 
   render(
@@ -86,7 +111,7 @@ export class TileRenderer implements CellRendererIf {
     const frame = doc.createElement('div');
     frame.className = 'pc-frame';
     tile.append(frame);
-    let image: Pick<DrawnTile, 'cleanup' | 'refresh' | 'refreshTags'> = {};
+    let image: Pick<DrawnTile, 'cleanup' | 'refresh' | 'refreshTags' | 'refreshSelection'> = {};
     if (isPhoto(item)) {
       image = this.photo(tile, frame, item);
       tile.title = item.rel;
@@ -106,7 +131,7 @@ export class TileRenderer implements CellRendererIf {
     tile: HTMLElement,
     frame: HTMLElement,
     photo: PhotoEntry,
-  ): Pick<DrawnTile, 'cleanup' | 'refresh' | 'refreshTags'> {
+  ): Pick<DrawnTile, 'cleanup' | 'refresh' | 'refreshTags' | 'refreshSelection'> {
     const doc = frame.ownerDocument;
     // the format stands on the tile until the image covers it, or for good when there is none
     const format = doc.createElement('span');
@@ -123,9 +148,100 @@ export class TileRenderer implements CellRendererIf {
     let rejectedEl: HTMLElement | null = null;
     let tagBarEl: HTMLElement | null = null;
     let colorStripEl: HTMLElement | null = null;
+    let checkEl: HTMLElement | null = null;
+    let cornerBrEl: HTMLElement | null = null;
+    let variantEl: HTMLElement | null = null;
+    let stackBtn: HTMLButtonElement | null = null;
     let renderedTagKey = '';
+    let renderedSelected: boolean | null = null;
+    let renderedStackKey = '';
+
+    const ensureCornerBr = () => {
+      if (!cornerBrEl) {
+        cornerBrEl = doc.createElement('div');
+        cornerBrEl.className = 'pc-corner-br';
+        frame.append(cornerBrEl);
+      }
+      return cornerBrEl;
+    };
+
+    const tidyCornerBr = () => {
+      if (cornerBrEl && cornerBrEl.childElementCount === 0) {
+        cornerBrEl.remove();
+        cornerBrEl = null;
+      }
+    };
+
+    const refreshVariantBadge = () => {
+      if (photo.variant === null) return;
+      const label = this.ctx.variantLabel ? this.ctx.variantLabel(photo) : photo.variantLabel;
+      const text = label || SIDECAR_TEXTS.variantShort(photo.variant);
+      if (!variantEl) {
+        variantEl = doc.createElement('span');
+        variantEl.className = 'pc-variant';
+        ensureCornerBr().prepend(variantEl);
+      }
+      variantEl.textContent = text;
+      variantEl.title = label
+        ? `${SIDECAR_TEXTS.variantBadge(photo.variant)} · ${label}`
+        : SIDECAR_TEXTS.variantBadge(photo.variant);
+    };
+
+    const refreshStack = () => {
+      const info = this.ctx.stack?.(photo);
+      const key =
+        info && info.extra > 0 ? `${info.total}:${info.extra}:${info.expanded ? 1 : 0}` : '';
+      if (key === renderedStackKey) return;
+      renderedStackKey = key;
+      if (info && info.extra > 0) {
+        if (!stackBtn) {
+          stackBtn = doc.createElement('button');
+          stackBtn.type = 'button';
+          stackBtn.className = 'pc-stack';
+          stackBtn.tabIndex = -1;
+          stackBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            this.ctx.toggleStack?.(photo.sourceId);
+          });
+          stackBtn.addEventListener('dblclick', (e) => e.stopPropagation());
+          ensureCornerBr().append(stackBtn);
+        }
+        const label = info.expanded
+          ? GRID_TEXTS.collapseStack(info.total)
+          : GRID_TEXTS.expandStack(info.total);
+        stackBtn.textContent = info.expanded ? `1/${info.total}` : `+${info.extra}`;
+        stackBtn.setAttribute('aria-expanded', info.expanded ? 'true' : 'false');
+        stackBtn.setAttribute('aria-label', label);
+        stackBtn.title = label;
+      } else {
+        stackBtn?.remove();
+        stackBtn = null;
+        tidyCornerBr();
+      }
+    };
+
+    const refreshSelection = () => {
+      const selected = this.ctx.selected ? this.ctx.selected(photo) : false;
+      if (selected === renderedSelected) return;
+      renderedSelected = selected;
+      tile.classList.toggle('is-selected', selected);
+      tile.setAttribute('aria-selected', selected ? 'true' : 'false');
+      if (selected) {
+        if (!checkEl) {
+          checkEl = doc.createElement('span');
+          checkEl.className = 'pc-check';
+          checkEl.setAttribute('aria-hidden', 'true');
+          checkEl.textContent = '✓';
+          frame.append(checkEl);
+        }
+      } else {
+        checkEl?.remove();
+        checkEl = null;
+      }
+    };
 
     const refreshTags = () => {
+      refreshVariantBadge();
       const show = this.ctx.tagBadges ? this.ctx.tagBadges() : true;
       const tags = show && this.ctx.tags ? this.ctx.tags(photo) : EMPTY_TAGS;
       const key = `${show ? 1 : 0}:${tags.rating}:${tags.color ?? ''}:${tags.rejected ? 1 : 0}`;
@@ -184,7 +300,11 @@ export class TileRenderer implements CellRendererIf {
       }
     };
     refreshTags();
+    refreshStack();
+    refreshSelection();
     this.liveTagUpdaters.add(refreshTags);
+    this.liveSelectionUpdaters.add(refreshSelection);
+    this.liveStackUpdaters.add(refreshStack);
 
     let alive = true;
     let img: HTMLImageElement | null = null;
@@ -214,6 +334,8 @@ export class TileRenderer implements CellRendererIf {
     const cleanup = () => {
       alive = false;
       this.liveTagUpdaters.delete(refreshTags);
+      this.liveSelectionUpdaters.delete(refreshSelection);
+      this.liveStackUpdaters.delete(refreshStack);
       if (!img) return;
       img.onload = img.onerror = null;
       // scrolled past: the browser gives a request up that nobody waits for
@@ -221,12 +343,14 @@ export class TileRenderer implements CellRendererIf {
     };
     const refresh = () => {
       refreshTags();
+      refreshStack();
+      refreshSelection();
       const src = this.ctx.src(photo);
       if (!src || src === shown) return;
       if (img) img.src = shown = src;
       else load();
     };
-    return { cleanup, refresh, refreshTags };
+    return { cleanup, refresh, refreshTags, refreshSelection };
   }
 
   private folder(tile: HTMLElement, frame: HTMLElement, folder: FolderNode): void {

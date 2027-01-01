@@ -25,6 +25,8 @@ import { ContextMenu } from './features/menus/context-menu';
 import { LongPress } from './features/menus/long-press';
 import { MenuBar } from './features/menus/menu-bar';
 import { MenuService } from './features/menus/menu.service';
+import { DeleteVariantDialog } from './features/photos/delete-variant-dialog';
+import { RenameVariantDialog } from './features/photos/rename-variant-dialog';
 import { ImportDialog } from './features/settings/import-dialog';
 import { SettingsDialog } from './features/settings/settings-dialog';
 import { LayoutStore } from './features/shell/layout.store';
@@ -53,12 +55,14 @@ const WHILE_VIEWING = new Set([
     AboutDialog,
     CommandPalette,
     ContextMenu,
+    DeleteVariantDialog,
     FolderPicker,
     ImportDialog,
     Inspector,
     MenuBar,
     Notices,
     PhotoGrid,
+    RenameVariantDialog,
     SettingsDialog,
     ShortcutsDialog,
     Sidebar,

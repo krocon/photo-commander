@@ -13,8 +13,10 @@ import { PhotoEntry, PhotoInfo } from '../../core/photos/photos.models';
 import { COLOR_LABELS, ColorLabel, EMPTY_TAGS, Rating } from '../../core/sidecar/sidecar.models';
 import { SIDECAR_TEXTS } from '../../core/sidecar/sidecar-texts';
 import { Icon, IconName } from '../../shared/icon';
+import { NoticeService } from '../../shared/notices';
 import { LibraryStore } from '../library/library.store';
 import { PhotosStore } from '../photos/photos.store';
+import { SelectionStore } from '../photos/selection.store';
 import { ActionButton } from '../../shared/action-button';
 import { LayoutStore } from '../shell/layout.store';
 import { ViewerStore } from '../viewer/viewer.store';
@@ -44,6 +46,8 @@ const ACTIONS: readonly { id: string; icon: IconName }[] = [
 })
 export class Inspector {
   private readonly photos = inject(PhotosStore);
+  private readonly selection = inject(SelectionStore);
+  private readonly notices = inject(NoticeService);
   private readonly library = inject(LibraryStore);
   private readonly images = inject(ImagesApi);
   private readonly store = inject(PhotoInfoStore);
@@ -57,6 +61,15 @@ export class Inspector {
   protected readonly writable = this.library.writable;
 
   protected readonly photo = this.photos.currentPhoto;
+  protected readonly variantBanner = computed(() => {
+    const photo = this.photo();
+    if (!photo || photo.variant === null) return null;
+    const label = this.photos.variantLabelOf(photo);
+    return {
+      badge: this.st.variantBadge(photo.variant),
+      summary: [label, this.st.variantBase(photo.name)].filter(Boolean).join(' · '),
+    };
+  });
   protected readonly tags = computed(() => {
     const photo = this.photo();
     return photo ? this.photos.tagsOf(photo.id) : EMPTY_TAGS;
@@ -104,19 +117,53 @@ export class Inspector {
   protected rate(n: Exclude<Rating, 0>): void {
     const photo = this.photo();
     if (!photo || !this.writable()) return;
-    void this.photos.setRating([photo.id], this.tags().rating === n ? 0 : n);
+    const ids = this.targetIds(photo);
+    const next: Rating =
+      ids.length === 1
+        ? this.tags().rating === n
+          ? 0
+          : n
+        : ids.every((id) => this.photos.tagsOf(id).rating === n)
+          ? 0
+          : n;
+    void this.photos.setRating(ids, next);
+    if (ids.length >= 2) this.notices.show(this.st.batchRated(ids.length, next));
   }
 
   protected toggleColor(color: ColorLabel): void {
     const photo = this.photo();
     if (!photo || !this.writable()) return;
-    void this.photos.toggleColor([photo.id], color);
+    const ids = this.targetIds(photo);
+    const allHave = ids.every((id) => this.photos.tagsOf(id).color === color);
+    void this.photos.toggleColor(ids, color);
+    if (ids.length >= 2) {
+      this.notices.show(
+        allHave
+          ? this.st.batchColorCleared(ids.length)
+          : this.st.batchColor(ids.length, this.st.colors[color]),
+      );
+    }
   }
 
   protected toggleRejected(): void {
     const photo = this.photo();
     if (!photo || !this.writable()) return;
-    void this.photos.toggleRejected([photo.id]);
+    const ids = this.targetIds(photo);
+    const allRejected = ids.every((id) => this.photos.tagsOf(id).rejected);
+    void this.photos.toggleRejected(ids);
+    if (ids.length >= 2) {
+      this.notices.show(
+        allRejected ? this.st.batchUnrejected(ids.length) : this.st.batchRejected(ids.length),
+      );
+    }
+  }
+
+  protected renameVariant(): void {
+    this.actions.run('photo.renameVariant');
+  }
+
+  private targetIds(photo: PhotoEntry): string[] {
+    return this.viewer.open() ? [photo.id] : this.selection.effectiveTargetIds(photo.id);
   }
 
   protected close(): void {

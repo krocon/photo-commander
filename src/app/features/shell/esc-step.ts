@@ -1,6 +1,7 @@
 import type { Host } from '../../core/backend/host';
 
-export type EscStep = 'fit' | 'fullscreen' | 'viewer' | 'overlay' | 'focusMode' | 'filter';
+export type EscStep =
+  'fit' | 'fullscreen' | 'viewer' | 'overlay' | 'focusMode' | 'clearSelection' | 'filter';
 
 export interface EscState {
   readonly host: Host;
@@ -10,6 +11,7 @@ export interface EscState {
   /** A panel lies over the grid (narrow window). */
   readonly overlay: boolean;
   readonly focusMode: boolean;
+  readonly hasSelection: boolean;
   readonly filtered: boolean;
 }
 
@@ -25,5 +27,6 @@ export function escStep(s: EscState): EscStep | null {
   if (s.fullscreen) return 'fullscreen';
   if (s.viewer) return 'viewer';
   if (s.focusMode) return 'focusMode';
+  if (s.hasSelection) return 'clearSelection';
   return s.filtered ? 'filter' : null;
 }

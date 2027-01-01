@@ -34,6 +34,11 @@ export type PhotoFormat =
 
 export interface PhotoEntry {
   readonly id: string;
+  /** Always the id of the base original photo (A49). */
+  readonly sourceId: string;
+  /** `null` for the base photo, `"01"`, `"02"`, … for development variants (E24). */
+  readonly variant: string | null;
+  readonly variantLabel?: string;
   readonly name: string;
   /** Below the opened folder, for display, filter and sort only. */
   readonly rel: string;
@@ -42,6 +47,7 @@ export interface PhotoEntry {
   readonly format: PhotoFormat;
   readonly size: number;
   readonly modifiedMs: number | null;
+  readonly editHash?: string;
 }
 
 /** Short metadata: status bar and sorting. */

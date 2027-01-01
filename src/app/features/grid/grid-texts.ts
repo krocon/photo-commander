@@ -24,6 +24,8 @@ const EN = {
   welcome: 'Which folder are your photos in?',
   welcomeHint: 'Photo Commander only looks at them. It never changes or moves a file.',
   openFolder: 'Open folder …',
+  expandStack: (total: number) => `Expand stack (${num(total)} items)`,
+  collapseStack: (total: number) => `Collapse stack (${num(total)} items)`,
 } as const;
 
 export type GridTextsEn = typeof EN;

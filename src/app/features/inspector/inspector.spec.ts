@@ -1,6 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import { fakes, openWith, tick } from '../../../testing/setup';
-import { itemState, photoInfo, photos } from '../../../testing/fixtures';
+import { itemState, photo, photoInfo, photos, variantPhoto } from '../../../testing/fixtures';
+import { DialogService } from '../../shared/dialog/dialog.service';
 import { LibraryStore } from '../library/library.store';
 import { PhotosStore } from '../photos/photos.store';
 import { LayoutStore } from '../shell/layout.store';
@@ -134,6 +135,36 @@ describe('Inspector', () => {
     el.querySelector<HTMLButtonElement>('.tagging .reject-btn')!.click();
     await fixture.whenStable();
     expect(store.tagsOf(A).rejected).toBe(false);
+  });
+
+  it('shows a variant banner with base photo info and rename button outside .actions', async () => {
+    const { api, store, el, fixture } = await setup({ host: 'desktop' });
+    const library = TestBed.inject(LibraryStore);
+    const base = photo('DSC01510.ARW');
+    const v01 = variantPhoto(base, '01', { variantLabel: 'S/W 16:9' });
+    await openWith(api.photos, [base, v01]);
+
+    // Base photo has no variant banner
+    store.setCursor(base.id);
+    await fixture.whenStable();
+    expect(el.querySelector('.variant-banner')).toBeNull();
+
+    // Variant shows banner (without rename button in read-only mode)
+    store.setCursor(v01.id);
+    await fixture.whenStable();
+    expect(el.querySelector('.variant-banner')?.textContent).toContain('Variant 01');
+    expect(el.querySelector('.variant-banner')?.textContent).toContain('S/W 16:9');
+    expect(el.querySelector('.variant-banner')?.textContent).toContain('Base: DSC01510.ARW');
+    expect(el.querySelector('.variant-rename')).toBeNull();
+
+    // Writable mode adds Rename button outside .actions and opens renameVariant dialog
+    library.state.set(api.library.state);
+    await fixture.whenStable();
+    expect(el.querySelectorAll('.actions button')).toHaveLength(3);
+    const renameBtn = el.querySelector<HTMLButtonElement>('.variant-rename')!;
+    expect(renameBtn).not.toBeNull();
+    renameBtn.click();
+    expect(TestBed.inject(DialogService).open()).toBe('renameVariant');
   });
 });
 

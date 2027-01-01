@@ -24,7 +24,8 @@ export function photoWidthFor(px: number): PhotoWidth {
 
 /** Tells a changed photo from the one before. Some programs keep the time of a file they change. */
 export function versionOf(photo: PhotoEntry): string {
-  return `${photo.modifiedMs ?? 0}-${photo.size}`;
+  const base = `${photo.modifiedMs ?? 0}-${photo.size}`;
+  return photo.editHash ? `${base}-${photo.editHash}` : base;
 }
 
 /**

@@ -105,6 +105,8 @@ export async function openWith(
   photos: PhotoEntry[],
   path = '/photos',
 ): Promise<void> {
+  const sidecar = TestBed.inject(SidecarApi);
+  if (sidecar instanceof FakeSidecarApi) sidecar.seed(photos);
   await TestBed.inject(LibraryStore).open(path);
   api.last.finish(photos);
   TestBed.tick();

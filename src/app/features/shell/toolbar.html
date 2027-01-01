@@ -97,6 +97,9 @@
     <button type="button" class="btn quiet" appAction="folder.toggleRecursive">
       <app-icon name="recursive" />
     </button>
+    <button type="button" class="btn quiet" appAction="grid.stackVariants">
+      <app-icon name="stack" />
+    </button>
     <app-popup-menu
       [icon]="photos.sortDesc() ? 'descending' : 'ascending'"
       [label]="t.sort(t.sorts[photos.sort()])"

@@ -28,6 +28,7 @@ export const SETTINGS_TEXTS_DE: Translation<SettingsTextsEn> = {
     'grid.names': 'Dateinamen unter den Fotos',
     'grid.badges': 'Andere Formate als JPEG kennzeichnen',
     'grid.tagBadges': 'Sterne, Farben und Ablehnen-Markierung zeigen',
+    'grid.stackVariants': 'Varianten auf dem Original stapeln',
     'grid.folders': 'Unterordner als Kacheln zeigen',
     'tagging.autoAdvance': 'Nach dem Bewerten zum nächsten Foto springen',
     'viewer.filmstrip': 'Filmstreifen',
@@ -44,6 +45,8 @@ export const SETTINGS_TEXTS_DE: Translation<SettingsTextsEn> = {
     'grid.justified':
       'Jedes Foto im eigenen Format, alle einer Zeile gleich hoch. Die Maße werden einmal aus den Dateien gelesen.',
     'grid.fit': 'Nur bei gleichen Kacheln.',
+    'grid.stackVariants':
+      'Fasst mehrere Entwicklungen eines Fotos zu einer Stapel-Kachel mit Zähler zusammen.',
     'grid.folders': 'Nicht, solange Unterordner eingeschlossen sind.',
     'tagging.autoAdvance': 'Mit Umschalt springt es auch dann weiter, wenn dies aus ist.',
     'cache.thumbsGiB': 'Ist die Grenze erreicht, fallen die ältesten weg.',

@@ -11,12 +11,16 @@ use crate::listener::lock;
 use crate::model::{PhotoEntry, PhotoFormat};
 use crate::paths;
 use crate::photo_file::PhotoFile;
+use crate::scan;
+use crate::sidecar;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Mutex;
 
 struct Known {
     rel: Box<str>,
+    source_id: u64,
+    variant: Option<Box<str>>,
     format: PhotoFormat,
     size: u64,
     modified_ms: Option<i64>,
@@ -28,10 +32,24 @@ struct Scan {
     used: u64,
 }
 
+/// Full details of a listed photo or variant entry in [`PhotoRegistry`].
+#[derive(Debug, Clone)]
+pub struct RegisteredEntry {
+    pub id: String,
+    pub source_id: String,
+    pub variant: Option<String>,
+    pub path: PathBuf,
+    pub rel: String,
+    pub format: PhotoFormat,
+    pub size: u64,
+    pub modified_ms: Option<i64>,
+}
+
 /// A photo as `read_metadata` needs it.
 #[derive(Debug, Clone)]
 pub struct Listed {
     pub id: String,
+    pub source_id: String,
     pub path: PathBuf,
     pub format: PhotoFormat,
     pub size: u64,
@@ -62,17 +80,31 @@ fn unknown_photo() -> FsError {
 
 fn insert(folder: &std::path::Path, photos: &mut HashMap<u64, Known>, list: &[PhotoEntry]) {
     for p in list {
-        // the id is the hash of the path – an entry that says otherwise (a tampered scan cache)
-        // is none of ours
+        // the id is the hash of the path (or path + "\0" + variant) – an entry that says otherwise
+        // (a tampered scan cache) is none of ours (A14, A49)
         let Some(path) = paths::from_rel(folder, &p.rel) else {
             continue;
         };
-        let id = paths::short_hash_u64(path.as_os_str().as_encoded_bytes());
-        if key(&p.id) == Some(id) {
+        let source_id = paths::short_hash_u64(path.as_os_str().as_encoded_bytes());
+        if key(&p.source_id) != Some(source_id) {
+            continue;
+        }
+        let expected_id = match &p.variant {
+            None => source_id,
+            Some(v) => {
+                if !sidecar::is_valid_variant_id(v) {
+                    continue;
+                }
+                scan::variant_id_u64(&path, v)
+            }
+        };
+        if key(&p.id) == Some(expected_id) {
             photos.insert(
-                id,
+                expected_id,
                 Known {
                     rel: p.rel.as_str().into(),
+                    source_id,
+                    variant: p.variant.as_deref().map(Into::into),
                     format: p.format,
                     size: p.size,
                     modified_ms: p.modified_ms,
@@ -80,6 +112,11 @@ fn insert(folder: &std::path::Path, photos: &mut HashMap<u64, Known>, list: &[Ph
             );
         }
     }
+}
+
+fn sidecar_path_of(photo_path: &std::path::Path, variant: Option<&str>) -> Option<PathBuf> {
+    let name = photo_path.file_name()?.to_str()?;
+    Some(photo_path.with_file_name(sidecar::sidecar_filename(name, variant)))
 }
 
 impl PhotoRegistry {
@@ -137,6 +174,43 @@ impl PhotoRegistry {
         }
     }
 
+    /// Removes a single entry (e.g. a deleted variant) from an open scan.
+    pub fn remove(&self, scan_id: &str, photo_id: &str) {
+        if let Some(id) = key(photo_id)
+            && let Some(scan) = lock(&self.scans).1.get_mut(scan_id)
+        {
+            scan.photos.remove(&id);
+        }
+    }
+
+    /// Full metadata of a listed entry, checked against `LinkGuard`.
+    pub fn entry(&self, scan_id: &str, photo_id: &str) -> Result<RegisteredEntry, FsError> {
+        let entry = {
+            let mut scans = lock(&self.scans);
+            let (clock, map) = &mut *scans;
+            let scan = map.get_mut(scan_id).ok_or_else(unknown_scan)?;
+            *clock += 1;
+            scan.used = *clock;
+            let id = key(photo_id).ok_or_else(unknown_photo)?;
+            let known = scan.photos.get(&id).ok_or_else(unknown_photo)?;
+            RegisteredEntry {
+                id: format!("{id:016x}"),
+                source_id: format!("{:016x}", known.source_id),
+                variant: known.variant.as_deref().map(str::to_owned),
+                path: paths::from_rel(&scan.folder, &known.rel).ok_or_else(unknown_photo)?,
+                rel: known.rel.to_string(),
+                format: known.format,
+                size: known.size,
+                modified_ms: known.modified_ms,
+            }
+        };
+        std::fs::metadata(&entry.path).map_err(|e| FsError::from_io(&e, &entry.path))?;
+        if !self.guard.allows(&entry.path) {
+            return Err(unknown_photo());
+        }
+        Ok(entry)
+    }
+
     /// The file behind the ids, checked now.
     pub fn source(&self, scan_id: &str, photo_id: &str) -> Result<PhotoSource, FsError> {
         let source = {
@@ -148,8 +222,14 @@ impl PhotoRegistry {
             let known = key(photo_id)
                 .and_then(|id| scan.photos.get(&id))
                 .ok_or_else(unknown_photo)?;
+            let path = paths::from_rel(&scan.folder, &known.rel).ok_or_else(unknown_photo)?;
+            let variant = known.variant.as_deref().map(str::to_owned);
+            let sidecar_path = sidecar_path_of(&path, variant.as_deref());
             PhotoSource {
-                path: paths::from_rel(&scan.folder, &known.rel).ok_or_else(unknown_photo)?,
+                path,
+                source_id: format!("{:016x}", known.source_id),
+                variant,
+                sidecar_path,
                 format: known.format,
                 size: known.size,
                 modified_ms: known.modified_ms,
@@ -173,6 +253,7 @@ impl PhotoRegistry {
                 .filter_map(|(id, k)| {
                     Some(Listed {
                         id: format!("{id:016x}"),
+                        source_id: format!("{:016x}", k.source_id),
                         path: paths::from_rel(&scan.folder, &k.rel)?,
                         format: k.format,
                         size: k.size,
@@ -181,7 +262,7 @@ impl PhotoRegistry {
                 })
                 .collect()
         };
-        list.sort_by(|a, b| a.path.cmp(&b.path));
+        list.sort_by(|a, b| a.path.cmp(&b.path).then_with(|| a.id.cmp(&b.id)));
         Ok(list)
     }
 
@@ -210,14 +291,36 @@ mod tests {
     }
 
     fn entry(folder: &Path, rel: &str) -> PhotoEntry {
+        let id = photo_id(&folder.join(rel));
         PhotoEntry {
-            id: photo_id(&folder.join(rel)),
+            source_id: id.clone(),
+            id,
+            variant: None,
+            variant_label: None,
             name: rel.into(),
             rel: rel.into(),
             ext: "JPG".into(),
             format: PhotoFormat::Jpeg,
             size: 1,
             modified_ms: None,
+            edit_hash: None,
+        }
+    }
+
+    fn variant_entry(folder: &Path, rel: &str, variant: &str) -> PhotoEntry {
+        let path = folder.join(rel);
+        PhotoEntry {
+            id: scan::variant_id(&path, variant),
+            source_id: photo_id(&path),
+            variant: Some(variant.into()),
+            variant_label: Some("Mono".into()),
+            name: rel.into(),
+            rel: rel.into(),
+            ext: "JPG".into(),
+            format: PhotoFormat::Jpeg,
+            size: 1,
+            modified_ms: None,
+            edit_hash: None,
         }
     }
 
@@ -278,6 +381,24 @@ mod tests {
         assert_eq!(code(r.source("s", &forged.id)), FsErrorCode::UnknownPhoto);
         assert_eq!(code(r.source("s", &up.id)), FsErrorCode::UnknownPhoto);
         assert!(r.all("s").unwrap().is_empty());
+
+        // Variants: valid variant_id accepted, forged variant_id or bad suffix rejected
+        let v_ok = variant_entry(&lib, "a.jpg", "01");
+        let mut v_forged_id = v_ok.clone();
+        v_forged_id.id = photo_id(Path::new("/etc/passwd"));
+        let mut v_bad_suffix = v_ok.clone();
+        v_bad_suffix.variant = Some("../01".into());
+        r.add("s", &[v_ok.clone(), v_forged_id.clone(), v_bad_suffix]);
+        let src = r.source("s", &v_ok.id).unwrap();
+        assert_eq!(src.path, lib.join("a.jpg"));
+        assert_eq!(src.variant.as_deref(), Some("01"));
+        assert_eq!(src.sidecar_path, Some(lib.join("a.jpg.01.json")));
+        assert_eq!(
+            code(r.source("s", &v_forged_id.id)),
+            FsErrorCode::UnknownPhoto
+        );
+        r.remove("s", &v_ok.id);
+        assert_eq!(code(r.source("s", &v_ok.id)), FsErrorCode::UnknownPhoto);
     }
 
     /// A listed photo is replaced by a link out of the library after the scan.

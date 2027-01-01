@@ -16,6 +16,7 @@ import { PhotoEntry } from '../../core/photos/photos.models';
 import { SettingsStore } from '../../core/settings/settings.store';
 import { LibraryStore } from '../library/library.store';
 import { GridItem, isPhoto, keyOfItem, PhotosStore } from '../photos/photos.store';
+import { SelectionStore } from '../photos/selection.store';
 import { ViewerStore } from '../viewer/viewer.store';
 import { GridLayout, GridPlace } from './grid-layout';
 import { GRID_TEXTS } from './grid-texts';
@@ -75,6 +76,7 @@ export class JustifiedTiles implements GridLayout {
   readonly start = input<GridPlace | null>(null);
 
   private readonly store = inject(PhotosStore);
+  private readonly selection = inject(SelectionStore);
   private readonly library = inject(LibraryStore);
   private readonly viewer = inject(ViewerStore);
   private readonly settings = inject(SettingsStore);
@@ -103,6 +105,7 @@ export class JustifiedTiles implements GridLayout {
     },
   );
   private readonly tagBadges = computed(() => this.settings.values()['grid.tagBadges']);
+  private readonly stackVariants = computed(() => this.settings.values()['grid.stackVariants']);
 
   private readonly context: TileContext = {
     ...this.source.context((photo) => this.longSide(photo)),
@@ -175,11 +178,23 @@ export class JustifiedTiles implements GridLayout {
     effect(() => {
       if (this.source.shown()) untracked(() => this.tableApi()?.repaint());
     });
-    // live tag overlay updates in place without repainting rows or recreating <img>
+    // live tag & variant label overlay updates in place without repainting rows or recreating <img>
     effect(() => {
       this.store.statesRead();
       this.tagBadges();
       untracked(() => this.renderer.refreshTags());
+    });
+    // live selection state updates in place without repainting rows or recreating <img>
+    effect(() => {
+      this.selection.selectedIds();
+      untracked(() => this.renderer.refreshSelection());
+    });
+    // live stack badge updates in place
+    effect(() => {
+      this.stackVariants();
+      this.store.expandedStacks();
+      this.store.visible();
+      untracked(() => this.renderer.refreshStacks());
     });
     let size = '';
     const fit = () => {
@@ -214,28 +229,57 @@ export class JustifiedTiles implements GridLayout {
   }
 
   protected onClick(e: MouseEvent): void {
+    if (e.target instanceof Element && e.target.closest('.pc-stack')) return;
+    const prevPhotoId = untracked(this.store.currentPhoto)?.id ?? null;
     const item = this.body.itemAt(this.renderer.indexAt(e.target));
-    if (item) this.choose(item);
+    if (!item) return;
+    if (isPhoto(item)) {
+      if (e.shiftKey) {
+        this.selection.selectRange(
+          this.store.visible().map((p) => p.id),
+          item.id,
+          prevPhotoId,
+        );
+      } else if (e.metaKey || e.ctrlKey) {
+        this.selection.toggle(item.id);
+      } else {
+        this.selection.selectOnly(item.id);
+      }
+    } else if (!e.metaKey && !e.ctrlKey && !e.shiftKey) {
+      this.selection.clear();
+    }
+    this.choose(item);
   }
 
   /** A double click. */
   protected onActivated(e: GeCellActivateEvent): void {
-    const item = this.body.itemAt(this.renderer.indexAt(e.originalEvent?.target));
+    const target = e.originalEvent?.target;
+    if (target instanceof Element && target.closest('.pc-stack')) return;
+    const item = this.body.itemAt(this.renderer.indexAt(target));
     if (item) this.open(item);
   }
 
-  /** The keys that belong to the table in the even grid (A29). */
+  /** The keys that belong to the table in the even grid (A29), plus Shift+Arrow* selection. */
   protected onKey(e: KeyboardEvent): void {
-    if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
+    if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
     const index = this.store.cursorIndex();
-    if (e.key === 'Enter' || e.key === ' ') {
+    if (!e.shiftKey && (e.key === 'Enter' || e.key === ' ')) {
       const item = this.store.current();
       if (item && !e.repeat) this.open(item);
     } else {
       const page = (this.tableApi()?.getDisplayedRowCount() ?? 0) - 1;
       const to = neighbourOf(this.body.getLayout(), index, e.key, ROW_GAP, page);
       if (to < 0) return;
-      this.choose(this.body.itemAt(to)!);
+      const prevPhotoId = untracked(this.store.currentPhoto)?.id ?? null;
+      const target = this.body.itemAt(to)!;
+      this.choose(target);
+      if (e.shiftKey && isPhoto(target)) {
+        this.selection.selectRange(
+          this.store.visible().map((p) => p.id),
+          target.id,
+          prevPhotoId,
+        );
+      }
     }
     e.preventDefault();
     e.stopPropagation();

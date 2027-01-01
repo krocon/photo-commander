@@ -31,36 +31,96 @@ function keyOf(photo: PhotoEntry): string {
   return key;
 }
 
-/** By folder and name; the same for every pair of photos, so the order never jumps. */
+/** Numeric rank of a variant (`null` = base original = `-1`, `"01"` = `1`, `"100"` = `100`). */
+export function variantRank(variant: string | null): number {
+  if (variant === null) return -1;
+  const n = Number(variant);
+  return Number.isFinite(n) ? n : Number.MAX_SAFE_INTEGER;
+}
+
+/** Order within one `sourceId` group: base original first, then variants ascending (`01`, `02`, …, `100`). */
+export function compareVariant(a: PhotoEntry, b: PhotoEntry): number {
+  const diff = variantRank(a.variant) - variantRank(b.variant);
+  if (diff !== 0) return diff;
+  if (a.variant !== b.variant) return (a.variant ?? '') < (b.variant ?? '') ? -1 : 1;
+  return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+}
+
+/** By folder and name; variants always stay directly behind their base original (E25). */
 export function byName(a: PhotoEntry, b: PhotoEntry): number {
+  if (a.sourceId === b.sourceId) return compareVariant(a, b);
   const x = keyOf(a);
   const y = keyOf(b);
   if (x !== y) return x < y ? -1 : 1;
   if (a.rel !== b.rel) return a.rel < b.rel ? -1 : 1;
-  return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+  if (a.sourceId !== b.sourceId) return a.sourceId < b.sourceId ? -1 : 1;
+  return compareVariant(a, b);
+}
+
+/**
+ * Picks the representative item per `sourceId` (the base photo if present, else the lowest-numbered
+ * visible variant) so a filtered-out original lets a matching variant sort by its own key.
+ */
+export function buildRepresentatives(photos: readonly PhotoEntry[]): Map<string, PhotoEntry> {
+  const reps = new Map<string, PhotoEntry>();
+  for (const p of photos) {
+    const cur = reps.get(p.sourceId);
+    if (!cur || compareVariant(p, cur) < 0) reps.set(p.sourceId, p);
+  }
+  return reps;
 }
 
 /**
  * The order of the grid. Without a date taken (not read yet, or none in the file) the date
  * modified counts (E3); equal values are ordered by name in both directions.
+ * Variants stay grouped directly after their base original in ascending numeric variant order (E25).
  */
 export function comparator(
   sort: SortKey,
   desc: boolean,
   meta: (id: string) => PhotoMeta | undefined,
   rating: (id: string) => number = () => 0,
+  representative?: (sourceId: string) => PhotoEntry | undefined,
 ): Compare {
   const sign = desc ? -1 : 1;
-  if (sort === 'name') return desc ? (a, b) => byName(b, a) : byName;
+  if (sort === 'name') {
+    return (a, b) => (a.sourceId === b.sourceId ? compareVariant(a, b) : sign * byName(a, b));
+  }
+  const repOf = (p: PhotoEntry) => representative?.(p.sourceId) ?? p;
   const value: (p: PhotoEntry) => number =
     sort === 'size'
       ? (p) => p.size
       : sort === 'modified'
         ? (p) => p.modifiedMs ?? 0
         : sort === 'rating'
-          ? (p) => rating(p.id)
-          : (p) => meta(p.id)?.takenMs ?? p.modifiedMs ?? 0;
-  return (a, b) => sign * (value(a) - value(b)) || byName(a, b);
+          ? (p) => rating(representative ? repOf(p).id : p.sourceId)
+          : (p) => meta(p.sourceId)?.takenMs ?? meta(p.id)?.takenMs ?? p.modifiedMs ?? 0;
+  return (a, b) => {
+    if (a.sourceId === b.sourceId) return compareVariant(a, b);
+    const ra = repOf(a);
+    const rb = repOf(b);
+    return sign * (value(ra) - value(rb)) || byName(ra, rb);
+  };
+}
+
+/** Sorts a photo list keeping variants grouped after their representative (base or first visible variant). */
+export function sortPhotos(
+  photos: readonly PhotoEntry[],
+  sort: SortKey,
+  desc: boolean,
+  meta: (id: string) => PhotoMeta | undefined,
+  rating: (id: string) => number = () => 0,
+): PhotoEntry[] {
+  let hasVariant = false;
+  for (const p of photos) {
+    if (p.variant !== null) {
+      hasVariant = true;
+      break;
+    }
+  }
+  const reps = hasVariant ? buildRepresentatives(photos) : undefined;
+  const cmp = comparator(sort, desc, meta, rating, reps ? (sid) => reps.get(sid) : undefined);
+  return [...photos].sort(cmp);
 }
 
 /**

@@ -266,7 +266,7 @@ mod tests {
 
     #[test]
     fn the_schema_is_valid_and_every_default_is_accepted() {
-        assert_eq!(SCHEMA.len(), 23);
+        assert_eq!(SCHEMA.len(), 24);
         for (key, spec) in SCHEMA.iter() {
             assert!(spec.accepts(&spec.default_value()), "{key}");
         }

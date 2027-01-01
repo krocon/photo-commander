@@ -10,12 +10,14 @@ import { PhotosApi } from '../../core/photos/photos-api';
 import { DEFAULTS, SettingsValues } from '../../core/settings/settings.models';
 import { SettingsStore } from '../../core/settings/settings.store';
 import { COLOR_LABELS, RATINGS } from '../../core/sidecar/sidecar.models';
+import { SIDECAR_TEXTS } from '../../core/sidecar/sidecar-texts';
 import { DialogKind, DialogService } from '../../shared/dialog/dialog.service';
 import { NoticeService } from '../../shared/notices';
 import { nextTileWidth } from '../grid/tile-size';
 import { LibraryStore } from '../library/library.store';
 import { FormatFilter } from '../photos/photo-filter';
 import { PhotosStore } from '../photos/photos.store';
+import { SelectionStore } from '../photos/selection.store';
 import { SettingsTransfer } from '../settings/settings-transfer';
 import { ViewerStore } from '../viewer/viewer.store';
 import { copyAndTell } from './copy-path';
@@ -30,7 +32,7 @@ const SORTS = ['name', 'taken', 'modified', 'size', 'rating'] as const;
 const FORMATS: readonly FormatFilter[] = ['all', 'jpeg', 'raw', 'other'];
 
 /**
- * What the actions of the contexts `global` do (A33); the tree and the large view register their
+ * What the actions of the contexts `global` do (A33); the tree, grid and large view register their
  * own. Buttons, menus, keys and the palette all come through here. Registered once by the root
  * component.
  */
@@ -40,6 +42,7 @@ export class ViewActions {
   private readonly settings = inject(SettingsStore);
   private readonly library = inject(LibraryStore);
   private readonly photos = inject(PhotosStore);
+  private readonly selection = inject(SelectionStore);
   private readonly viewer = inject(ViewerStore);
   private readonly layout = inject(LayoutStore);
   private readonly fullscreen = inject(FullscreenService);
@@ -55,7 +58,13 @@ export class ViewActions {
   register(): void {
     if (this.done) return;
     this.done = true;
-    const { library, photos, viewer, layout, settings, fullscreen } = this;
+    const { library, photos, selection, viewer, layout, settings, fullscreen } = this;
+    const canWritePhoto = () =>
+      library.writable() && photos.currentPhoto() !== null && photos.opened() !== null;
+    const canWriteVariant = () => {
+      const p = photos.currentPhoto();
+      return library.writable() && p !== null && p.variant !== null && photos.opened() !== null;
+    };
     this.actions.registerAll({
       'folder.pick': { run: () => void this.pickFolder() },
       'folder.up': { run: () => void library.up(), enabled: library.canUp },
@@ -104,11 +113,38 @@ export class ViewActions {
       'view.justified': this.toggle('grid.justified'),
       'view.names': this.toggle('grid.names'),
       'view.badges': this.toggle('grid.badges'),
+      'grid.stackVariants': this.toggle('grid.stackVariants'),
       'view.folders': this.toggle('grid.folders'),
 
       'photos.filter': { run: () => layout.focusSearch() },
       'photos.sort.desc': this.toggle('library.sortDesc'),
 
+      'photo.createVariant': {
+        run: () => {
+          const p = photos.currentPhoto();
+          if (p && library.writable()) void photos.createVariant(p.sourceId);
+        },
+        enabled: canWritePhoto,
+      },
+      'photo.duplicateVariant': {
+        run: () => {
+          const p = photos.currentPhoto();
+          if (p && library.writable()) void photos.createVariant(p.sourceId, p.id);
+        },
+        enabled: canWritePhoto,
+      },
+      'photo.renameVariant': {
+        run: () => {
+          if (canWriteVariant()) this.dialogs.show('renameVariant');
+        },
+        enabled: canWriteVariant,
+      },
+      'photo.deleteVariant': {
+        run: () => {
+          if (canWriteVariant()) this.dialogs.show('deleteVariant');
+        },
+        enabled: canWriteVariant,
+      },
       'photo.copyPath': this.onPhoto((scanId, id) => this.copyPath(scanId, id)),
 
       'app.palette': this.dialog('palette'),
@@ -131,19 +167,24 @@ export class ViewActions {
         checked: () => photos.format() === format,
       });
     }
-    const canTag = () =>
-      library.writable() && photos.currentPhoto() !== null && photos.opened() !== null;
+    const targetIds = (): string[] => {
+      const photo = photos.currentPhoto();
+      if (viewer.open()) return photo ? [photo.id] : [];
+      return selection.effectiveTargetIds(photo?.id ?? null);
+    };
+    const canTag = () => library.writable() && photos.opened() !== null && targetIds().length > 0;
     const tagAction = (
-      apply: (id: string) => void,
+      apply: (ids: string[]) => void,
       options: { advance?: boolean; checked?: () => boolean } = {},
     ): ActionHandler => ({
       run: () => {
-        const photo = photos.currentPhoto();
-        if (!library.writable() || !photo || !photos.opened()) return;
-        const beforeId = photo.id;
-        apply(beforeId);
-        if (options.advance || settings.get('tagging.autoAdvance')) {
-          if (photos.cursor() === beforeId) photos.step(1);
+        if (!library.writable() || !photos.opened()) return;
+        const ids = targetIds();
+        if (ids.length === 0) return;
+        const beforeId = photos.currentPhoto()?.id ?? null;
+        apply(ids);
+        if (ids.length === 1 && (options.advance || settings.get('tagging.autoAdvance'))) {
+          if (beforeId !== null && photos.cursor() === beforeId) photos.step(1);
         }
       },
       enabled: canTag,
@@ -154,13 +195,14 @@ export class ViewActions {
         const photo = photos.currentPhoto();
         return photo !== null && photos.tagsOf(photo.id).rating === rating;
       };
-      this.actions.register(
-        `tag.rating.${rating}`,
-        tagAction((id) => void photos.setRating([id], rating), { checked }),
-      );
+      const applyRating = (ids: string[]) => {
+        void photos.setRating(ids, rating);
+        if (ids.length >= 2) this.notices.show(SIDECAR_TEXTS.batchRated(ids.length, rating));
+      };
+      this.actions.register(`tag.rating.${rating}`, tagAction(applyRating, { checked }));
       this.actions.register(
         `tag.rating.${rating}.advance`,
-        tagAction((id) => void photos.setRating([id], rating), { advance: true }),
+        tagAction(applyRating, { advance: true }),
       );
     }
     for (const color of COLOR_LABELS) {
@@ -168,28 +210,41 @@ export class ViewActions {
         const photo = photos.currentPhoto();
         return photo !== null && photos.tagsOf(photo.id).color === color;
       };
-      this.actions.register(
-        `tag.color.${color}`,
-        tagAction((id) => void photos.toggleColor([id], color), { checked }),
-      );
-      this.actions.register(
-        `tag.color.${color}.advance`,
-        tagAction((id) => void photos.toggleColor([id], color), { advance: true }),
-      );
+      const applyColor = (ids: string[]) => {
+        const allHave = ids.every((id) => photos.tagsOf(id).color === color);
+        void photos.toggleColor(ids, color);
+        if (ids.length >= 2) {
+          this.notices.show(
+            allHave
+              ? SIDECAR_TEXTS.batchColorCleared(ids.length)
+              : SIDECAR_TEXTS.batchColor(ids.length, SIDECAR_TEXTS.colors[color]),
+          );
+        }
+      };
+      this.actions.register(`tag.color.${color}`, tagAction(applyColor, { checked }));
+      this.actions.register(`tag.color.${color}.advance`, tagAction(applyColor, { advance: true }));
     }
+    const applyRejected = (ids: string[]) => {
+      const allRejected = ids.every((id) => photos.tagsOf(id).rejected);
+      void photos.toggleRejected(ids);
+      if (ids.length >= 2) {
+        this.notices.show(
+          allRejected
+            ? SIDECAR_TEXTS.batchUnrejected(ids.length)
+            : SIDECAR_TEXTS.batchRejected(ids.length),
+        );
+      }
+    };
     this.actions.register(
       'tag.rejected',
-      tagAction((id) => void photos.toggleRejected([id]), {
+      tagAction(applyRejected, {
         checked: () => {
           const photo = photos.currentPhoto();
           return photo !== null && photos.tagsOf(photo.id).rejected;
         },
       }),
     );
-    this.actions.register(
-      'tag.rejected.advance',
-      tagAction((id) => void photos.toggleRejected([id]), { advance: true }),
-    );
+    this.actions.register('tag.rejected.advance', tagAction(applyRejected, { advance: true }));
     if (this.actions.host === 'web') {
       this.actions.register(
         'photo.download',
@@ -254,6 +309,7 @@ export class ViewActions {
       fullscreen: this.fullscreen.active(),
       overlay: this.layout.overlay() !== null,
       focusMode: this.layout.focusMode(),
+      hasSelection: this.selection.hasSelection(),
       filtered: this.photos.filtered(),
     });
   }
@@ -271,6 +327,8 @@ export class ViewActions {
         return this.viewer.close();
       case 'focusMode':
         return this.layout.toggleFocusMode();
+      case 'clearSelection':
+        return this.selection.clear();
       case 'filter':
         return this.photos.clearFilter();
     }

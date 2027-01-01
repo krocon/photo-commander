@@ -1,8 +1,9 @@
 import { AreaModelIf } from '@guiexpert/table';
-import { folder, photo, photoTags } from '../../../testing/fixtures';
+import { folder, photo, photoTags, variantPhoto } from '../../../testing/fixtures';
 import { EMPTY_TAGS, PhotoTags } from '../../core/sidecar/sidecar.models';
 import { GridItem } from '../photos/photos.store';
 import { TileContext, TileRenderer } from './tile-renderer';
+import { StackInfo } from './variant-stack';
 
 function setup(extra: Partial<TileContext> = {}) {
   const ctx: TileContext = {
@@ -108,5 +109,61 @@ describe('TileRenderer', () => {
     showBadges = true;
     renderer.refreshTags();
     expect(cell.querySelector('.pc-tag-bar')).toBeNull();
+  });
+
+  it('draws variant badge, stack button and selection checkmark and updates them in place', () => {
+    const base = photo('DSC1.ARW');
+    const v01 = variantPhoto(base, '01');
+    let label: string | undefined;
+    let stack: StackInfo | undefined = { total: 3, extra: 2, expanded: false };
+    let selected = false;
+    const toggled: string[] = [];
+
+    const { renderer, draw } = setup({
+      variantLabel: () => label,
+      stack: () => stack,
+      selected: () => selected,
+      toggleStack: (sid) => toggled.push(sid),
+    });
+
+    const { cell, img } = draw(v01);
+    expect(cell.querySelector('.pc-variant')?.textContent).toBe('v01');
+    const stackBtn = cell.querySelector<HTMLButtonElement>('.pc-stack')!;
+    expect(stackBtn.textContent).toBe('+2');
+    expect(stackBtn.getAttribute('aria-expanded')).toBe('false');
+    expect(cell.querySelector('.pc-check')).toBeNull();
+    expect(cell.querySelector('.pc-tile')?.getAttribute('aria-selected')).toBe('false');
+
+    // Clicking stack button toggles stack without propagating to tile click
+    const parentClick = vi.fn();
+    cell.addEventListener('click', parentClick);
+    stackBtn.click();
+    expect(toggled).toEqual([base.sourceId]);
+    expect(parentClick).not.toHaveBeenCalled();
+
+    // Updating variant label, stack state and selection preserves <img> identity
+    label = 'S/W 16:9';
+    renderer.refreshTags();
+    expect(cell.querySelector('.pc-variant')?.textContent).toBe('S/W 16:9');
+    label = undefined;
+    renderer.refreshTags();
+    expect(cell.querySelector('.pc-variant')?.textContent).toBe('v01');
+
+    stack = { total: 3, extra: 2, expanded: true };
+    renderer.refreshStacks();
+    expect(cell.querySelector('.pc-stack')?.textContent).toBe('1/3');
+    expect(cell.querySelector('.pc-stack')?.getAttribute('aria-expanded')).toBe('true');
+
+    selected = true;
+    renderer.refreshSelection();
+    expect(cell.querySelector('.pc-tile')?.classList.contains('is-selected')).toBe(true);
+    expect(cell.querySelector('.pc-tile')?.getAttribute('aria-selected')).toBe('true');
+    expect(cell.querySelector('.pc-check')?.textContent).toBe('✓');
+    expect(cell.querySelector('img')).toBe(img);
+
+    selected = false;
+    renderer.refreshSelection();
+    expect(cell.querySelector('.pc-check')).toBeNull();
+    expect(cell.querySelector('.pc-tile')?.classList.contains('is-selected')).toBe(false);
   });
 });

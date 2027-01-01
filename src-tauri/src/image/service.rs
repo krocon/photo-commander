@@ -40,9 +40,15 @@ pub struct ImageOptions {
     pub previews_limit: u64,
 }
 
-/// What the registry knows of a photo.
+/// What the registry knows of a photo or development variant.
 pub struct PhotoSource {
     pub path: PathBuf,
+    /// Always the base photo's 16-hex id (A49).
+    pub source_id: String,
+    /// `None` for base photos, `Some("01")` etc. for variants.
+    pub variant: Option<String>,
+    /// Sidecar file path (`<photo>.json` for base, `<photo>.<nn>.json` for variant).
+    pub sidecar_path: Option<PathBuf>,
     pub format: PhotoFormat,
     pub size: u64,
     pub modified_ms: Option<i64>,
@@ -462,6 +468,9 @@ mod tests {
         fn source(&self, path: &Path) -> PhotoSource {
             PhotoSource {
                 path: path.to_path_buf(),
+                source_id: crate::scan::photo_id(path),
+                variant: None,
+                sidecar_path: None,
                 format: match path.extension() {
                     Some(ext) if ext == "dng" => PhotoFormat::Raw,
                     _ => PhotoFormat::Jpeg,

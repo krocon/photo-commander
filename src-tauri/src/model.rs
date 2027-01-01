@@ -130,8 +130,14 @@ impl PhotoFormat {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PhotoEntry {
-    /// SHA-256 of the path, first 16 hex digits (A13).
+    /// SHA-256 of the path (base) or `path + "\0" + variant`, first 16 hex digits (A13, A49).
     pub id: String,
+    /// Always the base photo's 16-hex id (equals `id` when `variant` is `None`, A49).
+    pub source_id: String,
+    /// `None` for the base photo; `"01"`, `"02"`, ... for development variants (E24).
+    pub variant: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub variant_label: Option<String>,
     pub name: String,
     /// Path below the opened folder, segments joined with `/`: display, filter and sort only.
     pub rel: String,
@@ -140,6 +146,16 @@ pub struct PhotoEntry {
     pub format: PhotoFormat,
     pub size: u64,
     pub modified_ms: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub edit_hash: Option<String>,
+}
+
+/// Answer of `create_variant`: the new grid entry and its initial state.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CreatedVariant {
+    pub entry: PhotoEntry,
+    pub state: ItemState,
 }
 
 /// Short metadata: status bar and sorting.

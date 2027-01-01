@@ -3,6 +3,8 @@ import { inject, Injectable, signal } from '@angular/core';
 import { ActionService } from '../../core/actions/action.service';
 import { cancelled, describeFsError, toFsError } from '../../core/errors/fs-error';
 import { FolderRef } from '../../core/library/library.models';
+import { SettingsStore } from '../../core/settings/settings.store';
+import { SIDECAR_TEXTS } from '../../core/sidecar/sidecar-texts';
 import { actionItem, PopupAction, PopupItem } from '../../shared/menu-list';
 import { NoticeService } from '../../shared/notices';
 import { FolderCache } from '../library/folder-cache';
@@ -67,6 +69,7 @@ export class ContextMenuService {
   private readonly actions = inject(ActionService);
   private readonly library = inject(LibraryStore);
   private readonly photos = inject(PhotosStore);
+  private readonly settings = inject(SettingsStore);
   private readonly folders = inject(FolderCache);
   private readonly layout = inject(LayoutStore);
   private readonly notices = inject(NoticeService);
@@ -85,8 +88,10 @@ export class ContextMenuService {
         disabled: !this.actions.enabled('view.loupe'),
         run: () => this.actions.run('view.loupe'),
       },
+      ...this.stackItem(),
       ...this.some('view.inspector'),
       ...this.tagging(),
+      ...this.variants(),
       null,
       ...this.file(),
       ...this.wayBack(),
@@ -102,6 +107,7 @@ export class ContextMenuService {
       null,
       ...this.some('viewer.slideshow', 'view.inspector'),
       ...this.tagging(),
+      ...this.variants(),
       null,
       ...this.file(),
       null,
@@ -187,6 +193,34 @@ export class ContextMenuService {
     const rejected = this.some('tag.rejected');
     if (ratings.length + colors.length + rejected.length === 0) return [];
     return [null, ...ratings, null, ...colors, null, ...rejected];
+  }
+
+  /** Variant lifecycle actions; omitted in read-only mode (A47, E24). */
+  private variants(): PopupItem[] {
+    if (!this.library.writable()) return [];
+    const photo = this.photos.currentPhoto();
+    const ids = ['photo.createVariant', 'photo.duplicateVariant'];
+    if (photo && photo.variant !== null) {
+      ids.push('photo.renameVariant', 'photo.deleteVariant');
+    }
+    const items = this.some(...ids);
+    return items.length ? [null, ...items] : [];
+  }
+
+  /** Expand/collapse stack action when `grid.stackVariants` is active on a stacked group (E25). */
+  private stackItem(): PopupItem[] {
+    if (!this.settings.get('grid.stackVariants')) return [];
+    const photo = this.photos.currentPhoto();
+    if (!photo) return [];
+    const info = this.photos.stackForSource(photo.sourceId);
+    if (!info) return [];
+    return [
+      {
+        key: 'toggleStack',
+        label: info.expanded ? SIDECAR_TEXTS.collapseStack : SIDECAR_TEXTS.expandStack,
+        run: () => this.photos.toggleStack(photo.sourceId),
+      },
+    ];
   }
 
   private file(): PopupAction[] {

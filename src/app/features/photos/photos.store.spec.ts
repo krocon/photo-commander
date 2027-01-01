@@ -1,6 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 import { fakes, openWith, tick } from '../../../testing/setup';
-import { itemState, photo, photos, stats } from '../../../testing/fixtures';
+import { itemState, photo, photos, stats, variantPhoto } from '../../../testing/fixtures';
 import { SettingsStore } from '../../core/settings/settings.store';
 import { NoticeService } from '../../shared/notices';
 import { PhotosStore } from './photos.store';
@@ -264,5 +264,82 @@ describe('PhotosStore', () => {
     expect(names(store)).toEqual(['IMG_0002.jpg', 'IMG_0001.jpg']);
     store.rejectedFilter.set('only');
     expect(names(store)).toEqual(['IMG_0003.jpg']);
+  });
+
+  it('creates, renames and deletes variants without rescanning, sharing original metadata and preserving object identity', async () => {
+    const { api, sidecar, store, settings } = setup();
+    const a = photo('a.arw');
+    const b = photo('b.arw');
+    await openWith(api, [a, b]);
+    const aBefore = store.visible()[0];
+
+    // Populate metadata on the original via justified mode
+    settings.set('grid.justified', true);
+    TestBed.tick();
+    api.metaRuns[0].emit({
+      kind: 'items',
+      items: [{ id: a.id, meta: { width: 6000, height: 4000, takenMs: 1234 } }],
+    });
+    api.metaRuns[0].emit({ kind: 'done', cancelled: false });
+
+    const created = await store.createVariant(a.id, null, 'S/W');
+    expect(created).not.toBeNull();
+    expect(created!.variant).toBe('01');
+    expect(store.visible().map((p) => p.id)).toEqual([a.id, created!.id, b.id]);
+    expect(store.visible()[0]).toBe(aBefore);
+    expect(store.cursor()).toBe(created!.id);
+    // Variant inherits original EXIF/dimensions via metaOf fallback
+    expect(store.metaOf(created!.id)).toEqual({ width: 6000, height: 4000, takenMs: 1234 });
+
+    // Rename preserves PhotoEntry object identity (A30)
+    const variantRef = store.visible()[1];
+    expect(await store.renameVariant(created!.id, 'Warm B&W')).toBe(true);
+    expect(store.visible()[1]).toBe(variantRef);
+    expect(store.variantLabelOf(variantRef)).toBe('Warm B&W');
+    // Clearing label returns undefined (does not fall back to stale entry.variantLabel)
+    expect(await store.renameVariant(created!.id, '')).toBe(true);
+    expect(store.variantLabelOf(variantRef)).toBeUndefined();
+
+    // Stacking collapses base + variants and toggleStack expands/collapses
+    settings.set('grid.stackVariants', true);
+    expect(store.visible().map((p) => p.id)).toEqual([a.id, b.id]);
+    expect(store.stackOf(a.id)).toEqual({ total: 2, extra: 1, expanded: false });
+    store.toggleStack(a.sourceId);
+    expect(store.visible().map((p) => p.id)).toEqual([a.id, created!.id, b.id]);
+    expect(store.stackOf(a.id)).toEqual({ total: 2, extra: 1, expanded: true });
+
+    // Deleting a base photo is refused
+    expect(await store.deleteVariant(a.id)).toBe(false);
+    expect(sidecar.deleteCalls).toHaveLength(0);
+
+    // Deleting the variant moves cursor back to its base original
+    store.setCursor(created!.id);
+    expect(await store.deleteVariant(created!.id)).toBe(true);
+    expect(store.visible().map((p) => p.id)).toEqual([a.id, b.id]);
+    expect(store.cursor()).toBe(a.id);
+  });
+
+  it('re-sorts filtered orphan variants by their own rating when base is filtered out', async () => {
+    const { api, store, settings } = setup();
+    const a = photo('a.jpg');
+    const a01 = variantPhoto(a, '01');
+    const b = photo('b.jpg');
+    await openWith(api, [a, a01, b]);
+    api.last.emit({
+      kind: 'states',
+      items: [
+        itemState(a.id, { rating: 1 }),
+        itemState(a01.id, { rating: 5 }),
+        itemState(b.id, { rating: 4 }),
+      ],
+    });
+    settings.set('library.sort', 'rating');
+    settings.set('library.sortDesc', true);
+    TestBed.tick();
+    // Unfiltered: a01 stays glued after a (1★), behind b (4★)
+    expect(store.visible().map((p) => p.id)).toEqual([b.id, a.id, a01.id]);
+    // Filtered to >= 4★: a is excluded, so a01 (5★) sorts ahead of b (4★)
+    store.minRating.set(4);
+    expect(store.visible().map((p) => p.id)).toEqual([a01.id, b.id]);
   });
 });

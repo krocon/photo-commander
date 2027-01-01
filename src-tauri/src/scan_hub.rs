@@ -361,6 +361,23 @@ impl Inner {
         if !pending.is_empty() {
             self.batch(key, pending);
         }
+
+        // Reconcile folder indices (.photo-commander.json) and individual sidecars (<photo>.json &
+        // <photo>.<nn>.json), materialising variant entries whose original exists in the same
+        // folder (A48, A49, A62).
+        let (variant_entries, all_states, new_sidecars) = self.collect_variants_and_states(
+            &target.folder,
+            &mut all,
+            &folder_indices,
+            &found_sidecars,
+            base.map(|c| &c.sidecars),
+        );
+        if first_scan && !variant_entries.is_empty() {
+            for part in variant_entries.chunks(MESSAGE_PHOTOS) {
+                self.batch(key, part.to_vec());
+            }
+        }
+        all.extend(variant_entries);
         scan::sort_photos(&mut all);
         self.registry.replace(key, &all);
 
@@ -368,16 +385,6 @@ impl Inner {
         if let Some(old) = base {
             events.extend(diff_events(scan_cache::diff(&old.photos, &all)));
         }
-
-        // Reconcile folder indices (.photo-commander.json) and individual sidecars (<photo>.json)
-        // using cached sidecar summaries whenever (size, modified_ms) are unchanged (A48, A62).
-        let (all_states, new_sidecars) = self.collect_states(
-            &target.folder,
-            &all,
-            &folder_indices,
-            &found_sidecars,
-            base.map(|c| &c.sidecars),
-        );
         let states_to_emit = diff_states(base.map(|c| c.states.as_slice()), &all, &all_states);
         if !states_to_emit.is_empty() {
             events.extend(
@@ -417,16 +424,20 @@ impl Inner {
         events
     }
 
-    fn collect_states(
+    fn collect_variants_and_states(
         &self,
         root: &std::path::Path,
-        photos: &[PhotoEntry],
+        photos: &mut [PhotoEntry],
         folder_indices: &[PathBuf],
         found_sidecars: &[FoundSidecar],
         cached_sidecars: Option<&HashMap<String, CachedSidecar>>,
-    ) -> (Vec<ItemState>, HashMap<String, CachedSidecar>) {
+    ) -> (
+        Vec<PhotoEntry>,
+        Vec<ItemState>,
+        HashMap<String, CachedSidecar>,
+    ) {
         if folder_indices.is_empty() && found_sidecars.is_empty() {
-            return (Vec::new(), HashMap::new());
+            return (Vec::new(), Vec::new(), HashMap::new());
         }
         let mut indices: HashMap<PathBuf, FolderIndex> =
             HashMap::with_capacity(folder_indices.len());
@@ -437,9 +448,6 @@ impl Inner {
         }
         let mut sidecars: HashMap<String, CachedSidecar> = HashMap::new();
         for sc in found_sidecars {
-            if !matches!(sc.kind, SidecarKind::Base { .. }) {
-                continue;
-            }
             if let Some(prev) = cached_sidecars.and_then(|m| m.get(&sc.rel))
                 && prev.size == sc.size
                 && prev.modified_ms == sc.modified_ms
@@ -462,15 +470,21 @@ impl Inner {
             }
         }
 
+        // Index base photos by `(parent_dir, file_name)` so variants attach only when their
+        // original photo exists in the same folder (orphaned variants are ignored safely).
+        let mut base_by_dir_name: HashMap<(PathBuf, String), usize> =
+            HashMap::with_capacity(photos.len());
         let mut states = Vec::new();
-        for p in photos {
+        for (i, p) in photos.iter_mut().enumerate() {
             let Some(photo_path) = paths::from_rel(root, &p.rel) else {
                 continue;
             };
-            let idx_item = photo_path
-                .parent()
-                .and_then(|dir| indices.get(dir))
-                .and_then(|idx| idx.items.get(&p.name));
+            let Some(parent) = photo_path.parent().map(PathBuf::from) else {
+                continue;
+            };
+            base_by_dir_name.insert((parent.clone(), p.name.clone()), i);
+
+            let idx_item = indices.get(&parent).and_then(|idx| idx.items.get(&p.name));
             let sc_key = format!("{}.json", p.rel);
             let sc_entry = sidecars.get(&sc_key);
             if idx_item.is_none() && sc_entry.is_none() {
@@ -481,12 +495,66 @@ impl Inner {
             let tags = sidecar::reconcile_tags(idx_tags.as_ref(), sc_tags);
             let edit_hash = sc_entry.and_then(|s| s.edit_hash.clone());
             let op_count = sc_entry.map_or(0, |s| s.op_count);
+            p.edit_hash = edit_hash.clone();
+            if !tags.is_empty() || edit_hash.is_some() || op_count > 0 {
+                states.push(ItemState {
+                    id: p.id.clone(),
+                    tags,
+                    edit_hash,
+                    op_count,
+                    variant_label: None,
+                });
+            }
+        }
+
+        let mut variants = Vec::new();
+        for sc in found_sidecars {
+            let SidecarKind::Variant {
+                photo_name,
+                variant,
+            } = &sc.kind
+            else {
+                continue;
+            };
+            let Some(parent) = sc.path.parent().map(PathBuf::from) else {
+                continue;
+            };
+            let Some(&base_idx) = base_by_dir_name.get(&(parent.clone(), photo_name.clone()))
+            else {
+                // Orphaned `<photo>.<nn>.json` without its original photo: ignore, never delete.
+                continue;
+            };
+            let base = &photos[base_idx];
+            let photo_path = parent.join(photo_name);
+            let id = scan::variant_id(&photo_path, variant);
+            let sc_name = sidecar::sidecar_filename(photo_name, Some(variant));
+            let idx_item = indices.get(&parent).and_then(|idx| idx.items.get(&sc_name));
+            let sc_entry = sidecars.get(&sc.rel);
+            let idx_tags = idx_item.map(|i| i.to_photo_tags());
+            let sc_tags = sc_entry.and_then(|s| s.tags.as_ref());
+            let tags = sidecar::reconcile_tags(idx_tags.as_ref(), sc_tags);
+            let edit_hash = sc_entry.and_then(|s| s.edit_hash.clone());
+            let op_count = sc_entry.map_or(0, |s| s.op_count);
             let variant_label = sc_entry
                 .and_then(|s| s.label.clone())
                 .or_else(|| idx_item.and_then(|i| i.label.clone()));
+
+            variants.push(PhotoEntry {
+                id: id.clone(),
+                source_id: base.id.clone(),
+                variant: Some(variant.clone()),
+                variant_label: variant_label.clone(),
+                name: base.name.clone(),
+                rel: base.rel.clone(),
+                ext: base.ext.clone(),
+                format: base.format,
+                size: base.size,
+                modified_ms: base.modified_ms,
+                edit_hash: edit_hash.clone(),
+            });
             if !tags.is_empty() || edit_hash.is_some() || op_count > 0 || variant_label.is_some() {
                 states.push(ItemState {
-                    id: p.id.clone(),
+                    id,
                     tags,
                     edit_hash,
                     op_count,
@@ -494,7 +562,7 @@ impl Inner {
                 });
             }
         }
-        (states, sidecars)
+        (variants, states, sidecars)
     }
 }
 
@@ -805,7 +873,7 @@ mod tests {
             .map(|i| scan_cache::tests::photo(&format!("{i}.jpg"), 1))
             .collect();
         let cache = ScanCache {
-            version: 1,
+            version: scan_cache::VERSION,
             folder: "/lib".into(),
             recursive: true,
             scanned_at: 1,

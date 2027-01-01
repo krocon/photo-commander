@@ -42,4 +42,6 @@ export const SHELL_TEXTS_DE: Translation<ShellTextsEn> = {
   px: (n) => `${n} px`,
   folderRead: (name, photos) => `${name}: ${photos}`,
   position: (at, of) => `[${num(at)}/${num(of)}]`,
+  selected: (count, total) => `${num(count)} von ${num(total)} ausgewählt`,
+  clearSelection: 'Auswahl aufheben',
 };

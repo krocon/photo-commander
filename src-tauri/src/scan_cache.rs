@@ -17,7 +17,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
-pub const VERSION: u32 = 1;
+pub const VERSION: u32 = 2;
 /// Largest cache file read (250 000 photos need about a quarter of this).
 pub const MAX_BYTES: u64 = 256 << 20;
 pub const DIR_NAME: &str = "scans";
@@ -199,14 +199,19 @@ pub(crate) mod tests {
     use std::time::Duration;
 
     pub(crate) fn photo(rel: &str, size: u64) -> PhotoEntry {
+        let id = crate::scan::photo_id(&Path::new("/lib").join(rel));
         PhotoEntry {
-            id: crate::scan::photo_id(&Path::new("/lib").join(rel)),
+            source_id: id.clone(),
+            id,
+            variant: None,
+            variant_label: None,
             name: rel.rsplit('/').next().unwrap().into(),
             rel: rel.into(),
             ext: "JPG".into(),
             format: PhotoFormat::Jpeg,
             size,
             modified_ms: Some(1),
+            edit_hash: None,
         }
     }
 

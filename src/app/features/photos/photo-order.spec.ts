@@ -1,5 +1,5 @@
-import { photo } from '../../../testing/fixtures';
-import { byName, comparator, mergeSorted, naturalKey } from './photo-order';
+import { photo, variantPhoto } from '../../../testing/fixtures';
+import { byName, comparator, mergeSorted, naturalKey, sortPhotos } from './photo-order';
 
 const none = () => undefined;
 const names = (list: readonly { rel: string }[]) => list.map((p) => p.rel);
@@ -88,5 +88,72 @@ describe('the order of the photos', () => {
       expect(names(merged)).toEqual(names([...all].sort(compare)));
     }
     expect(mergeSorted([], [], byName)).toEqual([]);
+  });
+
+  it('keeps variants grouped immediately after their original in ascending numeric order in every sort', () => {
+    const a = photo('a.jpg', { size: 500, modifiedMs: 100 });
+    const a01 = variantPhoto(a, '01');
+    const a02 = variantPhoto(a, '02');
+    const a10 = variantPhoto(a, '10');
+    const a100 = variantPhoto(a, '100');
+    const b = photo('b.jpg', { size: 900, modifiedMs: 300 });
+    const b01 = variantPhoto(b, '01');
+    const meta = (id: string) =>
+      id === a.id
+        ? { width: 1, height: 1, takenMs: 500 }
+        : id === b.id
+          ? { width: 1, height: 1, takenMs: 200 }
+          : undefined;
+    const ratings: Record<string, number> = {
+      [a.id]: 2,
+      [a01.id]: 5, // higher than b, yet still glued behind a when a is present
+      [b.id]: 4,
+      [b01.id]: 1,
+    };
+    const ratingOf = (id: string) => ratings[id] ?? 0;
+    const shuffled = [a100, b01, a02, b, a10, a01, a];
+    const ids = (list: readonly { id: string }[]) => list.map((p) => p.id);
+
+    const aGroup = [a.id, a01.id, a02.id, a10.id, a100.id];
+    const bGroup = [b.id, b01.id];
+
+    expect(ids(sortPhotos(shuffled, 'name', false, meta, ratingOf))).toEqual([
+      ...aGroup,
+      ...bGroup,
+    ]);
+    expect(ids(sortPhotos(shuffled, 'name', true, meta, ratingOf))).toEqual([...bGroup, ...aGroup]);
+    expect(ids(sortPhotos(shuffled, 'size', false, meta, ratingOf))).toEqual([
+      ...aGroup,
+      ...bGroup,
+    ]);
+    expect(ids(sortPhotos(shuffled, 'size', true, meta, ratingOf))).toEqual([...bGroup, ...aGroup]);
+    expect(ids(sortPhotos(shuffled, 'modified', false, meta, ratingOf))).toEqual([
+      ...aGroup,
+      ...bGroup,
+    ]);
+    expect(ids(sortPhotos(shuffled, 'modified', true, meta, ratingOf))).toEqual([
+      ...bGroup,
+      ...aGroup,
+    ]);
+    expect(ids(sortPhotos(shuffled, 'taken', false, meta, ratingOf))).toEqual([
+      ...bGroup,
+      ...aGroup,
+    ]);
+    expect(ids(sortPhotos(shuffled, 'taken', true, meta, ratingOf))).toEqual([
+      ...aGroup,
+      ...bGroup,
+    ]);
+    expect(ids(sortPhotos(shuffled, 'rating', false, meta, ratingOf))).toEqual([
+      ...aGroup,
+      ...bGroup,
+    ]);
+    expect(ids(sortPhotos(shuffled, 'rating', true, meta, ratingOf))).toEqual([
+      ...bGroup,
+      ...aGroup,
+    ]);
+
+    // When a filter removes `a` so only `a01` (5★) and `b` (4★) remain, `a01` sorts by its own rating.
+    expect(ids(sortPhotos([b, a01], 'rating', true, meta, ratingOf))).toEqual([a01.id, b.id]);
+    expect(ids(sortPhotos([b, a01], 'rating', false, meta, ratingOf))).toEqual([b.id, a01.id]);
   });
 });

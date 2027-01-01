@@ -14,6 +14,7 @@ export const SECTION_KEYS = {
     'grid.names',
     'grid.badges',
     'grid.tagBadges',
+    'grid.stackVariants',
     'grid.folders',
   ],
   tagging: ['tagging.autoAdvance'],

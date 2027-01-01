@@ -54,9 +54,19 @@ export class JustifiedPhotoRowRenderer implements CellRendererIf {
     };
   }
 
-  /** Updates tag overlays on all mounted tiles in place without recreating rows or images. */
+  /** Updates tag & variant label overlays on all mounted tiles in place without recreating rows or images. */
   refreshTags(): void {
     this.draw.refreshTags();
+  }
+
+  /** Updates selection state on all mounted tiles in place without recreating rows or images. */
+  refreshSelection(): void {
+    this.draw.refreshSelection();
+  }
+
+  /** Updates stack badges on all mounted tiles in place without recreating rows or images. */
+  refreshStacks(): void {
+    this.draw.refreshStacks();
   }
 
   /** Marks the item with the cursor – without drawing a row again. */

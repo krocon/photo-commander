@@ -18,7 +18,8 @@ use crate::model::{ItemState, PhotoTagsPatch};
 use crate::paths;
 use crate::scan;
 use crate::sidecar::{
-    self, FOLDER_INDEX_NAME, FolderIndex, MAX_FILE_BYTES, PhotoSidecarFile, SidecarTags,
+    self, FOLDER_INDEX_NAME, FolderIndex, MAX_FILE_BYTES, PhotoSidecarFile, SidecarKind,
+    SidecarTags,
 };
 use std::collections::HashMap;
 use std::fs;
@@ -226,19 +227,301 @@ pub struct TagTarget {
 impl TagTarget {
     /// Target for a base photo (no variant).
     pub fn base(photo_path: PathBuf, item_id: String) -> Result<Self, FsError> {
+        Self::for_item(photo_path, item_id, None)
+    }
+
+    /// Target for a base photo (`variant: None`) or a development variant (`variant: Some("01")`).
+    pub fn for_item(
+        photo_path: PathBuf,
+        item_id: String,
+        variant: Option<&str>,
+    ) -> Result<Self, FsError> {
         let name = photo_path
             .file_name()
             .and_then(|n| n.to_str())
             .ok_or_else(|| FsError::new(FsErrorCode::InvalidPath, "invalid photo name", None))?
             .to_owned();
-        let sidecar_path = photo_path.with_file_name(format!("{name}.json"));
+        if let Some(v) = variant
+            && !sidecar::is_valid_variant_id(v)
+        {
+            return Err(FsError::new(
+                FsErrorCode::UnknownVariant,
+                "invalid variant id",
+                None,
+            ));
+        }
+        let sidecar_path = photo_path.with_file_name(sidecar::sidecar_filename(&name, variant));
         Ok(Self {
             photo_path,
             item_id,
-            index_key: name,
+            index_key: sidecar::index_key(&name, variant),
             sidecar_path,
         })
     }
+}
+
+/// Creates a new development variant (`<photo>.<nn>.json`), optionally copying `ops` and `tags`
+/// from an existing base or variant sidecar (`from_variant`). Never touches the original photo.
+pub fn create_variant(
+    locks: &FolderLocks,
+    photo_path: &Path,
+    from_variant: Option<&str>,
+    copy_from: bool,
+    label: Option<String>,
+    guard: &LinkGuard,
+) -> Result<(String, PhotoSidecarFile), FsError> {
+    let label = sidecar::validate_label(label)?;
+    let photo_name = photo_path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .ok_or_else(|| FsError::new(FsErrorCode::InvalidPath, "invalid photo name", None))?
+        .to_owned();
+    let dir = photo_path
+        .parent()
+        .ok_or_else(|| FsError::new(FsErrorCode::InvalidPath, "photo has no folder", None))?;
+    let index_path = dir.join(FOLDER_INDEX_NAME);
+    check_sidecar_target(&index_path, guard)?;
+
+    let dir_lock = locks.for_dir(dir);
+    let _guard_lock = lock(&dir_lock);
+
+    // Find all existing `<photo>.<nn>.json` variants in this folder.
+    let mut existing = Vec::new();
+    for entry in fs::read_dir(dir)
+        .map_err(|e| FsError::from_io(&e, dir))?
+        .flatten()
+    {
+        let fname = entry.file_name();
+        let Some(name) = fname.to_str() else { continue };
+        if let Some(SidecarKind::Variant {
+            photo_name: p,
+            variant,
+        }) = sidecar::sidecar_kind(name)
+            && p == photo_name
+        {
+            existing.push(variant);
+        }
+    }
+    let nn = sidecar::next_variant_id(&existing)?;
+    let sc_name = sidecar::sidecar_filename(&photo_name, Some(&nn));
+    let sc_path = dir.join(&sc_name);
+    check_sidecar_target(&sc_path, guard)?;
+    if fs::symlink_metadata(&sc_path).is_ok() {
+        return Err(FsError::new(
+            FsErrorCode::VariantExists,
+            "variant sidecar already exists",
+            Some(&sc_path),
+        ));
+    }
+
+    let now = sidecar::now_iso8601_utc();
+    let (existing_index, _) = read_folder_index(dir, guard);
+    let mut index = existing_index.unwrap_or_else(FolderIndex::new);
+    index.schema = Some(sidecar::FOLDER_INDEX_SCHEMA.into());
+
+    let mut sc = PhotoSidecarFile::new(photo_name.clone(), Some(nn.clone()));
+    sc.label = label.clone();
+    sc.updated_at = Some(now.clone());
+
+    if copy_from {
+        let src_sc_path = dir.join(sidecar::sidecar_filename(&photo_name, from_variant));
+        let src_sc = match read_sidecar(&src_sc_path, guard) {
+            Ok(s) => s,
+            Err(e) if e.code == FsErrorCode::OutsideLibrary => return Err(e),
+            Err(_) => None,
+        };
+        let src_idx_key = sidecar::index_key(&photo_name, from_variant);
+        let src_idx_tags = index.items.get(&src_idx_key).map(|i| i.to_photo_tags());
+        let src_sc_tags = src_sc
+            .as_ref()
+            .and_then(|s| s.tags.as_ref())
+            .map(|t| t.to_photo_tags());
+        let copied_tags = sidecar::reconcile_tags(src_idx_tags.as_ref(), src_sc_tags.as_ref());
+        if !copied_tags.is_empty() {
+            let mut stamped = copied_tags;
+            stamped.updated_at = Some(now.clone());
+            sc.tags = Some(SidecarTags::from_photo_tags(&stamped, Default::default()));
+        }
+        if let Some(src) = src_sc {
+            sc.ops = src.ops;
+        }
+    }
+
+    let bytes = sidecar::to_pretty_json(&sc)?;
+    write_sidecar_bytes(&sc_path, &bytes, guard)?;
+
+    // Mirror variant label and copied tags into `.photo-commander.json`.
+    let mut item = index.items.remove(&sc_name).unwrap_or_default();
+    item.label = label;
+    if let Some(tags) = &sc.tags {
+        item.apply_tags(&tags.to_photo_tags());
+    } else if item.label.is_some() {
+        item.updated_at = Some(now);
+    }
+    if !item.is_removable() {
+        index.items.insert(sc_name, item);
+        let idx_bytes = sidecar::to_pretty_json(&index)?;
+        write_sidecar_bytes(&index_path, &idx_bytes, guard)?;
+    }
+
+    Ok((nn, sc))
+}
+
+/// Updates the human-readable `label` of an existing variant in both `<photo>.<nn>.json` and
+/// `.photo-commander.json`.
+pub fn rename_variant(
+    locks: &FolderLocks,
+    photo_path: &Path,
+    variant: &str,
+    item_id: &str,
+    label: Option<String>,
+    guard: &LinkGuard,
+) -> Result<ItemState, FsError> {
+    if !sidecar::is_valid_variant_id(variant) {
+        return Err(FsError::new(
+            FsErrorCode::UnknownVariant,
+            "invalid variant id",
+            None,
+        ));
+    }
+    let label = sidecar::validate_label(label)?;
+    let photo_name = photo_path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .ok_or_else(|| FsError::new(FsErrorCode::InvalidPath, "invalid photo name", None))?
+        .to_owned();
+    let dir = photo_path
+        .parent()
+        .ok_or_else(|| FsError::new(FsErrorCode::InvalidPath, "photo has no folder", None))?;
+    let sc_name = sidecar::sidecar_filename(&photo_name, Some(variant));
+    let sc_path = dir.join(&sc_name);
+    let index_path = dir.join(FOLDER_INDEX_NAME);
+    check_sidecar_target(&sc_path, guard)?;
+    check_sidecar_target(&index_path, guard)?;
+
+    let dir_lock = locks.for_dir(dir);
+    let _guard_lock = lock(&dir_lock);
+
+    let Some(mut sc) = read_sidecar(&sc_path, guard)? else {
+        return Err(FsError::new(
+            FsErrorCode::UnknownVariant,
+            "variant sidecar does not exist",
+            Some(&sc_path),
+        ));
+    };
+    let now = sidecar::now_iso8601_utc();
+    sc.label = label.clone();
+    sc.updated_at = Some(now.clone());
+    let sc_bytes = sidecar::to_pretty_json(&sc)?;
+    write_sidecar_bytes(&sc_path, &sc_bytes, guard)?;
+
+    let (existing_index, _) = read_folder_index(dir, guard);
+    let mut index = existing_index.unwrap_or_else(FolderIndex::new);
+    index.schema = Some(sidecar::FOLDER_INDEX_SCHEMA.into());
+    let idx_tags = index.items.get(&sc_name).map(|i| i.to_photo_tags());
+    let sc_tags = sc.tags.as_ref().map(|t| t.to_photo_tags());
+    let effective_tags = sidecar::reconcile_tags(idx_tags.as_ref(), sc_tags.as_ref());
+
+    let mut item = index.items.remove(&sc_name).unwrap_or_default();
+    item.label = label.clone();
+    if !effective_tags.is_empty() {
+        item.apply_tags(&effective_tags);
+    } else if item.label.is_some() {
+        item.updated_at = Some(now);
+    }
+    if !item.is_removable() {
+        index.items.insert(sc_name, item);
+    }
+    if index.is_empty() {
+        remove_sidecar_file(&index_path, guard)?;
+    } else {
+        let idx_bytes = sidecar::to_pretty_json(&index)?;
+        write_sidecar_bytes(&index_path, &idx_bytes, guard)?;
+    }
+
+    Ok(ItemState {
+        id: item_id.to_owned(),
+        tags: effective_tags,
+        edit_hash: sc.edit_hash(),
+        op_count: sc.active_op_count(),
+        variant_label: label,
+    })
+}
+
+/// Deletes ONLY a variant sidecar file (`<photo>.<nn>.json`) and cleans its entry from
+/// `.photo-commander.json`. Refuses base photos, non-variant paths and symlinks unconditionally.
+pub fn delete_variant(
+    locks: &FolderLocks,
+    photo_path: &Path,
+    variant: &str,
+    guard: &LinkGuard,
+) -> Result<(), FsError> {
+    if !sidecar::is_valid_variant_id(variant) {
+        return Err(FsError::new(
+            FsErrorCode::UnknownVariant,
+            "invalid variant id",
+            None,
+        ));
+    }
+    let photo_name = photo_path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .ok_or_else(|| FsError::new(FsErrorCode::InvalidPath, "invalid photo name", None))?
+        .to_owned();
+    let dir = photo_path
+        .parent()
+        .ok_or_else(|| FsError::new(FsErrorCode::InvalidPath, "photo has no folder", None))?;
+    let sc_name = sidecar::sidecar_filename(&photo_name, Some(variant));
+    if !matches!(
+        sidecar::sidecar_kind(&sc_name),
+        Some(SidecarKind::Variant { .. })
+    ) {
+        return Err(FsError::new(
+            FsErrorCode::UnknownVariant,
+            "refusing to delete non-variant file",
+            None,
+        ));
+    }
+    let sc_path = dir.join(&sc_name);
+    let index_path = dir.join(FOLDER_INDEX_NAME);
+    check_sidecar_target(&sc_path, guard)?;
+    check_sidecar_target(&index_path, guard)?;
+
+    let dir_lock = locks.for_dir(dir);
+    let _guard_lock = lock(&dir_lock);
+
+    match fs::symlink_metadata(&sc_path) {
+        Ok(m) if m.is_file() => {}
+        Ok(_) => {
+            return Err(FsError::new(
+                FsErrorCode::OutsideLibrary,
+                "refusing to delete non-regular variant file",
+                Some(&sc_path),
+            ));
+        }
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {
+            return Err(FsError::new(
+                FsErrorCode::UnknownVariant,
+                "variant sidecar does not exist",
+                Some(&sc_path),
+            ));
+        }
+        Err(e) => return Err(FsError::from_io(&e, &sc_path)),
+    }
+
+    remove_sidecar_file(&sc_path, guard)?;
+
+    if let (Some(mut index), _) = read_folder_index(dir, guard)
+        && index.items.remove(&sc_name).is_some()
+    {
+        if index.is_empty() {
+            remove_sidecar_file(&index_path, guard)?;
+        } else {
+            let idx_bytes = sidecar::to_pretty_json(&index)?;
+            write_sidecar_bytes(&index_path, &idx_bytes, guard)?;
+        }
+    }
+    Ok(())
 }
 
 /// Applies `patch` to one or more items, serialised per folder (A48, A51, A61).
@@ -585,5 +868,75 @@ mod tests {
         assert_eq!(idx.items["b.jpg"].rating, 2);
         assert_eq!(idx.items["c.jpg"].rating, 3);
         assert_eq!(idx.items["d.jpg"].rating, 4);
+    }
+
+    #[test]
+    fn variant_lifecycle_never_reuses_deleted_numbers_or_touches_original() {
+        let (_tmp, lib, guard) = setup(&["DSC01510.ARW"]);
+        let locks = FolderLocks::default();
+        let photo = lib.join("DSC01510.ARW");
+
+        // Create 01
+        let (v1, sc1) =
+            create_variant(&locks, &photo, None, false, Some("S/W 16:9".into()), &guard).unwrap();
+        assert_eq!(v1, "01");
+        assert_eq!(sc1.label.as_deref(), Some("S/W 16:9"));
+        assert!(lib.join("DSC01510.ARW.01.json").is_file());
+        assert!(lib.join(FOLDER_INDEX_NAME).is_file());
+
+        // Tag 01, then duplicate 01 -> 02 inherits tags
+        let v1_id = scan::variant_id(&photo, "01");
+        let t1 = TagTarget::for_item(photo.clone(), v1_id.clone(), Some("01")).unwrap();
+        set_tags(
+            &locks,
+            &[t1],
+            &PhotoTagsPatch {
+                rating: Some(5),
+                color: Some(Some(ColorLabel::Blue)),
+                rejected: None,
+            },
+            &guard,
+        )
+        .unwrap();
+
+        let (v2, sc2) = create_variant(
+            &locks,
+            &photo,
+            Some("01"),
+            true,
+            Some("Warm".into()),
+            &guard,
+        )
+        .unwrap();
+        assert_eq!(v2, "02");
+        assert_eq!(sc2.tags.as_ref().unwrap().rating, 5);
+        assert_eq!(sc2.tags.as_ref().unwrap().color, Some(ColorLabel::Blue));
+
+        // Rename 01
+        let renamed =
+            rename_variant(&locks, &photo, "01", &v1_id, Some("Mono".into()), &guard).unwrap();
+        assert_eq!(renamed.variant_label.as_deref(), Some("Mono"));
+        assert_eq!(renamed.tags.rating, 5);
+
+        // Delete 01 -> next created variant is 03 (max + 1, not 01!)
+        delete_variant(&locks, &photo, "01", &guard).unwrap();
+        assert!(!lib.join("DSC01510.ARW.01.json").exists());
+        let (v3, _) = create_variant(&locks, &photo, None, false, None, &guard).unwrap();
+        assert_eq!(v3, "03");
+
+        // Deleting a non-variant id fails hard
+        assert_eq!(
+            delete_variant(&locks, &photo, "", &guard).unwrap_err().code,
+            FsErrorCode::UnknownVariant
+        );
+        assert_eq!(
+            delete_variant(&locks, &photo, "99", &guard)
+                .unwrap_err()
+                .code,
+            FsErrorCode::UnknownVariant
+        );
+
+        // Original is completely untouched
+        assert_eq!(fs::read(&photo).unwrap(), b"original-photo-bytes");
     }
 }

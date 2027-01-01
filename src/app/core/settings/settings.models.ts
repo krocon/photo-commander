@@ -25,6 +25,8 @@ export interface SettingsValues {
   'grid.badges': boolean;
   /** Ratings, colour labels and rejected badges on grid tiles. */
   'grid.tagBadges': boolean;
+  /** Collapse variants of the same photo onto one stacked tile (E25). */
+  'grid.stackVariants': boolean;
   /** Tiles for the folders in a folder. */
   'grid.folders': boolean;
   /** Advance to the next photo automatically after tagging (E22). */

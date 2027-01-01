@@ -8,6 +8,7 @@ import { SettingsStore } from '../../core/settings/settings.store';
 import { LibraryStore } from '../library/library.store';
 import { ContextMenuService } from '../menus/context-menu.service';
 import { PhotosStore } from '../photos/photos.store';
+import { SelectionStore } from '../photos/selection.store';
 import { ViewActions } from '../shell/view-actions';
 import { ViewerStore } from '../viewer/viewer.store';
 import { JustifiedTiles, LEARN_MS } from './justified-tiles';
@@ -144,6 +145,49 @@ describe('PhotoGrid with justified rows', () => {
     const tiles = part(JustifiedTiles) as unknown as { onActivated(e: object): void };
     tiles.onActivated({ originalEvent: { target: img } });
     expect(TestBed.inject(ViewerStore).open()).toBe(true);
+  });
+
+  it('supports Mod+Click, Shift+Click, Shift+Arrow and plain click multi-select in justified rows', async () => {
+    const list = photos(8);
+    await openWith(api.photos, list);
+    await settle();
+    const selection = TestBed.inject(SelectionStore);
+
+    // Plain click sets cursor and anchor
+    tile(list[1].id)!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    await settle();
+    expect(selection.count()).toBe(0);
+    expect(selection.anchorId()).toBe(list[1].id);
+
+    // Shift+Click selects inclusive range
+    tile(list[4].id)!.dispatchEvent(new MouseEvent('click', { bubbles: true, shiftKey: true }));
+    await settle();
+    expect([...selection.selectedIds()]).toEqual(list.slice(1, 5).map((p) => p.id));
+    expect(el().querySelectorAll('.pc-tile.is-selected')).toHaveLength(4);
+
+    // Mod+Click toggles a single item off
+    tile(list[2].id)!.dispatchEvent(new MouseEvent('click', { bubbles: true, ctrlKey: true }));
+    await settle();
+    expect(selection.isSelected(list[2].id)).toBe(false);
+    expect(selection.count()).toBe(3);
+
+    // Plain click clears selection
+    tile(list[0].id)!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    await settle();
+    expect(selection.count()).toBe(0);
+
+    // Shift+ArrowRight extends selection
+    const host = part(JustifiedTiles).tableApi()!.getTableScope().hostElement;
+    host.dispatchEvent(
+      new KeyboardEvent('keydown', {
+        key: 'ArrowRight',
+        shiftKey: true,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+    await settle();
+    expect([...selection.selectedIds()]).toEqual([list[0].id, list[1].id]);
   });
 
   it('opens the folder whose tile was activated', async () => {

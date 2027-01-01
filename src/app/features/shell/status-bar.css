@@ -31,6 +31,27 @@ p {
   color: var(--color-accent);
 }
 
+.selection {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 0 var(--space-1) 0 var(--space-2);
+  border-radius: var(--radius);
+  background: var(--pc-selected-bg);
+  color: var(--color-text);
+}
+
+.selection-count {
+  font-weight: 600;
+}
+
+.clear-selection {
+  height: calc(var(--statusbar-height) - var(--space-2));
+  padding: 0 var(--space-2);
+  color: var(--color-text);
+  font-size: var(--font-size-small);
+}
+
 .warning {
   display: flex;
   align-items: center;

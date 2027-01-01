@@ -23,14 +23,33 @@ export function photo(name: string, extra: Partial<PhotoEntry> = {}): PhotoEntry
     : ext === 'JPG'
       ? 'jpeg'
       : (ext.toLowerCase() as PhotoFormat);
+  const id = extra.id ?? `id-${name}`;
   return {
-    id: `id-${name}`,
+    id,
+    sourceId: extra.sourceId ?? id,
+    variant: null,
     name,
     rel: name,
     ext,
     format,
     size: 1000,
     modifiedMs: 1_700_000_000_000,
+    ...extra,
+  };
+}
+
+/** Development variant of `base` (`"01"`, `"02"`, …). */
+export function variantPhoto(
+  base: PhotoEntry,
+  variant: string,
+  extra: Partial<PhotoEntry> = {},
+): PhotoEntry {
+  const id = extra.id ?? `${base.sourceId}.v${variant}`;
+  return {
+    ...base,
+    id,
+    sourceId: base.sourceId,
+    variant,
     ...extra,
   };
 }

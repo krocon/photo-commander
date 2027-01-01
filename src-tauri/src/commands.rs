@@ -17,8 +17,8 @@ use crate::keymap_file::KeymapOverrides;
 use crate::library::Roots;
 use crate::listener::Listener;
 use crate::model::{
-    AppInfo, CacheKind, CacheUsage, FolderListing, ItemState, LibraryState, MetaEvent,
-    OpenedFolder, PhotoInfo, PhotoTagsPatch, ScanEvent,
+    AppInfo, CacheKind, CacheUsage, CreatedVariant, FolderListing, ItemState, LibraryState,
+    MetaEvent, OpenedFolder, PhotoInfo, PhotoTagsPatch, ScanEvent,
 };
 use crate::settings::{LoadedSettings, SettingsWarning};
 use crate::streams::{Alive, Streams};
@@ -221,6 +221,42 @@ pub async fn set_tags(
     blocking(move || core(&app)?.set_tags(&scan_id, &photo_ids, patch)).await
 }
 
+/// Creates a new development variant (`<photo>.<nn>.json`).
+#[tauri::command]
+pub async fn create_variant(
+    app: AppHandle,
+    scan_id: String,
+    source_photo_id: String,
+    from_photo_id: Option<String>,
+    label: Option<String>,
+) -> Result<CreatedVariant, FsError> {
+    blocking(move || {
+        core(&app)?.create_variant(&scan_id, &source_photo_id, from_photo_id.as_deref(), label)
+    })
+    .await
+}
+
+/// Renames a development variant (`label`).
+#[tauri::command]
+pub async fn rename_variant(
+    app: AppHandle,
+    scan_id: String,
+    photo_id: String,
+    label: Option<String>,
+) -> Result<ItemState, FsError> {
+    blocking(move || core(&app)?.rename_variant(&scan_id, &photo_id, label)).await
+}
+
+/// Deletes a development variant sidecar (`<photo>.<nn>.json`); never touches originals.
+#[tauri::command]
+pub async fn delete_variant(
+    app: AppHandle,
+    scan_id: String,
+    photo_id: String,
+) -> Result<(), FsError> {
+    blocking(move || core(&app)?.delete_variant(&scan_id, &photo_id)).await
+}
+
 /// Shows a listed photo in Finder / Explorer / the file manager.
 #[tauri::command]
 pub async fn reveal_photo(
@@ -407,6 +443,6 @@ mod command_rules {
                 count += 1;
             }
         }
-        assert_eq!(count, 24);
+        assert_eq!(count, 27);
     }
 }

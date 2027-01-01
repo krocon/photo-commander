@@ -13,15 +13,15 @@ use crate::library::{self, Library, Roots};
 use crate::listener::lock;
 use crate::meta_hub::{MetaHub, MetaListener};
 use crate::model::{
-    CacheKind, CacheUsage, FolderListing, FolderNode, ItemState, LibraryState, OpenedFolder,
-    PhotoInfo, PhotoTagsPatch,
+    CacheKind, CacheUsage, CreatedVariant, FolderListing, FolderNode, ItemState, LibraryState,
+    OpenedFolder, PhotoEntry, PhotoInfo, PhotoTagsPatch,
 };
 use crate::photo_file::PhotoFile;
 use crate::photo_registry::PhotoRegistry;
 use crate::scan_hub::{ScanHub, ScanListener, Target};
 use crate::settings::{self, LoadedSettings, SettingsWarning};
 use crate::sidecar_store::{self, FolderLocks, TagTarget};
-use crate::{folders, opener, paths, scan_cache, settings_export};
+use crate::{folders, opener, paths, scan, scan_cache, settings_export};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -202,29 +202,158 @@ impl AppCore {
         Ok(info)
     }
 
-    /// Updates rating, colour label and/or rejected flag for one or more listed photos (A46–A51).
+    /// Updates rating, colour label and/or rejected flag for one or more listed photos or variants
+    /// (A46–A51).
     pub fn set_tags(
         &self,
         scan_id: &str,
         photo_ids: &[String],
         patch: PhotoTagsPatch,
     ) -> Result<Vec<ItemState>, FsError> {
-        if !self.writable {
-            return Err(FsError::new(
-                FsErrorCode::ReadOnly,
-                "writing sidecars is disabled in read-only mode",
-                None,
-            ));
-        }
+        self.require_writable()?;
         if photo_ids.is_empty() {
             return Ok(Vec::new());
         }
         let mut targets = Vec::with_capacity(photo_ids.len());
         for id in photo_ids {
             let source = self.registry.source(scan_id, id)?;
-            targets.push(TagTarget::base(source.path, id.clone())?);
+            targets.push(TagTarget::for_item(
+                source.path,
+                id.clone(),
+                source.variant.as_deref(),
+            )?);
         }
         sidecar_store::set_tags(&self.folder_locks, &targets, &patch, &self.library.guard())
+    }
+
+    /// Creates a new development variant (`<photo>.<nn>.json`) and registers it immediately in the
+    /// open scan (A49, E24). Never touches the original photo.
+    pub fn create_variant(
+        &self,
+        scan_id: &str,
+        source_photo_id: &str,
+        from_photo_id: Option<&str>,
+        label: Option<String>,
+    ) -> Result<CreatedVariant, FsError> {
+        self.require_writable()?;
+        let base = self.registry.entry(scan_id, source_photo_id)?;
+        let (copy_from, from_variant) = match from_photo_id {
+            Some(from_id) => {
+                let src = self.registry.entry(scan_id, from_id)?;
+                if src.source_id != base.source_id {
+                    return Err(FsError::new(
+                        FsErrorCode::InvalidPath,
+                        "source and template photo must share the same original",
+                        None,
+                    ));
+                }
+                (true, src.variant)
+            }
+            None => (false, None),
+        };
+        let (nn, sc) = sidecar_store::create_variant(
+            &self.folder_locks,
+            &base.path,
+            from_variant.as_deref(),
+            copy_from,
+            label,
+            &self.library.guard(),
+        )?;
+        let id = scan::variant_id(&base.path, &nn);
+        let name = base
+            .path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or_default()
+            .to_owned();
+        let ext = scan::format_of(&name).map(|(_, e)| e).unwrap_or_default();
+        let edit_hash = sc.edit_hash();
+        let entry = PhotoEntry {
+            id: id.clone(),
+            source_id: base.source_id,
+            variant: Some(nn),
+            variant_label: sc.label.clone(),
+            name,
+            rel: base.rel,
+            ext,
+            format: base.format,
+            size: base.size,
+            modified_ms: base.modified_ms,
+            edit_hash: edit_hash.clone(),
+        };
+        self.registry.add(scan_id, std::slice::from_ref(&entry));
+        let state = ItemState {
+            id,
+            tags: sc
+                .tags
+                .as_ref()
+                .map(|t| t.to_photo_tags())
+                .unwrap_or_default(),
+            edit_hash,
+            op_count: sc.active_op_count(),
+            variant_label: sc.label,
+        };
+        Ok(CreatedVariant { entry, state })
+    }
+
+    /// Renames a development variant (`label` in `<photo>.<nn>.json` and `.photo-commander.json`).
+    pub fn rename_variant(
+        &self,
+        scan_id: &str,
+        photo_id: &str,
+        label: Option<String>,
+    ) -> Result<ItemState, FsError> {
+        self.require_writable()?;
+        let entry = self.registry.entry(scan_id, photo_id)?;
+        let Some(variant) = entry.variant else {
+            return Err(FsError::new(
+                FsErrorCode::UnknownVariant,
+                "only development variants can be renamed",
+                None,
+            ));
+        };
+        sidecar_store::rename_variant(
+            &self.folder_locks,
+            &entry.path,
+            &variant,
+            &entry.id,
+            label,
+            &self.library.guard(),
+        )
+    }
+
+    /// Deletes ONLY a development variant sidecar (`<photo>.<nn>.json`). Base photos are refused
+    /// unconditionally with `unknown_variant`.
+    pub fn delete_variant(&self, scan_id: &str, photo_id: &str) -> Result<(), FsError> {
+        self.require_writable()?;
+        let entry = self.registry.entry(scan_id, photo_id)?;
+        let Some(variant) = entry.variant else {
+            return Err(FsError::new(
+                FsErrorCode::UnknownVariant,
+                "cannot delete original photo; only development variants can be deleted",
+                None,
+            ));
+        };
+        sidecar_store::delete_variant(
+            &self.folder_locks,
+            &entry.path,
+            &variant,
+            &self.library.guard(),
+        )?;
+        self.registry.remove(scan_id, photo_id);
+        Ok(())
+    }
+
+    fn require_writable(&self) -> Result<(), FsError> {
+        if self.writable {
+            Ok(())
+        } else {
+            Err(FsError::new(
+                FsErrorCode::ReadOnly,
+                "writing sidecars is disabled in read-only mode",
+                None,
+            ))
+        }
     }
 
     /// The file of a listed photo, to be handed to another program.
@@ -416,15 +545,32 @@ mod tests {
         let (opened, events) =
             events(|l| core.open_folder(folder.to_str().unwrap(), true, l).unwrap());
         assert!(matches!(events.last(), Some(ScanEvent::Done { .. })));
-        let photos = events
-            .into_iter()
-            .filter_map(|e| match e {
-                ScanEvent::Batch { photos } | ScanEvent::Cached { photos, .. } => Some(photos),
-                _ => None,
-            })
-            .flatten()
-            .collect();
-        (opened, photos)
+        let mut by_id: BTreeMap<String, PhotoEntry> = BTreeMap::new();
+        for e in events {
+            match e {
+                ScanEvent::Batch { photos }
+                | ScanEvent::Cached { photos, .. }
+                | ScanEvent::CachedMore { photos, .. } => {
+                    for p in photos {
+                        by_id.insert(p.id.clone(), p);
+                    }
+                }
+                ScanEvent::Diff {
+                    added,
+                    removed,
+                    changed,
+                } => {
+                    for id in removed {
+                        by_id.remove(&id);
+                    }
+                    for p in added.into_iter().chain(changed) {
+                        by_id.insert(p.id.clone(), p);
+                    }
+                }
+                _ => {}
+            }
+        }
+        (opened, by_id.into_values().collect())
     }
 
     fn status(core: &AppCore, kind: ImageKind, url: &str) -> u16 {
@@ -832,5 +978,103 @@ mod tests {
         assert_eq!(states.len(), 1);
         assert_eq!(states[0].tags.rating, 3);
         assert_eq!(states[0].tags.color, Some(crate::model::ColorLabel::Yellow));
+    }
+
+    #[test]
+    fn variant_lifecycle_and_orphaned_variant_safety() {
+        let f = fixture(&["a.jpg"]);
+        // Orphaned variant without original must be safely ignored, never deleted
+        let orphan = f.lib.join("missing.jpg.01.json");
+        fs::write(
+            &orphan,
+            r#"{"format":"photo-commander-sidecar","version":1,"source":"missing.jpg","variant":"01","ops":[]}"#,
+        )
+        .unwrap();
+        let orig_before = photo_snapshot(&f.lib);
+
+        // Read-only rejects create/rename/delete
+        let ro = f.server_with_writable(false);
+        let (opened, photos) = scan(&ro, &f.lib);
+        assert_eq!(photos.len(), 1, "orphan not listed");
+        assert!(orphan.is_file(), "orphan never deleted");
+        let base_id = photos[0].id.clone();
+        assert_eq!(
+            ro.create_variant(&opened.scan_id, &base_id, None, None)
+                .unwrap_err()
+                .code,
+            FsErrorCode::ReadOnly
+        );
+
+        // Writable lifecycle: create, tag, duplicate, rename, delete
+        let rw = f.server_with_writable(true);
+        let (opened, photos) = scan(&rw, &f.lib);
+        let base_id = photos[0].id.clone();
+        let v1 = rw
+            .create_variant(&opened.scan_id, &base_id, None, Some("S/W".into()))
+            .unwrap();
+        assert_eq!(v1.entry.variant.as_deref(), Some("01"));
+        assert_eq!(v1.entry.source_id, base_id);
+        assert_eq!(v1.entry.variant_label.as_deref(), Some("S/W"));
+        // Image serving works immediately without rescan
+        assert_ne!(
+            status(
+                &rw,
+                ImageKind::Thumb,
+                &format!("{}.{}.256", opened.scan_id, v1.entry.id)
+            ),
+            404
+        );
+
+        // Tag variant + duplicate it
+        rw.set_tags(
+            &opened.scan_id,
+            std::slice::from_ref(&v1.entry.id),
+            PhotoTagsPatch {
+                rating: Some(5),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let v2 = rw
+            .create_variant(
+                &opened.scan_id,
+                &base_id,
+                Some(&v1.entry.id),
+                Some("Crop".into()),
+            )
+            .unwrap();
+        assert_eq!(v2.entry.variant.as_deref(), Some("02"));
+        assert_eq!(v2.state.tags.rating, 5);
+
+        // Rescan sees base + 2 variants, while folder counts still report 1 original photo
+        let (_, rescanned) = scan(&rw, &f.lib);
+        assert_eq!(rescanned.len(), 3);
+        assert_eq!(
+            rw.list_folders(None).unwrap().folders[0].photos,
+            Some(1),
+            "tree counts reflect original photos"
+        );
+
+        // Rename & delete variant; deleting base photo fails hard
+        let renamed = rw
+            .rename_variant(&opened.scan_id, &v1.entry.id, Some("B&W".into()))
+            .unwrap();
+        assert_eq!(renamed.variant_label.as_deref(), Some("B&W"));
+        assert_eq!(
+            rw.delete_variant(&opened.scan_id, &base_id)
+                .unwrap_err()
+                .code,
+            FsErrorCode::UnknownVariant
+        );
+        rw.delete_variant(&opened.scan_id, &v1.entry.id).unwrap();
+        assert!(!f.lib.join("a.jpg.01.json").exists());
+        assert_eq!(
+            rw.photo_info(&opened.scan_id, &v1.entry.id)
+                .unwrap_err()
+                .code,
+            FsErrorCode::UnknownPhoto
+        );
+
+        assert_eq!(photo_snapshot(&f.lib), orig_before);
     }
 }

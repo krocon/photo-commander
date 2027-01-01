@@ -50,6 +50,64 @@ pub fn is_valid_variant_id(s: &str) -> bool {
     (2..=4).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_digit())
 }
 
+/// Validates and trims an optional human-readable variant label (max [`MAX_LABEL_LEN`] chars, no
+/// control characters). Empty/whitespace-only labels become `None`.
+pub fn validate_label(raw: Option<String>) -> Result<Option<String>, FsError> {
+    let Some(raw) = raw else {
+        return Ok(None);
+    };
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Ok(None);
+    }
+    if trimmed.chars().count() > MAX_LABEL_LEN || trimmed.chars().any(char::is_control) {
+        return Err(FsError::new(
+            FsErrorCode::InvalidSidecar,
+            format!("label must be at most {MAX_LABEL_LEN} printable characters"),
+            None,
+        ));
+    }
+    Ok(Some(trimmed.to_owned()))
+}
+
+/// File name of a photo or variant sidecar (`<photo>.json` or `<photo>.<nn>.json`).
+pub fn sidecar_filename(photo_name: &str, variant: Option<&str>) -> String {
+    match variant {
+        Some(v) => format!("{photo_name}.{v}.json"),
+        None => format!("{photo_name}.json"),
+    }
+}
+
+/// Key inside `.photo-commander.json` (`<photo>` for base, `<photo>.<nn>.json` for variant).
+pub fn index_key(photo_name: &str, variant: Option<&str>) -> String {
+    match variant {
+        Some(v) => format!("{photo_name}.{v}.json"),
+        None => photo_name.to_owned(),
+    }
+}
+
+/// Deterministic next variant id: `max(existing) + 1`, formatted with at least 2 digits
+/// (`"01"`, `"02"`, ..., `"99"`, `"100"`), so deleted lower numbers are never confusingly reused.
+pub fn next_variant_id<S: AsRef<str>>(existing: &[S]) -> Result<String, FsError> {
+    let max = existing
+        .iter()
+        .filter_map(|s| {
+            let s = s.as_ref();
+            is_valid_variant_id(s).then(|| s.parse::<u32>().ok())?
+        })
+        .max()
+        .unwrap_or(0);
+    let next = max + 1;
+    if next > 9999 {
+        return Err(FsError::new(
+            FsErrorCode::InvalidSidecar,
+            "maximum number of variants reached for this photo",
+            None,
+        ));
+    }
+    Ok(format!("{next:02}"))
+}
+
 /// Classifies a file name inside a photo folder as a base or variant sidecar.
 pub fn sidecar_kind(name: &str) -> Option<SidecarKind> {
     let rest = name.strip_suffix(".json")?;
@@ -698,5 +756,30 @@ mod tests {
         assert_eq!(h1.len(), 12);
         let h2 = canonical_edit_hash(&[op("1", true), op("2", false)]).unwrap();
         assert_eq!(h1, h2);
+    }
+
+    #[test]
+    fn next_variant_id_increments_from_max_and_validates_labels() {
+        assert_eq!(next_variant_id::<&str>(&[]).unwrap(), "01");
+        assert_eq!(next_variant_id(&["01"]).unwrap(), "02");
+        assert_eq!(next_variant_id(&["02"]).unwrap(), "03");
+        assert_eq!(next_variant_id(&["01", "05"]).unwrap(), "06");
+        assert_eq!(next_variant_id(&["99"]).unwrap(), "100");
+        assert_eq!(validate_label(None).unwrap(), None);
+        assert_eq!(validate_label(Some("   ".into())).unwrap(), None);
+        assert_eq!(
+            validate_label(Some(" S/W 16:9 ".into())).unwrap(),
+            Some("S/W 16:9".into())
+        );
+        assert_eq!(
+            validate_label(Some("a".repeat(MAX_LABEL_LEN + 1)))
+                .unwrap_err()
+                .code,
+            FsErrorCode::InvalidSidecar
+        );
+        assert_eq!(
+            validate_label(Some("bad\nline".into())).unwrap_err().code,
+            FsErrorCode::InvalidSidecar
+        );
     }
 }

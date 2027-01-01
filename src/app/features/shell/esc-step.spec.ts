@@ -7,6 +7,7 @@ const NOTHING: EscState = {
   fullscreen: false,
   overlay: false,
   focusMode: false,
+  hasSelection: false,
   filtered: false,
 };
 
@@ -16,23 +17,43 @@ function steps(state: Partial<EscState>): string[] {
   const out: string[] = [];
   for (let step = escStep(s); step; step = escStep(s)) {
     out.push(step);
-    const done = { fit: 'zoomed', filter: 'filtered' } as Record<string, keyof EscState>;
+    const done = {
+      fit: 'zoomed',
+      clearSelection: 'hasSelection',
+      filter: 'filtered',
+    } as Record<string, keyof EscState>;
     Object.assign(s, { [done[step] ?? step]: false });
   }
   return out;
 }
 
 describe('escStep', () => {
-  it('goes back one step per press: zoom, full screen, large view, filter', () => {
-    const all = { viewer: true, zoomed: true, fullscreen: true, filtered: true };
-    expect(steps(all)).toEqual(['fit', 'fullscreen', 'viewer', 'filter']);
+  it('goes back one step per press: zoom, full screen, large view, selection, filter', () => {
+    const all = {
+      viewer: true,
+      zoomed: true,
+      fullscreen: true,
+      hasSelection: true,
+      filtered: true,
+    };
+    expect(steps(all)).toEqual(['fit', 'fullscreen', 'viewer', 'clearSelection', 'filter']);
     // a browser leaves its full screen first (E8)
-    expect(steps({ ...all, host: 'web' })).toEqual(['fullscreen', 'fit', 'viewer', 'filter']);
+    expect(steps({ ...all, host: 'web' })).toEqual([
+      'fullscreen',
+      'fit',
+      'viewer',
+      'clearSelection',
+      'filter',
+    ]);
   });
 
   it('closes a panel that lies over everything first and shows hidden panels again', () => {
     expect(steps({ overlay: true, viewer: true })).toEqual(['overlay', 'viewer']);
-    expect(steps({ focusMode: true, filtered: true })).toEqual(['focusMode', 'filter']);
+    expect(steps({ focusMode: true, hasSelection: true, filtered: true })).toEqual([
+      'focusMode',
+      'clearSelection',
+      'filter',
+    ]);
     expect(steps({})).toEqual([]);
   });
 });

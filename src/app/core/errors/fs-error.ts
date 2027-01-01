@@ -22,6 +22,8 @@ const BACKEND_CODES = [
   'invalid_settings',
   'read_only',
   'invalid_sidecar',
+  'unknown_variant',
+  'variant_exists',
 ] as const;
 
 export type FsErrorCode =

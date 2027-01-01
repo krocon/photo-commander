@@ -1,5 +1,13 @@
 <footer [attr.aria-label]="t.status">
   <p class="item" [title]="item()">{{ item() }}</p>
+  @if (selectionText()) {
+    <div class="selection">
+      <span class="selection-count">{{ selectionText() }}</span>
+      <button type="button" class="btn quiet clear-selection" (click)="clearSelection()">
+        {{ t.clearSelection }}
+      </button>
+    </div>
+  }
   @if (hits()) {
     <p class="hits">{{ hits() }}</p>
   }

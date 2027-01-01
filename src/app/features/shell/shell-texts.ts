@@ -44,6 +44,8 @@ const EN = {
   px: (n: number) => `${n} px`,
   folderRead: (name: string, photos: string) => `${name}: ${photos}`,
   position: (at: number, of: number) => `[${num(at)}/${num(of)}]`,
+  selected: (count: number, total: number) => `${num(count)} of ${num(total)} selected`,
+  clearSelection: 'Clear selection',
 } as const;
 
 export type ShellTextsEn = typeof EN;

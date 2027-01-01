@@ -95,6 +95,7 @@ export const ACTIONS: readonly ActionDef[] = [
   view('view.fit', 'Tiles: fit or fill'),
   view('view.names', 'File names'),
   view('view.badges', 'Format badges'),
+  view('grid.stackVariants', 'Stack variants'),
   view('view.folders', 'Subfolder tiles'),
   // which photos, in which order
   photos('photos.filter', 'Search'),
@@ -140,7 +141,14 @@ export const ACTIONS: readonly ActionDef[] = [
   grid('grid.pages', 'One page up or down', { ...quiet, builtin: ['PageUp', 'PageDown'] }),
   grid('grid.open', 'Open photo or folder', { ...quiet, builtin: ['Enter', 'Space'] }),
   grid('grid.menu', 'Context menu', quiet),
+  grid('photos.selectAll', 'Select all photos'),
+  grid('photos.clearSelection', 'Clear selection'),
+  grid('photos.toggleSelect', 'Toggle photo selection', quiet),
   // the photo with the focus; also in the large view
+  photo('photo.createVariant', 'New development (variant)'),
+  photo('photo.duplicateVariant', 'Duplicate development'),
+  photo('photo.renameVariant', 'Rename variant…'),
+  photo('photo.deleteVariant', 'Delete variant…'),
   photo('photo.download', 'Download original'),
   photo('photo.reveal', revealText()),
   photo('photo.openExternal', 'Open with default app'),

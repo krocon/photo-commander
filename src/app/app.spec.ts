@@ -6,6 +6,7 @@ import { ActionService } from './core/actions/action.service';
 import { BackendStatus } from './core/backend/backend-status';
 import { LayoutStore } from './features/shell/layout.store';
 import { PhotosStore } from './features/photos/photos.store';
+import { SelectionStore } from './features/photos/selection.store';
 import { ViewerStore } from './features/viewer/viewer.store';
 import { DialogService } from './shared/dialog/dialog.service';
 
@@ -124,5 +125,36 @@ describe('App', () => {
     }
     await press('Escape');
     expect(el('app-toolbar')).not.toBeNull();
+  });
+
+  it('supports keyboard Mod+A select all, batch tagging, Esc clear selection, V stack toggle and Mod+Shift+N variant', async () => {
+    const selection = TestBed.inject(SelectionStore);
+    store.setCursor('id-IMG_0001.jpg');
+    await settle();
+
+    // Mod+A in grid selects all 12 visible photos (never folder tiles)
+    await press('a', { metaKey: true });
+    expect(selection.count()).toBe(12);
+    expect(el('app-status-bar')?.textContent).toContain('12 of 12 selected');
+
+    // Batch-rating all 12 photos via keyboard shortcut 5
+    await press('5');
+    expect(api.sidecar.calls.at(-1)?.photoIds).toHaveLength(12);
+    expect(el('app-notices')?.textContent).toContain('12 photos rated 5 stars.');
+
+    // Esc clears selection
+    await press('Escape');
+    expect(selection.count()).toBe(0);
+
+    // Mod+Shift+N creates a development variant for the cursor photo
+    await press('N', { metaKey: true, shiftKey: true });
+    expect(store.total()).toBe(13);
+    expect(store.currentPhoto()?.variant).toBe('01');
+
+    // V toggles variant stacking
+    await press('v');
+    expect(store.visible()).toHaveLength(12);
+    await press('v');
+    expect(store.visible()).toHaveLength(13);
   });
 });

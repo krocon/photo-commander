@@ -32,6 +32,7 @@ const EN = {
     'grid.names': 'File names below the photos',
     'grid.badges': 'Mark formats other than JPEG',
     'grid.tagBadges': 'Show ratings, colours and rejected mark',
+    'grid.stackVariants': 'Stack variants on their original',
     'grid.folders': 'Show subfolders as tiles',
     'tagging.autoAdvance': 'Move to next photo after tagging',
     'viewer.filmstrip': 'Filmstrip',
@@ -48,6 +49,7 @@ const EN = {
     'grid.justified':
       'Every photo in its own shape, all of a row equally high. The sizes are read from the files once.',
     'grid.fit': 'Only for even tiles.',
+    'grid.stackVariants': 'Collapse multiple developments of a photo into one tile with a counter.',
     'grid.folders': 'Not while subfolders are included.',
     'tagging.autoAdvance': 'With Shift it always moves on, even when this is off.',
     'cache.thumbsGiB': 'The oldest go first when the limit is reached.',

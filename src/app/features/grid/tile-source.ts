@@ -5,6 +5,7 @@ import { PhotoEntry } from '../../core/photos/photos.models';
 import { SettingsStore } from '../../core/settings/settings.store';
 import { FolderCache } from '../library/folder-cache';
 import { PhotosStore } from '../photos/photos.store';
+import { SelectionStore } from '../photos/selection.store';
 import { GRID_TEXTS } from './grid-texts';
 import { TileContext } from './tile-renderer';
 import { TileRetries } from './tile-retries';
@@ -16,6 +17,7 @@ import { TileRetries } from './tile-retries';
 @Injectable()
 export class TileSource {
   private readonly store = inject(PhotosStore);
+  private readonly selection = inject(SelectionStore);
   private readonly images = inject(ImagesApi);
   private readonly folders = inject(FolderCache);
   private readonly settings = inject(SettingsStore);
@@ -49,6 +51,10 @@ export class TileSource {
       badges: () => untracked(this.settings.values)['grid.badges'],
       tagBadges: () => untracked(this.settings.values)['grid.tagBadges'],
       tags: (photo) => untracked(() => this.store.tagsOf(photo.id)),
+      variantLabel: (photo) => untracked(() => this.store.variantLabelOf(photo)),
+      stack: (photo) => untracked(() => this.store.stackOf(photo.id)),
+      selected: (photo) => untracked(() => this.selection.isSelected(photo.id)),
+      toggleStack: (sourceId) => this.store.toggleStack(sourceId),
       count: (folder) => this.count(folder),
     };
   }

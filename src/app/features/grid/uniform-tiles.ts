@@ -23,10 +23,11 @@ import {
 import { SettingsStore } from '../../core/settings/settings.store';
 import { LibraryStore } from '../library/library.store';
 import { GridItem, isPhoto, keyOfItem, PhotosStore } from '../photos/photos.store';
+import { SelectionStore } from '../photos/selection.store';
 import { ViewerStore } from '../viewer/viewer.store';
 import { GridLayout, GridPlace } from './grid-layout';
 import { GRID_TEXTS } from './grid-texts';
-import { TileRenderer } from './tile-renderer';
+import { itemOfTile, TileRenderer } from './tile-renderer';
 import { NAME_HEIGHT, tileRatio } from './tile-size';
 import { TileSource } from './tile-source';
 
@@ -35,16 +36,38 @@ const REFLOW_MS = 150;
 
 /**
  * Only the keys that move and open stay with the table (A29); every other one it knows from
- * spreadsheets (`⌘C`, `⌘A`, `⌘R`, `F2` …) belongs to the app. Without an action the table lets
- * the key pass.
+ * spreadsheets (`⌘C`, `⌘A`, `⌘R`, `F2`, `Shift+Arrow*`, `⌘Space` …) belongs to the app. Without
+ * an action the table lets the key pass.
  */
 const NOT_THE_TABLES = ['ctrl', 'meta']
   .flatMap((mod) =>
-    ['a', 'shift+a', 'c', 'd', 'r', 'x', '-', 'num_add', 'num_subtract', 'alt+up', 'alt+down'].map(
-      (key) => `${mod}+${key}`,
-    ),
+    [
+      'a',
+      'shift+a',
+      'c',
+      'd',
+      'r',
+      'x',
+      'space',
+      'shift+n',
+      '-',
+      'num_add',
+      'num_subtract',
+      'alt+up',
+      'alt+down',
+    ].map((key) => `${mod}+${key}`),
   )
-  .concat('f2');
+  .concat(
+    'f2',
+    'shift+arrowup',
+    'shift+arrowdown',
+    'shift+arrowleft',
+    'shift+arrowright',
+    'shift+home',
+    'shift+end',
+    'shift+pageup',
+    'shift+pagedown',
+  );
 const TABLE_KEYS = {
   ...Object.fromEntries(NOT_THE_TABLES.map((chord) => [chord, undefined])),
   space: 'ACTIVATE_CELL',
@@ -73,6 +96,8 @@ const TABLE_KEYS = {
   host: {
     '(wheel)': 'scrolled()',
     '(pointerdown)': 'scrolled()',
+    '(click)': 'onClick($event)',
+    '(keydown)': 'onKey($event)',
   },
 })
 export class UniformTiles implements GridLayout {
@@ -80,6 +105,7 @@ export class UniformTiles implements GridLayout {
   readonly start = input<GridPlace | null>(null);
 
   private readonly store = inject(PhotosStore);
+  private readonly selection = inject(SelectionStore);
   private readonly library = inject(LibraryStore);
   private readonly viewer = inject(ViewerStore);
   private readonly settings = inject(SettingsStore);
@@ -97,6 +123,8 @@ export class UniformTiles implements GridLayout {
   /** The place taken over from the other layout, until somebody scrolls. */
   private placed: { place: GridPlace; top: number } | null = null;
   private started = false;
+  /** Photo cursor recorded on capture-phase pointerdown, before GuiExpert moves focus. */
+  private pointerAnchor: string | null = null;
 
   private readonly fill = computed(() => {
     const s = this.settings.values();
@@ -108,6 +136,7 @@ export class UniformTiles implements GridLayout {
   });
   protected readonly fit = computed(() => this.settings.values()['grid.fit']);
   private readonly tagBadges = computed(() => this.settings.values()['grid.tagBadges']);
+  private readonly stackVariants = computed(() => this.settings.values()['grid.stackVariants']);
 
   private readonly renderer: TileRenderer = new TileRenderer(
     this.source.context(
@@ -135,6 +164,16 @@ export class UniformTiles implements GridLayout {
 
   constructor() {
     const destroyRef = inject(DestroyRef);
+    // Capture the cursor before GuiExpert's pointerdown moves focus on Shift+Click.
+    const onPointerCapture = () => {
+      this.pointerAnchor = untracked(this.store.currentPhoto)?.id ?? null;
+    };
+    this.host.nativeElement.addEventListener('pointerdown', onPointerCapture, { capture: true });
+    destroyRef.onDestroy(() =>
+      this.host.nativeElement.removeEventListener('pointerdown', onPointerCapture, {
+        capture: true,
+      }),
+    );
     // photos → table
     effect(() => {
       const items = this.store.items();
@@ -173,11 +212,23 @@ export class UniformTiles implements GridLayout {
     effect(() => {
       if (this.source.shown()) untracked(() => this.tableApi()?.repaint());
     });
-    // live tag overlay updates in place without repainting tiles or recreating <img>
+    // live tag & variant label overlay updates in place without repainting tiles or recreating <img>
     effect(() => {
       this.store.statesRead();
       this.tagBadges();
       untracked(() => this.renderer.refreshTags());
+    });
+    // live selection state updates in place without repainting tiles or recreating <img>
+    effect(() => {
+      this.selection.selectedIds();
+      untracked(() => this.renderer.refreshSelection());
+    });
+    // live stack badge updates in place
+    effect(() => {
+      this.stackVariants();
+      this.store.expandedStacks();
+      this.store.visible();
+      untracked(() => this.renderer.refreshStacks());
     });
   }
 
@@ -208,8 +259,71 @@ export class UniformTiles implements GridLayout {
     this.away = true;
   }
 
+  protected onClick(e: MouseEvent): void {
+    if (e.target instanceof Element && e.target.closest('.pc-stack')) return;
+    const fallbackAnchor = this.pointerAnchor ?? untracked(this.store.currentPhoto)?.id ?? null;
+    this.pointerAnchor = null;
+    const item = itemOfTile(e.target);
+    if (!item) return;
+    if (!isPhoto(item)) {
+      if (!e.metaKey && !e.ctrlKey && !e.shiftKey) this.selection.clear();
+      return;
+    }
+    if (e.shiftKey) {
+      this.selection.selectRange(
+        this.store.visible().map((p) => p.id),
+        item.id,
+        fallbackAnchor,
+      );
+    } else if (e.metaKey || e.ctrlKey) {
+      this.selection.toggle(item.id);
+    } else {
+      this.selection.selectOnly(item.id);
+    }
+    this.store.setCursor(item.id);
+  }
+
+  /** Shift+Arrow* / Shift+Home / Shift+End / Shift+Page* extend grid selection (E26). */
+  protected onKey(e: KeyboardEvent): void {
+    if (e.defaultPrevented || !e.shiftKey || e.ctrlKey || e.metaKey || e.altKey) return;
+    const items = this.store.items();
+    const index = this.store.cursorIndex();
+    if (items.length === 0 || index < 0) return;
+    const columns = Math.max(1, this.model.getColumnCount());
+    const pageRows = Math.max(1, (this.tableApi()?.getDisplayedRowCount() ?? 1) - 1);
+    const delta: Record<string, number> = {
+      ArrowLeft: -1,
+      ArrowRight: 1,
+      ArrowUp: -columns,
+      ArrowDown: columns,
+      PageUp: -pageRows * columns,
+      PageDown: pageRows * columns,
+    };
+    let to: number;
+    if (e.key === 'Home') to = 0;
+    else if (e.key === 'End') to = items.length - 1;
+    else if (e.key in delta) to = Math.min(items.length - 1, Math.max(0, index + delta[e.key]));
+    else return;
+
+    e.preventDefault();
+    e.stopPropagation();
+    const prevPhotoId = untracked(this.store.currentPhoto)?.id ?? null;
+    const target = items[to];
+    this.away = false;
+    this.store.setCursor(keyOfItem(target));
+    if (isPhoto(target)) {
+      this.selection.selectRange(
+        this.store.visible().map((p) => p.id),
+        target.id,
+        prevPhotoId,
+      );
+    }
+  }
+
   /** Enter, Space or a double click. */
   protected onActivated(e: GeCellActivateEvent): void {
+    const target = e.originalEvent?.target;
+    if (target instanceof Element && target.closest('.pc-stack')) return;
     const item = e.value as GridItem | undefined;
     if (!item) return;
     if (isPhoto(item)) this.viewer.show(item.id);

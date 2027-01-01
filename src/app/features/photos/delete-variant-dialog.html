@@ -1,0 +1,28 @@
+<app-modal
+  [heading]="st.deleteVariantTitle"
+  width="28rem"
+  dialogRole="alertdialog"
+  describedBy="pc-delete-variant-desc"
+  (closed)="dialogs.close()"
+>
+  <div id="pc-delete-variant-desc" class="body">
+    @if (question()) {
+      <p class="question">{{ question() }}</p>
+    }
+    <p class="reassurance">{{ st.deleteVariantReassurance }}</p>
+  </div>
+  <div class="buttons">
+    <button
+      type="button"
+      class="btn"
+      data-autofocus
+      [disabled]="deleting()"
+      (click)="dialogs.close()"
+    >
+      {{ st.cancel }}
+    </button>
+    <button type="button" class="btn danger" [disabled]="deleting()" (click)="confirm()">
+      {{ st.deleteVariantConfirm }}
+    </button>
+  </div>
+</app-modal>

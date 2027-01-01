@@ -26,4 +26,6 @@ export const GRID_TEXTS_DE: Translation<GridTextsEn> = {
   welcome: 'In welchem Ordner liegen deine Fotos?',
   welcomeHint: 'Photo Commander sieht sie nur an. Es ändert und verschiebt keine Datei.',
   openFolder: 'Ordner öffnen …',
+  expandStack: (total) => `Stapel aufklappen (${num(total)} Elemente)`,
+  collapseStack: (total) => `Stapel zuklappen (${num(total)} Elemente)`,
 };

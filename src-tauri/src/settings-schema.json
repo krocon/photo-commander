@@ -66,6 +66,11 @@
     "default": true,
     "scope": "device"
   },
+  "grid.stackVariants": {
+    "type": "bool",
+    "default": false,
+    "scope": "device"
+  },
   "grid.folders": {
     "type": "bool",
     "default": true,

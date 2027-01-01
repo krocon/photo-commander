@@ -9,6 +9,7 @@
     "Mod+r": "folder.rescan",
     "g": "view.grid",
     "j": "view.justified",
+    "v": "grid.stackVariants",
     "l": "view.loupe",
     "d": "view.loupe",
     "f": "view.fullscreen",
@@ -46,6 +47,7 @@
     "Shift+8": "tag.color.green.advance",
     "Shift+9": "tag.color.blue.advance",
     "Shift+x": "tag.rejected.advance",
+    "Mod+Shift+n": "photo.createVariant",
     "Mod+s": "photo.download",
     "Mod+Shift+r": "photo.reveal",
     "Mod+Shift+o": "photo.openExternal",
@@ -70,6 +72,9 @@
     "ContextMenu": "tree.menu"
   },
   "grid": {
+    "Mod+a": "photos.selectAll",
+    "Mod+d": "photos.clearSelection",
+    "Mod+Space": "photos.toggleSelect",
     "Shift+F10": "grid.menu",
     "ContextMenu": "grid.menu"
   },

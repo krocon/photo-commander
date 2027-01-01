@@ -24,6 +24,8 @@ export const ERROR_TEXTS_DE: Translation<ErrorTextsEn> = {
   invalid_settings: 'Diese Einstellungen sind nicht gültig.',
   read_only: 'Schreibgeschützter Modus: Änderungen können nicht gespeichert werden.',
   invalid_sidecar: 'Die Seitendatei ist beschädigt oder nicht gültig.',
+  unknown_variant: 'Diese Entwicklungsvariante gibt es nicht.',
+  variant_exists: 'Eine Entwicklungsvariante mit dieser Nummer existiert bereits.',
   backend_unavailable: 'Keine Verbindung zu Photo Commander.',
   cancelled: 'Abgebrochen.',
   unknown: 'Etwas ist schiefgegangen.',

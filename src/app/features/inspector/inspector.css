@@ -33,6 +33,47 @@ app-histogram {
   flex: none;
 }
 
+.variant-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-2);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface-2);
+}
+
+.variant-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.variant-pill {
+  align-self: flex-start;
+  padding: 1px 6px;
+  border-radius: 3px;
+  background: var(--pc-variant-bg);
+  color: var(--pc-variant-text);
+  font-size: var(--font-size-small);
+  font-weight: 600;
+}
+
+.variant-summary {
+  overflow-wrap: anywhere;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-small);
+}
+
+.variant-rename {
+  flex: none;
+  padding: 0 var(--space-2);
+  color: var(--color-text);
+  font-size: var(--font-size-small);
+}
+
 .tagging {
   display: flex;
   flex-direction: column;
