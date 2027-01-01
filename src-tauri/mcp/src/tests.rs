@@ -633,13 +633,13 @@ async fn writable_full_e2e_workflow_mid_chain_delete_export_and_original_protect
     assert_eq!(fs::read(fx.lib.join("b.jpg")).unwrap(), orig_b_bytes);
 }
 
-#[cfg(unix)]
 #[tokio::test]
 async fn security_cli_paths_symlinks_overlaps_and_http_guard() {
     let fx = make_fixture();
     let outside = fx.base.join("secret");
     fs::create_dir(&outside).unwrap();
     fs::write(outside.join("priv.jpg"), jpeg_bytes(16, 16, 1, 2, 3)).unwrap();
+    #[cfg(unix)]
     std::os::unix::fs::symlink(&outside, fx.lib.join("escape")).unwrap();
 
     // CLI fail-closed checks
@@ -649,8 +649,9 @@ async fn security_cli_paths_symlinks_overlaps_and_http_guard() {
         parse_args(&["--roots".into(), "relative/path".into()], &env_none).is_err(),
         "relative root fails"
     );
+    let traversal = fx.lib.join("..").join("etc").to_str().unwrap().to_owned();
     assert!(
-        parse_args(&["--roots".into(), "/photos/../etc".into()], &env_none).is_err(),
+        parse_args(&["--roots".into(), traversal], &env_none).is_err(),
         ".. traversal fails"
     );
     // Overlapping config-dir / cache-dir fails (A38)
@@ -669,19 +670,22 @@ async fn security_cli_paths_symlinks_overlaps_and_http_guard() {
     assert!(err.contains("overlap"), "{err}");
 
     // Symlink config-dir hiding overlap also fails
-    let link_cfg = fx.base.join("cfg_link");
-    std::os::unix::fs::symlink(&fx.lib, &link_cfg).unwrap();
-    let err_link = parse_args(
-        &[
-            "--roots".into(),
-            lib_s.clone(),
-            "--config-dir".into(),
-            link_cfg.to_str().unwrap().to_owned(),
-        ],
-        &env_none,
-    )
-    .unwrap_err();
-    assert!(err_link.contains("overlap"), "{err_link}");
+    #[cfg(unix)]
+    {
+        let link_cfg = fx.base.join("cfg_link");
+        std::os::unix::fs::symlink(&fx.lib, &link_cfg).unwrap();
+        let err_link = parse_args(
+            &[
+                "--roots".into(),
+                lib_s.clone(),
+                "--config-dir".into(),
+                link_cfg.to_str().unwrap().to_owned(),
+            ],
+            &env_none,
+        )
+        .unwrap_err();
+        assert!(err_link.contains("overlap"), "{err_link}");
+    }
 
     // Valid env-based config defaults to read-only stdio
     let mut env: HashMap<String, String> = HashMap::new();
@@ -707,13 +711,16 @@ async fn security_cli_paths_symlinks_overlaps_and_http_guard() {
     assert_eq!(outside_res["isError"], true);
     assert_eq!(outside_res["structuredContent"]["code"], "outside_library");
 
-    let symlink_res = mcp
-        .call_tool(
-            "list_photos",
-            json!({ "folder": fx.lib.join("escape").to_str().unwrap() }),
-        )
-        .await;
-    assert_eq!(symlink_res["isError"], true);
+    #[cfg(unix)]
+    {
+        let symlink_res = mcp
+            .call_tool(
+                "list_photos",
+                json!({ "folder": fx.lib.join("escape").to_str().unwrap() }),
+            )
+            .await;
+        assert_eq!(symlink_res["isError"], true);
+    }
 
     // Standalone HTTP `/mcp`: rejects foreign Host/Origin, allows localhost JSON
     let router = standalone_router(McpHandler::new(fx.core(false)));
