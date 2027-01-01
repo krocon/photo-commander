@@ -151,6 +151,9 @@ export class PhotosStore {
   private readonly stateVersion = signal(0);
   /** Changes when tag or edit states change ({@link stateOf}, {@link tagsOf}). */
   readonly statesRead = this.stateVersion.asReadonly();
+  private readonly _editedVersion = signal(0);
+  /** Changes only when a photo's `editHash` changes via scan states or {@link applyEditState}. */
+  readonly editedVersion = this._editedVersion.asReadonly();
   /** Dates to sort by, shapes for the justified rows (A44). */
   private readonly metaWanted = computed(
     () => this.sort() === 'taken' || this.settings.values()['grid.justified'],
@@ -328,6 +331,45 @@ export class PhotosStore {
     return this.states.has(photo.id) ? this.states.get(photo.id)!.variantLabel : photo.variantLabel;
   }
 
+  /** Current edit hash of a photo without replacing the `PhotoEntry` object (A30). Reactive. */
+  editHashOf(id: string): string | null {
+    this._editedVersion();
+    return this.rawEditHashOf(id);
+  }
+
+  /**
+   * Pushes an updated `editHash` and active `opCount` immediately (e.g. from the editor) without
+   * mutating or replacing `PhotoEntry` objects (A30).
+   */
+  applyEditState(id: string, editHash: string | null, opCount: number): void {
+    const nextHash = normalizeEditHash(editHash);
+    const prevHash = this.rawEditHashOf(id);
+    const current = this.baseState(id);
+    const hadState = this.states.has(id);
+    const next: ItemState = {
+      id: current.id,
+      tags: current.tags,
+      opCount,
+      ...(nextHash !== null ? { editHash: nextHash } : {}),
+      ...(current.variantLabel !== undefined ? { variantLabel: current.variantLabel } : {}),
+    };
+    this.states.set(id, next);
+    if (this.rollbackStates.has(id)) {
+      const saved = this.rollbackStates.get(id) ?? emptyItemState(id);
+      this.rollbackStates.set(id, {
+        id: saved.id,
+        tags: saved.tags,
+        opCount,
+        ...(nextHash !== null ? { editHash: nextHash } : {}),
+        ...(saved.variantLabel !== undefined ? { variantLabel: saved.variantLabel } : {}),
+      });
+    }
+    if (!hadState || prevHash !== nextHash || current.opCount !== opCount) {
+      this.stateVersion.update((v) => v + 1);
+    }
+    if (prevHash !== nextHash) this._editedVersion.update((v) => v + 1);
+  }
+
   /** Stack badge info for a lead tile when `grid.stackVariants` is active; reactive. */
   stackOf(photoId: string): StackInfo | undefined {
     return this.stacked().stacks.get(photoId);
@@ -458,12 +500,7 @@ export class PhotosStore {
     for (const id of ids) {
       if (!this.rollbackStates.has(id)) this.rollbackStates.set(id, this.states.get(id));
       this.pendingTagOps.set(id, (this.pendingTagOps.get(id) ?? 0) + 1);
-      const entry = this.byId.get(id);
-      const current =
-        this.states.get(id) ??
-        (entry?.variantLabel
-          ? { ...emptyItemState(id), variantLabel: entry.variantLabel }
-          : emptyItemState(id));
+      const current = this.baseState(id);
       this.states.set(id, { ...current, tags: applyTagsPatch(current.tags, patch) });
     }
     this.stateVersion.update((v) => v + 1);
@@ -475,6 +512,7 @@ export class PhotosStore {
         if (this.tagEpoch !== epoch) return;
         const returned = new Map(updated.map((item) => [item.id, item]));
         let changed = false;
+        let editChanged = false;
         for (const id of ids) {
           const item = returned.get(id);
           if (item) this.rollbackStates.set(id, item);
@@ -483,6 +521,7 @@ export class PhotosStore {
             this.pendingTagOps.delete(id);
             this.rollbackStates.delete(id);
             if (item) {
+              if (this.rawEditHashOf(id) !== normalizeEditHash(item.editHash)) editChanged = true;
               this.states.set(id, item);
               changed = true;
             }
@@ -491,23 +530,28 @@ export class PhotosStore {
           }
         }
         if (changed) this.stateVersion.update((v) => v + 1);
+        if (editChanged) this._editedVersion.update((v) => v + 1);
       } catch (e) {
         if (this.tagEpoch !== epoch) return;
         let rolledBack = false;
+        let editChanged = false;
         for (const id of ids) {
           const remaining = (this.pendingTagOps.get(id) ?? 1) - 1;
           if (remaining <= 0) {
             this.pendingTagOps.delete(id);
+            const prevHash = this.rawEditHashOf(id);
             const saved = this.rollbackStates.get(id);
             this.rollbackStates.delete(id);
             if (saved) this.states.set(id, saved);
             else this.states.delete(id);
+            if (prevHash !== this.rawEditHashOf(id)) editChanged = true;
             rolledBack = true;
           } else {
             this.pendingTagOps.set(id, remaining);
           }
         }
         if (rolledBack) this.stateVersion.update((v) => v + 1);
+        if (editChanged) this._editedVersion.update((v) => v + 1);
         this.notices.show(describeFsError(toFsError(e)), 'error');
       }
     };
@@ -709,10 +753,30 @@ export class PhotosStore {
       return;
     }
     if (items.length === 0) return;
+    let editChanged = false;
     for (const item of items) {
-      if (!this.pendingTagOps.has(item.id)) this.states.set(item.id, item);
+      if (this.pendingTagOps.has(item.id)) continue;
+      if (this.rawEditHashOf(item.id) !== normalizeEditHash(item.editHash)) editChanged = true;
+      this.states.set(item.id, item);
     }
     this.stateVersion.update((v) => v + 1);
+    if (editChanged) this._editedVersion.update((v) => v + 1);
+  }
+
+  private rawEditHashOf(id: string): string | null {
+    if (this.states.has(id)) return normalizeEditHash(this.states.get(id)!.editHash);
+    return normalizeEditHash(this.byId.get(id)?.editHash);
+  }
+
+  private baseState(id: string): ItemState {
+    const existing = this.states.get(id);
+    if (existing) return existing;
+    const entry = this.byId.get(id);
+    return {
+      ...emptyItemState(id),
+      ...(entry?.editHash ? { editHash: entry.editHash } : {}),
+      ...(entry?.variantLabel !== undefined ? { variantLabel: entry.variantLabel } : {}),
+    };
   }
 
   private add(photos: readonly PhotoEntry[]): void {
@@ -732,6 +796,7 @@ export class PhotosStore {
     }
     const next = this.incoming;
     this.incoming = null;
+    let editChanged = false;
     if (this.incomingStates !== null) {
       const nextStates = this.incomingStates;
       this.incomingStates = null;
@@ -740,10 +805,27 @@ export class PhotosStore {
         const active = this.states.get(id);
         if (active) nextStates.set(id, active);
       }
+      const nextById = new Map(next.map((p) => [p.id, p]));
+      const ids = new Set<string>([
+        ...this.states.keys(),
+        ...nextStates.keys(),
+        ...nextById.keys(),
+      ]);
+      for (const id of ids) {
+        const prevHash = this.rawEditHashOf(id);
+        const nextHash = nextStates.has(id)
+          ? normalizeEditHash(nextStates.get(id)!.editHash)
+          : normalizeEditHash(nextById.get(id)?.editHash);
+        if (prevHash !== nextHash) {
+          editChanged = true;
+          break;
+        }
+      }
       this.states = nextStates;
       this.stateVersion.update((v) => v + 1);
     }
     this.replaceAll(next);
+    if (editChanged) this._editedVersion.update((v) => v + 1);
   }
 
   private flush(): void {
@@ -850,6 +932,10 @@ export class PhotosStore {
     this.metaListening = null;
     this.metaProgress.set(null);
   }
+}
+
+function normalizeEditHash(hash: string | null | undefined): string | null {
+  return hash ? hash : null;
 }
 
 function same(a: PhotoEntry, b: PhotoEntry): boolean {

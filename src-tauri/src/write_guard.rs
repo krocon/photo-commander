@@ -178,6 +178,7 @@ fn only_the_audited_writers_call_write_atomic_outside_own_folders() {
         "sidecar_store::create_variant",
         "sidecar_store::rename_variant",
         "sidecar_store::delete_variant",
+        "sidecar_store::save_sidecar",
     ] {
         assert_eq!(who(call), [MAY_EXPORT], "{call}");
     }

@@ -21,6 +21,7 @@ struct Known {
     rel: Box<str>,
     source_id: u64,
     variant: Option<Box<str>>,
+    edit_hash: Option<Box<str>>,
     format: PhotoFormat,
     size: u64,
     modified_ms: Option<i64>,
@@ -105,6 +106,7 @@ fn insert(folder: &std::path::Path, photos: &mut HashMap<u64, Known>, list: &[Ph
                     rel: p.rel.as_str().into(),
                     source_id,
                     variant: p.variant.as_deref().map(Into::into),
+                    edit_hash: p.edit_hash.as_deref().map(Into::into),
                     format: p.format,
                     size: p.size,
                     modified_ms: p.modified_ms,
@@ -183,6 +185,17 @@ impl PhotoRegistry {
         }
     }
 
+    /// Updates the cached `edit_hash` of a listed entry right after `save_sidecar` / `batch_apply_ops`
+    /// so the very next image URL serves the newly developed version immediately (A55).
+    pub fn set_edit_hash(&self, scan_id: &str, photo_id: &str, edit_hash: Option<String>) {
+        if let Some(id) = key(photo_id)
+            && let Some(scan) = lock(&self.scans).1.get_mut(scan_id)
+            && let Some(known) = scan.photos.get_mut(&id)
+        {
+            known.edit_hash = edit_hash.as_deref().map(Into::into);
+        }
+    }
+
     /// Full metadata of a listed entry, checked against `LinkGuard`.
     pub fn entry(&self, scan_id: &str, photo_id: &str) -> Result<RegisteredEntry, FsError> {
         let entry = {
@@ -230,6 +243,7 @@ impl PhotoRegistry {
                 source_id: format!("{:016x}", known.source_id),
                 variant,
                 sidecar_path,
+                edit_hash: known.edit_hash.as_deref().map(str::to_owned),
                 format: known.format,
                 size: known.size,
                 modified_ms: known.modified_ms,

@@ -14,7 +14,7 @@ use crate::listener::lock;
 use crate::meta_hub::{MetaHub, MetaListener};
 use crate::model::{
     CacheKind, CacheUsage, CreatedVariant, FolderListing, FolderNode, ItemState, LibraryState,
-    OpenedFolder, PhotoEntry, PhotoInfo, PhotoTagsPatch,
+    OpenedFolder, PhotoEntry, PhotoInfo, PhotoSidecar, PhotoTagsPatch,
 };
 use crate::photo_file::PhotoFile;
 use crate::photo_registry::PhotoRegistry;
@@ -344,6 +344,36 @@ impl AppCore {
         Ok(())
     }
 
+    /// Reads the reconciled sidecar (tags + ordered edit ops) for a photo or variant (A48, A52).
+    pub fn get_sidecar(&self, scan_id: &str, photo_id: &str) -> Result<PhotoSidecar, FsError> {
+        let entry = self.registry.entry(scan_id, photo_id)?;
+        sidecar_store::get_sidecar(&entry.path, entry.variant.as_deref(), &self.library.guard())
+    }
+
+    /// Validates and atomically saves edit `ops` (and optional variant `label`), updating the
+    /// registry's `edit_hash` immediately so the next image URL serves the developed result (A55).
+    pub fn save_sidecar(
+        &self,
+        scan_id: &str,
+        photo_id: &str,
+        ops: Vec<crate::sidecar::EditOp>,
+        label: Option<String>,
+    ) -> Result<PhotoSidecar, FsError> {
+        self.require_writable()?;
+        let entry = self.registry.entry(scan_id, photo_id)?;
+        let saved = sidecar_store::save_sidecar(
+            &self.folder_locks,
+            &entry.path,
+            entry.variant.as_deref(),
+            ops,
+            label,
+            &self.library.guard(),
+        )?;
+        self.registry
+            .set_edit_hash(scan_id, photo_id, saved.edit_hash.clone());
+        Ok(saved)
+    }
+
     fn require_writable(&self) -> Result<(), FsError> {
         if self.writable {
             Ok(())
@@ -370,7 +400,7 @@ impl AppCore {
         photo.open()
     }
 
-    /// Answers `<scan>.<photo>.<size>[s]` – now or when the image is ready. An image nobody waits
+    /// Answers `<scan>.<photo>.<size>[s|u]` – now or when the image is ready. An image nobody waits
     /// for any more (`wanted`) is not made; `wanted` must return at once.
     pub fn serve_image(
         &self,
@@ -379,15 +409,23 @@ impl AppCore {
         wanted: impl Fn() -> bool + Send + 'static,
         reply: impl FnOnce(ImageReply) + Send + 'static,
     ) {
-        let url = image::url::parse(url_path.trim_start_matches('/'))
-            .filter(|u| kind.sizes().contains(&u.size) && (kind == ImageKind::Photo || !u.sharp));
+        let url = image::url::parse(url_path.trim_start_matches('/')).filter(|u| {
+            if u.unedited {
+                kind == ImageKind::Photo && matches!(u.size, 1600 | 2560)
+            } else {
+                kind.sizes().contains(&u.size) && (kind == ImageKind::Photo || !u.sharp)
+            }
+        });
         let Some(url) = url else {
             return reply(ImageReply::empty(404));
         };
         match self.registry.source(&url.scan, &url.photo) {
             Ok(photo) => match kind {
                 ImageKind::Thumb => self.images.thumb(photo, url.size, wanted, reply),
-                ImageKind::Photo => self.images.photo(photo, url.size, url.sharp, wanted, reply),
+                ImageKind::Photo => {
+                    self.images
+                        .photo(photo, url.size, url.sharp, url.unedited, wanted, reply)
+                }
             },
             Err(e) => reply(ImageReply::empty(match e.code {
                 FsErrorCode::Io | FsErrorCode::PermissionDenied => 500,
@@ -1075,6 +1113,95 @@ mod tests {
             FsErrorCode::UnknownPhoto
         );
 
+        assert_eq!(photo_snapshot(&f.lib), orig_before);
+    }
+
+    #[test]
+    fn save_sidecar_renders_edited_images_and_cleans_up_empty_base_sidecar() {
+        let f = fixture(&["a.jpg"]);
+        let orig_before = photo_snapshot(&f.lib);
+
+        let rw = f.server_with_writable(true);
+        let (opened, photos) = scan(&rw, &f.lib);
+        let id = photos[0].id.clone();
+
+        // Empty sidecar initially (readable even in read-only mode)
+        let ro = f.server_with_writable(false);
+        let (ro_opened, _) = scan(&ro, &f.lib);
+        let empty = ro.get_sidecar(&ro_opened.scan_id, &id).unwrap();
+        assert!(empty.ops.is_empty());
+        assert!(empty.edit_hash.is_none());
+
+        // Read-only refuses save_sidecar
+        let op = crate::sidecar::EditOp {
+            id: "op_1".into(),
+            op: "monochrome".into(),
+            enabled: true,
+            label: None,
+            params: serde_json::json!({ "red": 0.30, "green": 0.59, "blue": 0.11 }),
+            extra: Default::default(),
+        };
+        assert_eq!(
+            ro.save_sidecar(&ro_opened.scan_id, &id, vec![op.clone()], None)
+                .unwrap_err()
+                .code,
+            FsErrorCode::ReadOnly
+        );
+
+        // Save monochrome edit on writable core -> serves grayscale photo, while 1600u stays original color!
+        let saved = rw
+            .save_sidecar(&opened.scan_id, &id, vec![op], None)
+            .unwrap();
+        assert!(saved.edit_hash.is_some());
+        assert!(f.lib.join("a.jpg.json").is_file());
+
+        let fetch = |kind: ImageKind, suffix: &str| {
+            let (tx, rx) = mpsc::channel();
+            rw.serve_image(
+                kind,
+                &format!("{}.{id}.{suffix}", opened.scan_id),
+                || true,
+                move |r| tx.send((r.status, r.body.into_bytes().unwrap())).unwrap(),
+            );
+            rx.recv_timeout(Duration::from_secs(20)).unwrap()
+        };
+
+        let (st, edited_bytes) = fetch(ImageKind::Photo, "1600");
+        assert_eq!(st, 200);
+        let edited_img = ::image::load_from_memory(&edited_bytes).unwrap().to_rgb8();
+        let px_e = edited_img.get_pixel(12, 8).0;
+        // Monochrome: R ≈ G ≈ B (whereas original fixture pixel is [200, 80, 40])
+        assert!(
+            px_e[0].abs_diff(px_e[1]) <= 3 && px_e[1].abs_diff(px_e[2]) <= 3,
+            "{px_e:?}"
+        );
+
+        let (st_t, thumb_bytes) = fetch(ImageKind::Thumb, "256");
+        assert_eq!(st_t, 200);
+        let thumb_img = ::image::load_from_memory(&thumb_bytes).unwrap().to_rgb8();
+        let px_t = thumb_img.get_pixel(12, 8).0;
+        assert!(
+            px_t[0].abs_diff(px_t[1]) <= 3 && px_t[1].abs_diff(px_t[2]) <= 3,
+            "{px_t:?}"
+        );
+
+        // 1600u returns unedited original colours!
+        let (st_u, unedited_bytes) = fetch(ImageKind::Photo, "1600u");
+        assert_eq!(st_u, 200);
+        let unedited_img = ::image::load_from_memory(&unedited_bytes)
+            .unwrap()
+            .to_rgb8();
+        let px_u = unedited_img.get_pixel(12, 8).0;
+        assert!(px_u[0] > px_u[2] + 80, "1600u must stay unedited: {px_u:?}");
+
+        // Rejects invalid suffix (thumb u, 3840u)
+        assert_eq!(fetch(ImageKind::Thumb, "256u").0, 404);
+        assert_eq!(fetch(ImageKind::Photo, "3840u").0, 404);
+
+        // Clearing ops on base photo deletes `<photo>.json` (A61) while keeping originals bit-identical
+        let cleared = rw.save_sidecar(&opened.scan_id, &id, vec![], None).unwrap();
+        assert!(cleared.edit_hash.is_none());
+        assert!(!f.lib.join("a.jpg.json").exists());
         assert_eq!(photo_snapshot(&f.lib), orig_before);
     }
 }

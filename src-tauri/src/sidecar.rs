@@ -6,7 +6,6 @@ use crate::model::{ColorLabel, PhotoTags, PhotoTagsPatch};
 use crate::scan;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -308,7 +307,10 @@ impl PhotoSidecarFile {
     }
 
     pub fn active_op_count(&self) -> usize {
-        self.ops.iter().filter(|op| op.enabled).count()
+        self.ops
+            .iter()
+            .filter(|op| op.enabled && crate::image::edit::is_known_op(&op.op))
+            .count()
     }
 
     pub fn edit_hash(&self) -> Option<String> {
@@ -316,21 +318,10 @@ impl PhotoSidecarFile {
     }
 }
 
-/// First 12 hex digits of SHA-256 over the active (`enabled: true`) ops in canonical JSON order.
-/// Returns `None` when no active ops exist.
+/// First 12 hex digits of SHA-256 over the active (`enabled: true`) known ops in canonical JSON
+/// order. Returns `None` when no active known ops exist.
 pub fn canonical_edit_hash(ops: &[EditOp]) -> Option<String> {
-    let active: Vec<&EditOp> = ops.iter().filter(|o| o.enabled).collect();
-    if active.is_empty() {
-        return None;
-    }
-    let bytes = serde_json::to_vec(&active).ok()?;
-    let digest = Sha256::digest(&bytes);
-    let mut out = String::with_capacity(12);
-    for b in &digest[..6] {
-        use std::fmt::Write;
-        let _ = write!(&mut out, "{b:02x}");
-    }
-    Some(out)
+    crate::image::edit::known_edit_hash(ops)
 }
 
 /// Validates and applies a tag patch onto `current`, stamping `updated_at`.

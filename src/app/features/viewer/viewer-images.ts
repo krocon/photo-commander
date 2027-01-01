@@ -94,7 +94,7 @@ export class ViewerImages {
     this.version();
     const photo = this.viewer.photo();
     if (!photo) return [];
-    const key = keyOf(photo);
+    const key = this.keyOf(photo);
     return [...this.pictures.values()]
       .filter((p) => p.photo === key)
       .sort((a, b) => rank(a.width) - rank(b.width));
@@ -177,12 +177,17 @@ export class ViewerImages {
 
   constructor() {
     let changedAt = -Infinity;
+    let lastPhotoId: string | null = null;
     const key = computed(() => {
       const photo = this.viewer.photo();
-      return photo && keyOf(photo);
+      return photo && this.keyOf(photo);
     });
     effect((onCleanup) => {
       const now = key();
+      const photoId = untracked(this.viewer.photo)?.id ?? null;
+      const samePhoto = photoId !== null && photoId === lastPhotoId;
+      lastPhotoId = photoId;
+      if (samePhoto) return this.restingAt.set(now);
       const hurry = Date.now() - changedAt < HURRY_MS;
       changedAt = Date.now();
       if (!hurry) return this.restingAt.set(now);
@@ -223,7 +228,7 @@ export class ViewerImages {
     size: Size,
   ): PhotoWidth | SharpWidth {
     const embedded = this.info.info()?.preview;
-    if (!embedded || this.lookedAt() !== keyOf(photo) || !this.sharp()) return fit;
+    if (!embedded || this.lookedAt() !== this.keyOf(photo) || !this.sharp()) return fit;
     const px = this.stagePx();
     if (Math.min(px, long(size)) <= long(embedded) + 1) return fit;
     return photoWidthFor(px) === 0 ? 0 : `${fit}s`;
@@ -231,6 +236,7 @@ export class ViewerImages {
 
   /** Loads what is needed now and lets go of everything else. */
   private sync(): void {
+    this.photos.editedVersion();
     const photo = this.viewer.photo();
     const scanId = this.photos.opened()?.scanId;
     const at = this.photos.photoIndex();
@@ -238,14 +244,14 @@ export class ViewerImages {
     const needed = this.needed();
     // the neighbours go by it below
     this.stagePx();
-    const resting = !!photo && this.restingAt() === keyOf(photo);
+    const resting = !!photo && this.restingAt() === this.keyOf(photo);
     const settled = this.settled();
     if (!photo || !scanId) return;
     untracked(() => {
       const keep = new Set(this.own().map((p) => idOf(p.photo, p.width)));
       const want = (entry: PhotoEntry | undefined, width: Width | null, load: boolean) => {
         if (!entry || width === null) return;
-        const id = idOf(keyOf(entry), width);
+        const id = idOf(this.keyOf(entry), width);
         keep.add(id);
         if (load && !this.pictures.has(id)) this.load(scanId, entry, width, entry === photo);
       };
@@ -267,17 +273,19 @@ export class ViewerImages {
     current: boolean,
     failures = 0,
   ): void {
-    const id = idOf(keyOf(photo), width);
+    const editHash = this.photos.editHashOf(photo.id);
+    const photoKey = `${photo.id} ${versionOf(photo, editHash)}`;
+    const id = idOf(photoKey, width);
     const url =
       width === 'thumb'
-        ? this.urls.thumbUrl(scanId, photo, this.thumbSize())
-        : this.urls.photoUrl(scanId, photo, width);
+        ? this.urls.thumbUrl(scanId, photo, this.thumbSize(), editHash)
+        : this.urls.photoUrl(scanId, photo, width, editHash);
     const img = this.create();
     // a small image is decoded with the frame that shows it: no gap between two photos
     if (width === 'thumb') img.decoding = 'sync';
     img.draggable = false;
     img.fetchPriority = current ? 'high' : 'low';
-    const picture: Picture = { photo: keyOf(photo), width, img, state: 'loading', failures };
+    const picture: Picture = { photo: photoKey, width, img, state: 'loading', failures };
     const done = (state: 'ready' | 'failed') => {
       if (this.pictures.get(id)?.img !== img) return;
       const failed = failures + (state === 'failed' ? 1 : 0);
@@ -329,6 +337,10 @@ export class ViewerImages {
     this.version.update((v) => v + 1);
   }
 
+  private keyOf(photo: PhotoEntry): string {
+    return `${photo.id} ${versionOf(photo, this.photos.editHashOf(photo.id))}`;
+  }
+
   /** Without an address the browser stops loading and frees the pixels. */
   private drop(id: string): void {
     const img = this.pictures.get(id)?.img;
@@ -337,10 +349,6 @@ export class ViewerImages {
     img.onload = img.onerror = null;
     img.removeAttribute('src');
   }
-}
-
-function keyOf(photo: PhotoEntry): string {
-  return `${photo.id} ${versionOf(photo)}`;
 }
 
 function idOf(photo: string, width: Width): string {

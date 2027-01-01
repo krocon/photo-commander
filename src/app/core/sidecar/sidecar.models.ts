@@ -38,6 +38,27 @@ export interface CreatedVariant {
   readonly state: ItemState;
 }
 
+/** Single non-destructive edit operation in a sidecar recipe (design 002 §4, A50, A52). */
+export interface EditOp {
+  readonly id: string;
+  readonly op: string;
+  readonly enabled: boolean;
+  readonly label?: string;
+  readonly params: Record<string, unknown>;
+  readonly [extra: string]: unknown;
+}
+
+/** Full photo or variant sidecar loaded by `get_sidecar` / saved by `save_sidecar`. */
+export interface PhotoSidecar {
+  readonly source: string;
+  readonly variant: string | null;
+  readonly label: string | null;
+  readonly tags: PhotoTags;
+  readonly ops: EditOp[];
+  readonly editHash: string | null;
+  readonly updatedAt: string | null;
+}
+
 export const EMPTY_TAGS: PhotoTags = Object.freeze({
   rating: 0,
   color: null,

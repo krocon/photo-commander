@@ -152,6 +152,8 @@ pub fn run() {
             commands::create_variant,
             commands::rename_variant,
             commands::delete_variant,
+            commands::get_sidecar,
+            commands::save_sidecar,
             commands::reveal_photo,
             commands::open_photo_external,
             commands::load_settings,

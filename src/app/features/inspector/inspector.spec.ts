@@ -223,4 +223,21 @@ describe('Histogram', () => {
     await fixture.whenStable();
     expect(el.querySelector('app-histogram')?.textContent).toContain('No histogram');
   });
+
+  it('reloads the histogram thumbnail when editHash changes, not on star ratings', async () => {
+    const { store, settle } = await setup();
+    const initialCount = FakeImage.made.length;
+    expect(FakeImage.made.at(-1)!.src).toBe(`thumb/scan-1.${A}.256?v=1700000000000-1000`);
+
+    await store.setRating([A], 4);
+    await settle();
+    expect(FakeImage.made.length).toBe(initialCount);
+
+    store.applyEditState(A, '112233445566', 1);
+    await settle();
+    expect(FakeImage.made.length).toBe(initialCount + 1);
+    expect(FakeImage.made.at(-1)!.src).toBe(
+      `thumb/scan-1.${A}.256?v=1700000000000-1000-112233445566`,
+    );
+  });
 });

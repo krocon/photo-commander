@@ -457,4 +457,26 @@ describe('PhotoGrid with justified rows', () => {
     expect(part(JustifiedTiles)).toBeUndefined();
     expect(api.photos.metaRuns).toEqual([]);
   });
+
+  it('refreshes tile thumbnails when editHash changes without repainting on star ratings', async () => {
+    const list = photos(4);
+    await openWith(api.photos, list);
+    await settle();
+    const img = tile(list[0].id)!.querySelector('img')!;
+    const beforeSrc = img.getAttribute('src')!;
+    expect(beforeSrc).toContain('?v=1700000000000-1000');
+    expect(beforeSrc).not.toContain('fedcba987654');
+
+    const soft = vi.spyOn(part(JustifiedTiles).tableApi()!, 'repaint');
+    await store.setRating([list[0].id], 5);
+    await settle();
+    expect(soft).not.toHaveBeenCalled();
+
+    store.applyEditState(list[0].id, 'fedcba987654', 1);
+    await settle();
+    expect(soft).toHaveBeenCalledTimes(1);
+    // Same <img> element kept in place with updated editHash cache-buster
+    expect(tile(list[0].id)!.querySelector('img')).toBe(img);
+    expect(img.getAttribute('src')).toContain('?v=1700000000000-1000-fedcba987654');
+  });
 });

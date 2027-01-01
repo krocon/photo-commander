@@ -839,4 +839,36 @@ describe('Viewer: toolbar, filmstrip, focus', () => {
     run('viewer.last');
     expect(images.sharp).toContain('IMG_0040 1600');
   });
+
+  it('refreshes viewer and filmstrip URLs when editHash changes, but ignores star ratings', async () => {
+    const { images, el, run, store } = await setup(photos(3));
+    run('viewer.filmstrip');
+    const id = 'id-IMG_0001.jpg';
+    const filmstripImg = () => el.querySelector<HTMLImageElement>('app-filmstrip button img')!;
+    expect(filmstripImg().getAttribute('src')).toBe(
+      'thumb/scan-1.id-IMG_0001.jpg.256?v=1700000000000-1000',
+    );
+    const beforeCount = images.made.length;
+
+    // Rating does not reload viewer images or change filmstrip URL
+    await store.setRating([id], 5);
+    TestBed.tick();
+    expect(images.made.length).toBe(beforeCount);
+    expect(filmstripImg().getAttribute('src')).toBe(
+      'thumb/scan-1.id-IMG_0001.jpg.256?v=1700000000000-1000',
+    );
+
+    // Pushing a new editHash immediately loads updated thumb & sharp image and refreshes filmstrip
+    store.applyEditState(id, 'aabbccddeeff', 2);
+    TestBed.tick();
+    expect(images.addresses).toContain(
+      'thumb/scan-1.id-IMG_0001.jpg.256?v=1700000000000-1000-aabbccddeeff',
+    );
+    expect(images.addresses).toContain(
+      'photo/scan-1.id-IMG_0001.jpg.1600?v=1700000000000-1000-aabbccddeeff',
+    );
+    expect(filmstripImg().getAttribute('src')).toBe(
+      'thumb/scan-1.id-IMG_0001.jpg.256?v=1700000000000-1000-aabbccddeeff',
+    );
+  });
 });

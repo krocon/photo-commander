@@ -26,6 +26,15 @@ const STALE_TEMP: Duration = Duration::from_secs(3600);
 
 /// The key of `path` as it is on disk now (`meta`) in `step`.
 pub fn key(path: &Path, meta: &fs::Metadata, step: u32) -> String {
+    key_with(path, meta, step, None)
+}
+
+/// The key of an edited rendering of `path` with active recipe hash `edit_hash` (A55).
+pub fn key_edited(path: &Path, meta: &fs::Metadata, step: u32, edit_hash: &str) -> String {
+    key_with(path, meta, step, Some(edit_hash))
+}
+
+fn key_with(path: &Path, meta: &fs::Metadata, step: u32, edit_hash: Option<&str>) -> String {
     let modified = meta.modified().unwrap_or(UNIX_EPOCH);
     let (sign, age) = match modified.duration_since(UNIX_EPOCH) {
         Ok(d) => (0u8, d),
@@ -40,6 +49,10 @@ pub fn key(path: &Path, meta: &fs::Metadata, step: u32) -> String {
     h.update([sign]);
     h.update(age.as_nanos().to_le_bytes());
     h.update(step.to_le_bytes());
+    if let Some(eh) = edit_hash {
+        h.update(b":edit:");
+        h.update(eh.as_bytes());
+    }
     h.finalize()[..KEY_LEN / 2]
         .iter()
         .map(|b| format!("{b:02x}"))
@@ -302,6 +315,12 @@ mod tests {
         fs::write(&a, "xy").unwrap();
         set_age(&a, 1001);
         assert_ne!(second, of(&a, 256));
+        let m = fs::metadata(&a).unwrap();
+        let plain = key(&a, &m, 256);
+        let edited1 = key_edited(&a, &m, 256, "0123456789ab");
+        let edited2 = key_edited(&a, &m, 256, "fedcba987654");
+        assert_ne!(plain, edited1);
+        assert_ne!(edited1, edited2);
     }
 
     #[test]

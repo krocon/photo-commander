@@ -184,4 +184,33 @@ describe('PhotoGrid', () => {
       vi.restoreAllMocks();
     }
   });
+
+  it('refreshes uniform tile thumbnails when editHash changes without repainting on star ratings', async () => {
+    vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(1000);
+    vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(600);
+    try {
+      api.library.tree = {};
+      const list = photos(3);
+      await openWith(api.photos, list);
+      await settle();
+
+      const firstImg = () =>
+        fixture.nativeElement.querySelector('.pc-tile img') as HTMLImageElement;
+      expect(firstImg().getAttribute('src')).toContain('?v=1700000000000-1000');
+      expect(firstImg().getAttribute('src')).not.toContain('a1b2c3d4e5f6');
+
+      const table = (tiles() as { tableApi(): TableApi }).tableApi();
+      const soft = vi.spyOn(table, 'repaint');
+      await store.setRating([list[0].id], 4);
+      await settle();
+      expect(soft).not.toHaveBeenCalled();
+
+      store.applyEditState(list[0].id, 'a1b2c3d4e5f6', 1);
+      await settle();
+      expect(soft).toHaveBeenCalledTimes(1);
+      expect(firstImg().getAttribute('src')).toContain('?v=1700000000000-1000-a1b2c3d4e5f6');
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
 });

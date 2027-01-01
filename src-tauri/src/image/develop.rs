@@ -8,6 +8,7 @@
 //! places only (noise reduction, lens correction, local contrast) is not repeated.
 
 use super::decode::{MAX_PIXELS, MAX_SIDE, Picture, fail};
+use super::edit::{WorkingImage, color::smoothstep, geometry, srgb_to_linear};
 use super::raw;
 use super::render;
 use crate::error::{FsError, FsErrorCode};
@@ -151,6 +152,44 @@ pub fn develop(bytes: Vec<u8>, look: &Picture, side: u32) -> Result<Picture, FsE
     })
 }
 
+/// Develops the raw sensor data into a linear-`f32` [`WorkingImage`] preserving highlight
+/// headroom `> 1.0` for non-destructive editing (`A53`).
+///
+/// The fitted colour matrix and camera tone curve match [`develop`] on display-range tones
+/// (`<= 1.0`), while sensor values exceeding the embedded JPEG's highlight clip knee or white-
+/// balanced `1.0` are retained linearly above `1.0` so negative `exposure` and `highlights`
+/// edits recover genuine RAW highlight detail.
+pub fn develop_linear(bytes: Vec<u8>, look: &Picture, side: u32) -> Result<WorkingImage, FsError> {
+    let broken = |e: String| fail(FsErrorCode::UnsupportedImage, e);
+    let turn = raw::orientation(&bytes).unwrap_or(1);
+    let mut raw = craft_raw::decode_with(&bytes, &limits()).map_err(|e| broken(e.to_string()))?;
+    drop(bytes);
+    if raw.linearization_table.is_some() && !raw.linearized {
+        raw.apply_linearization();
+    }
+    let mut field = Field::new(&raw)?;
+    // Fit the camera look against `[0, 1]` light cells identically to `develop()`.
+    let style = Style::fit(&field.small(), look, turn);
+    // Keep unclipped sensor headroom `> 1.0` for the full linear render pass.
+    field.clip = false;
+    let long = field.width.max(field.height);
+    let half = field.bayer.is_some() && side != 0 && side as usize <= long / 2;
+    let (w, h, data) = field.render_linear(&style, look.gray, half);
+    drop(raw);
+    let img = WorkingImage {
+        width: w as u32,
+        height: h as u32,
+        data,
+        icc: look.icc.clone(),
+        was_gray: look.gray,
+    };
+    let upright = geometry::orient_exif(img, turn);
+    Ok(match side {
+        0 => upright,
+        _ => geometry::scale(upright, side),
+    })
+}
+
 /// Linear light of the scene in cells of equal size, as it lies on the sensor.
 struct Small {
     width: usize,
@@ -173,6 +212,9 @@ struct Field<'a> {
     cfa: Option<Cfa>,
     /// White balance, at least 1: what the sensor could not tell any more stays white.
     gain: Rgb,
+    /// When `true` (`develop`), samples clamp to `1.0`; when `false` (`develop_linear`),
+    /// unclipped sensor headroom above `1.0` is preserved.
+    clip: bool,
 }
 
 impl<'a> Field<'a> {
@@ -206,6 +248,7 @@ impl<'a> Field<'a> {
             bayer,
             cfa,
             gain: gains(raw),
+            clip: true,
         })
     }
 
@@ -246,7 +289,12 @@ impl<'a> Field<'a> {
                 let at = (line + active.x + column) * cpp;
                 for (s, v) in px.iter_mut().enumerate() {
                     let (black, scale) = sites[(column % period) * cpp + s];
-                    *v = ((get(at + s) - black - shift) * scale).min(1.0);
+                    let val = (get(at + s) - black - shift) * scale;
+                    *v = if self.clip {
+                        val.min(1.0)
+                    } else {
+                        val.max(0.0)
+                    };
                 }
             }
         };
@@ -262,7 +310,12 @@ impl<'a> Field<'a> {
                     let samples = &data[from..from + out.len()];
                     for (i, (v, &s)) in out.iter_mut().zip(samples).enumerate() {
                         let (black, scale) = sites[(start + i) % period];
-                        *v = ((f32::from(s) - black) * scale).min(1.0);
+                        let val = (f32::from(s) - black) * scale;
+                        *v = if self.clip {
+                            val.min(1.0)
+                        } else {
+                            val.max(0.0)
+                        };
                     }
                 } else {
                     fill(out, &|i| f32::from(data[i]));
@@ -357,6 +410,44 @@ impl<'a> Field<'a> {
                     _ => self.any_filter(top, &mut light),
                 }
                 style.apply(&light, ch, out);
+            }
+        };
+        std::thread::scope(|s| {
+            for _ in 1..threads.min(MAX_THREADS) {
+                s.spawn(work);
+            }
+            work();
+        });
+        (w, h, data)
+    }
+
+    /// Demosaics every pixel (or 2 × 2 half-res) into linear `f32` RGB with highlight headroom
+    /// `> 1.0` preserved (`A53`).
+    fn render_linear(&self, style: &Style, gray: bool, half: bool) -> (usize, usize, Vec<Rgb>) {
+        let (w, h) = if half {
+            (self.width / 2, self.height / 2)
+        } else {
+            (self.width, self.height)
+        };
+        let mut data = vec![[0f32; 3]; w * h];
+        let strips = Mutex::new(data.chunks_mut(STRIP * w).enumerate());
+        let threads = std::thread::available_parallelism().map_or(1, usize::from);
+        let work = || {
+            let mut light = Vec::new();
+            loop {
+                let next = strips.lock().unwrap_or_else(|e| e.into_inner()).next();
+                let Some((i, out)) = next else { return };
+                let (top, rows) = (i * STRIP, out.len() / w);
+                light.clear();
+                light.resize(rows * w, [0f32; 3]);
+                match (self.bayer, half) {
+                    (Some(sites), true) => self.halved(sites, top, w, &mut light),
+                    (Some(sites), false) => self.bayer(sites, top, &mut light),
+                    _ if self.raw.cpp == 3 => self.plain(top, &mut light),
+                    _ if self.cfa.is_none() => self.mono(top, &mut light),
+                    _ => self.any_filter(top, &mut light),
+                }
+                style.apply_linear(&light, self.gain, gray, out);
             }
         };
         std::thread::scope(|s| {
@@ -548,6 +639,12 @@ struct Style {
     matrix: Matrix,
     /// The curve for 65 536 steps of light, as the bytes of the picture.
     table: Vec<u8>,
+    /// Fitted sRGB tone curve retained for continuous `f32` linear evaluation.
+    curve: Curve,
+    /// Camera-light threshold where the embedded JPEG curve reaches display white (`~0.985`).
+    z_white: f32,
+    /// Linear sRGB output at `z_white`, used to extend highlight headroom continuously above `1.0`.
+    lin_white: f32,
 }
 
 impl Style {
@@ -567,7 +664,21 @@ impl Style {
         let table = (0..=u16::MAX)
             .map(|i| (curve.at(f32::from(i) / 65535.0) * 255.0).round() as u8)
             .collect();
-        Self { matrix, table }
+        let knee_idx = curve
+            .nodes
+            .iter()
+            .position(|&y| y >= 0.985)
+            .unwrap_or(NODES - 1);
+        let u = knee_idx as f32 / (NODES - 1) as f32;
+        let z_white = (u * u).max(0.15);
+        let lin_white = srgb_to_linear(curve.at(z_white)).max(0.5);
+        Self {
+            matrix,
+            table,
+            curve,
+            z_white,
+            lin_white,
+        }
     }
 
     fn apply(&self, light: &[Rgb], channels: usize, out: &mut [u8]) {
@@ -577,6 +688,46 @@ impl Style {
                 // negative and NaN become 0
                 let z = dot(row, &c) * 65535.0 + 0.5;
                 *v = self.table[(z as usize).min(65535)];
+            }
+        }
+    }
+
+    /// Applies colour matrix and fitted tone curve in linear `f32` space without clipping
+    /// highlight headroom `> 1.0`. Clipped sensor channels (e.g. green at `gain[1] = 1.0` while
+    /// red/blue remain unclipped up to `gain[0]`/`gain[2]`) are reconstructed smoothly toward the
+    /// highest unclipped channel to avoid magenta highlights.
+    fn apply_linear(&self, light: &[Rgb], gain: Rgb, gray: bool, out: &mut [Rgb]) {
+        let m = &self.matrix;
+        let eval = |z: f32| -> f32 {
+            if !z.is_finite() || z <= 0.0 {
+                0.0
+            } else if z <= self.z_white {
+                srgb_to_linear(self.curve.at(z))
+            } else {
+                self.lin_white * (z / self.z_white)
+            }
+        };
+        for (px, &raw_c) in out.iter_mut().zip(light) {
+            let mut c = raw_c;
+            let hi = c[0].max(c[1]).max(c[2]);
+            if hi > 1.0 {
+                for ch in 0..3 {
+                    let ceil = gain[ch].max(1.0);
+                    if c[ch] >= 0.95 * ceil && hi > c[ch] {
+                        let t = smoothstep(0.95 * ceil, 0.995 * ceil, c[ch]);
+                        c[ch] += t * (hi - c[ch]);
+                    }
+                }
+            }
+            if gray {
+                let v = eval(dot(&m[0], &c));
+                *px = [v, v, v];
+            } else {
+                *px = [
+                    eval(dot(&m[0], &c)),
+                    eval(dot(&m[1], &c)),
+                    eval(dot(&m[2], &c)),
+                ];
             }
         }
     }
@@ -988,5 +1139,230 @@ mod tests {
             );
             testimg::assert_near(stored.get_pixel(x, y).0, scene_at(u, v), 6);
         }
+    }
+
+    /// Synthetic bright Bayer DNG whose top third contains three distinct highlight bands above
+    /// sensor clipping in green (`light = 1.05, 1.40, 1.80`) that the embedded 8-bit JPEG clips
+    /// flat to 255, while red/blue sensor channels retain headroom (`NEUTRAL = [0.5, 1.0, 0.625]`).
+    fn bright_highlight_dng() -> Vec<u8> {
+        let (w, h) = (320u32, 240u32);
+        let neutral = [0.5f32, 1.0, 0.625];
+        let black = 512.0f32;
+        let white = 15_000.0f32;
+        let cell: [u8; 4] = [0, 1, 1, 2];
+
+        let light_at = |x: u32, y: u32| -> [f32; 3] {
+            let u = (x as f32 + 0.5) / w as f32;
+            let v = (y as f32 + 0.5) / h as f32;
+            if v < 0.35 {
+                // Three highlight bands that clip to 255 in 8-bit JPEG but stay distinct on sensor
+                let level = if u < 0.33 {
+                    1.05
+                } else if u < 0.66 {
+                    1.40
+                } else {
+                    1.80
+                };
+                [level; 3]
+            } else {
+                // Midtone & shadow gradient so the tone curve & matrix fit normally
+                let bright = 0.02 + 0.72 * u;
+                let tint = if v < 0.55 {
+                    [1.0, 1.0, 1.0]
+                } else if v < 0.75 {
+                    [1.0, 0.4, 0.3]
+                } else {
+                    [0.3, 0.5, 1.0]
+                };
+                tint.map(|t| t * bright)
+            }
+        };
+
+        let mut samples = Vec::with_capacity((w * h * 2) as usize);
+        for y in 0..h {
+            for x in 0..w {
+                let light = light_at(x, y);
+                let c = usize::from(cell[(x % 2 + y % 2 * 2) as usize]);
+                let raw_val = (light[c] * neutral[c]).min(1.0) * (white - black) + black;
+                samples.extend((raw_val.round() as u16).to_le_bytes());
+            }
+        }
+
+        let embedded_img =
+            image::RgbImage::from_fn(w, h, |x, y| image::Rgb(testimg::developed(light_at(x, y))));
+        let picture = testimg::jpeg(&embedded_img, None, None);
+
+        // Minimal little-endian TIFF/DNG writer for this synthetic test sensor.
+        let mut buf = b"II*\0\0\0\0\0".to_vec();
+        let blob = |buf: &mut Vec<u8>, data: &[u8]| -> u32 {
+            if !buf.len().is_multiple_of(2) {
+                buf.push(0);
+            }
+            let at = buf.len() as u32;
+            buf.extend_from_slice(data);
+            at
+        };
+        let ifd = |buf: &mut Vec<u8>, mut entries: Vec<(u16, u16, u32, Vec<u8>)>| -> u32 {
+            entries.sort_by_key(|e| e.0);
+            let mut table = (entries.len() as u16).to_le_bytes().to_vec();
+            for (tag, kind, count, mut data) in entries {
+                if data.len() > 4 {
+                    data = blob(buf, &data).to_le_bytes().to_vec();
+                }
+                data.resize(4, 0);
+                table.extend(tag.to_le_bytes());
+                table.extend(kind.to_le_bytes());
+                table.extend(count.to_le_bytes());
+                table.extend(data);
+            }
+            table.extend(0u32.to_le_bytes());
+            blob(buf, &table)
+        };
+        let short = |tag: u16, v: &[u16]| -> (u16, u16, u32, Vec<u8>) {
+            (
+                tag,
+                3,
+                v.len() as u32,
+                v.iter().flat_map(|n| n.to_le_bytes()).collect(),
+            )
+        };
+        let long = |tag: u16, v: &[u32]| -> (u16, u16, u32, Vec<u8>) {
+            (
+                tag,
+                4,
+                v.len() as u32,
+                v.iter().flat_map(|n| n.to_le_bytes()).collect(),
+            )
+        };
+        let bytes = |tag: u16, v: &[u8]| -> (u16, u16, u32, Vec<u8>) {
+            (tag, 1, v.len() as u32, v.to_vec())
+        };
+
+        let at_pic = blob(&mut buf, &picture);
+        let at_sensor = blob(&mut buf, &samples);
+        let sensor_ifd = ifd(
+            &mut buf,
+            vec![
+                long(0x00FE, &[0]),
+                long(0x0100, &[w]),
+                long(0x0101, &[h]),
+                short(0x0102, &[16]),
+                short(0x0103, &[1]),
+                short(0x0106, &[32803]),
+                long(0x0111, &[at_sensor]),
+                short(0x0115, &[1]),
+                long(0x0116, &[h]),
+                long(0x0117, &[samples.len() as u32]),
+                short(0x828D, &[2, 2]),
+                bytes(0x828E, &cell),
+                short(0xC61A, &[black as u16]),
+                short(0xC61D, &[white as u16]),
+                long(0xC68D, &[0, 0, h, w]),
+                long(0xC61F, &[0, 0]),
+                long(0xC620, &[w, h]),
+            ],
+        );
+        let neutral_rat =
+            neutral.map(|n| [((n * 1000.0) as u32).to_le_bytes(), 1000u32.to_le_bytes()]);
+        let first = ifd(
+            &mut buf,
+            vec![
+                long(0x00FE, &[1]),
+                long(0x0100, &[w]),
+                long(0x0101, &[h]),
+                short(0x0102, &[8, 8, 8]),
+                short(0x0103, &[7]),
+                short(0x0106, &[6]),
+                long(0x0111, &[at_pic]),
+                short(0x0115, &[3]),
+                long(0x0116, &[h]),
+                long(0x0117, &[picture.len() as u32]),
+                short(0x0112, &[1]),
+                long(0x014A, &[sensor_ifd]),
+                bytes(0xC612, &[1, 4, 0, 0]),
+                bytes(0xC613, &[1, 1, 0, 0]),
+                (0xC628, 5, 3, neutral_rat.concat().concat()),
+            ],
+        );
+        buf[4..8].copy_from_slice(&first.to_le_bytes());
+        buf
+    }
+
+    #[test]
+    fn develop_linear_matches_develop_across_orientations_and_scales() {
+        for orientation in [1, 3, 6, 8] {
+            let raw = sensor_dng(orientation, RGGB, false);
+            let look = embedded(&raw);
+            let lin = develop_linear(raw, &look, 900).unwrap();
+            assert_eq!(
+                (lin.width, lin.height),
+                (900, 600),
+                "orientation {orientation}"
+            );
+            let pic = lin.to_picture();
+            let e = error(&pic, false);
+            assert!(e < 3.5, "orientation {orientation}: mean error {e}");
+        }
+    }
+
+    #[test]
+    fn develop_linear_retains_highlight_headroom_and_recovers_detail() {
+        use super::super::edit::{RenderQuality, apply_ops, ops::TypedOp};
+
+        let raw = bright_highlight_dng();
+        let look = embedded(&raw);
+        let pic_8bit = develop(raw.clone(), &look, 0).unwrap();
+        let lin = develop_linear(raw, &look, 0).unwrap();
+
+        let band_centers = [(50u32, 40u32), (160, 40), (270, 40)];
+        let sample_lin = |img: &WorkingImage, (x, y): (u32, u32)| -> f32 {
+            let px = img.data[(y * img.width + x) as usize];
+            (px[0] + px[1] + px[2]) / 3.0
+        };
+        let sample_u8 = |p: &Picture, (x, y): (u32, u32)| -> u8 {
+            let i = ((y * p.width + x) * 3) as usize;
+            ((u16::from(p.data[i]) + u16::from(p.data[i + 1]) + u16::from(p.data[i + 2])) / 3) as u8
+        };
+
+        // 1. In 8-bit `develop()`, all three highlight bands clip flat to 255.
+        let flat_8 = band_centers.map(|pt| sample_u8(&pic_8bit, pt));
+        assert_eq!(flat_8, [255, 255, 255], "8-bit develop clips highlights");
+
+        // 2. `develop_linear` retains genuine headroom > 1.0 across the three bands.
+        let head = band_centers.map(|pt| sample_lin(&lin, pt));
+        assert!(
+            head[0] > 1.0 && head[1] > head[0] + 0.2 && head[2] > head[1] + 0.2,
+            "expected strictly increasing highlight headroom > 1.0, got {head:?}"
+        );
+
+        // 3. `Exposure { ev: -1.5 }` recovers distinct tonal variation on `develop_linear`,
+        // whereas 8-bit `develop` stays completely flat!
+        let exp_op = [TypedOp::Exposure { ev: -1.5 }];
+        let exp_from_8 = apply_ops(
+            WorkingImage::from_picture(&pic_8bit),
+            &exp_op,
+            RenderQuality::High,
+        )
+        .to_picture();
+        let exp_from_lin = apply_ops(lin.clone(), &exp_op, RenderQuality::High).to_picture();
+        let exp_8_vals = band_centers.map(|pt| sample_u8(&exp_from_8, pt));
+        let exp_lin_vals = band_centers.map(|pt| sample_u8(&exp_from_lin, pt));
+        assert_eq!(
+            exp_8_vals[0], exp_8_vals[2],
+            "8-bit cannot recover clipped bands"
+        );
+        assert!(
+            exp_lin_vals[1] > exp_lin_vals[0] + 10 && exp_lin_vals[2] > exp_lin_vals[1] + 10,
+            "linear exposure recovery should separate bands: {exp_lin_vals:?} vs 8-bit {exp_8_vals:?}"
+        );
+
+        // 4. `Highlights { value: -80 }` also recovers clearly distinguishable highlight steps.
+        let hi_op = [TypedOp::Highlights { value: -80.0 }];
+        let hi_from_lin = apply_ops(lin, &hi_op, RenderQuality::High).to_picture();
+        let hi_lin_vals = band_centers.map(|pt| sample_u8(&hi_from_lin, pt));
+        assert!(
+            hi_lin_vals[1] > hi_lin_vals[0] + 10 && hi_lin_vals[2] > hi_lin_vals[1] + 10,
+            "linear highlights recovery should separate bands: {hi_lin_vals:?}"
+        );
     }
 }

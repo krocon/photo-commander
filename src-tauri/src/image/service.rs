@@ -5,12 +5,14 @@ use super::budget::{self, Budget};
 use super::cache::{self, Cache};
 use super::decode::{Header, Kind, Picture, Source, Still, guarded};
 use super::develop::{self, Sensor};
+use super::edit::{self, RenderQuality, WorkingImage, ops::TypedOp};
 use super::pool::{self, Outcome, Pool, Waiter};
 use super::render::{self, FULL_QUALITY, PREVIEW_QUALITY, THUMB_QUALITY};
 use crate::error::{FsError, FsErrorCode};
 use crate::folders::LinkGuard;
 use crate::model::{CacheKind, CacheUsage, PhotoFormat};
 use crate::photo_file::PhotoFile;
+use crate::sidecar_store;
 use craft_image_codecs::Format;
 use std::fs;
 use std::io;
@@ -49,6 +51,8 @@ pub struct PhotoSource {
     pub variant: Option<String>,
     /// Sidecar file path (`<photo>.json` for base, `<photo>.<nn>.json` for variant).
     pub sidecar_path: Option<PathBuf>,
+    /// Canonical hash of active known ops, or `None` when unedited (A55).
+    pub edit_hash: Option<String>,
     pub format: PhotoFormat,
     pub size: u64,
     pub modified_ms: Option<i64>,
@@ -195,20 +199,28 @@ impl ImageService {
         }
         let shared = self.inner.shared.clone();
         let waiter = waiter(wanted, reply);
-        submit(&self.inner.thumb_pool, src, size, waiter, move |src| {
-            shared.thumb(src, size)
-        });
+        submit(
+            &self.inner.thumb_pool,
+            src,
+            size,
+            false,
+            waiter,
+            move |src| shared.thumb(src, size),
+        );
     }
 
     /// The large image for a stage with a long side of `width` pixels, 0 for every pixel: the
     /// file itself if a browser shows it and it is not much too large, else a JPEG. Of a raw that
     /// is the picture the camera put into it; its sensor data is developed for every pixel, and
-    /// for a stage if it has to be `sharp` (A42).
+    /// for a stage if it has to be `sharp` (A42). When `unedited` is `true` (`1600u`/`2560u`, A54),
+    /// active sidecar ops are bypassed and the crisp unedited working image is returned for the
+    /// live editor.
     pub fn photo(
         &self,
         src: PhotoSource,
         width: u32,
         sharp: bool,
+        unedited: bool,
         wanted: impl Fn() -> bool + Send + 'static,
         reply: impl FnOnce(ImageReply) + Send + 'static,
     ) {
@@ -217,14 +229,17 @@ impl ImageService {
         }
         let shared = self.inner.shared.clone();
         let waiter = waiter(wanted, reply);
-        let step = step(width, sharp);
-        let pool = if src.format == PhotoFormat::Raw && (sharp || width == 0) {
+        let effective_sharp = sharp || unedited;
+        let step = step(width, effective_sharp);
+        let has_edits = !unedited && src.edit_hash.is_some();
+        let pool = if src.format == PhotoFormat::Raw && (effective_sharp || width == 0 || has_edits)
+        {
             &self.inner.raw_pool
         } else {
             &self.inner.photo_pool
         };
-        submit(pool, src, step, waiter, move |src| {
-            shared.photo(src, width, sharp)
+        submit(pool, src, step, unedited, waiter, move |src| {
+            shared.photo(src, width, sharp, unedited)
         });
     }
 
@@ -281,12 +296,43 @@ fn submit(
     pool: &Pool<Shown>,
     src: PhotoSource,
     size: u32,
+    unedited: bool,
     waiter: Waiter<Shown>,
     job: impl FnOnce(&PhotoSource) -> Result<Shown, FsError> + Send + 'static,
 ) {
-    // equal photo, equal version, equal size: one job for all who ask
-    let key = format!("{size}/{}/{:?}/{:?}", src.size, src.modified_ms, src.path);
+    // equal photo, equal version, equal recipe, equal size: one job for all who ask
+    let edit_tag = if unedited {
+        "u"
+    } else {
+        src.edit_hash.as_deref().unwrap_or("")
+    };
+    let key = format!(
+        "{size}/{edit_tag}/{}/{:?}/{:?}",
+        src.size, src.modified_ms, src.path
+    );
     pool.submit(key, Box::new(move || job(&src).map_err(|e| e.code)), waiter);
+}
+
+/// Loads active known edit operations from the photo/variant sidecar when `src.edit_hash` is set.
+fn load_active_ops(src: &PhotoSource) -> Option<(String, Vec<TypedOp>)> {
+    let hash = src.edit_hash.as_deref()?;
+    let sc_path = src.sidecar_path.as_deref()?;
+    let (Some(sc), _) = sidecar_store::read_sidecar_lenient(sc_path, &src.guard) else {
+        return None;
+    };
+    let parsed = edit::ops::parse_ops(&sc.ops).ok()?;
+    let active = edit::ops::active_known_ops(&parsed);
+    if active.is_empty() {
+        return None;
+    }
+    Some((hash.to_owned(), active))
+}
+
+fn cache_key(path: &Path, meta: &fs::Metadata, step: u32, edit_hash: Option<&str>) -> String {
+    match edit_hash {
+        Some(h) => cache::key_edited(path, meta, step, h),
+        None => cache::key(path, meta, step),
+    }
 }
 
 impl Shared {
@@ -294,21 +340,31 @@ impl Shared {
         let path = &src.path;
         // the file as it is now, not as the scan saw it
         let meta = fs::metadata(path).map_err(|e| FsError::from_io(&e, path))?;
-        if let Some(jpeg) = self.thumbs.get(&cache::key(path, &meta, size)) {
+        let active_edits = load_active_ops(src);
+        let edit_hash = active_edits.as_ref().map(|(h, _)| h.as_str());
+        if let Some(jpeg) = self.thumbs.get(&cache_key(path, &meta, size, edit_hash)) {
             return Ok(Shown::jpeg(jpeg));
         }
         let small = SMALL_THUMBS.contains(&size);
         let photo = src.open()?;
         let source = Source::read(&photo)?;
+        if let Some((hash, ops)) = active_edits {
+            let steps = if small { &SMALL_THUMBS[..] } else { &[size] };
+            let has_crop = ops.iter().any(|op| matches!(op, TypedOp::Crop { .. }));
+            let still = source.still(if has_crop { None } else { Some(steps[0]) })?;
+            let pic = self.decode(still, if has_crop { 0 } else { steps[0] })?;
+            let edited = self.apply_picture_edits(pic, &ops, RenderQuality::Fast);
+            return self.keep_thumbs(&photo, edited, steps, size, Some(&hash));
+        }
         if small && let Some(pic) = self.embedded(&source, size) {
             let long = pic.width.max(pic.height);
             let steps: Vec<u32> = SMALL_THUMBS.into_iter().filter(|&s| s <= long).collect();
-            return self.keep_thumbs(&photo, pic, &steps, size);
+            return self.keep_thumbs(&photo, pic, &steps, size, None);
         }
         let steps = if small { &SMALL_THUMBS[..] } else { &[size] };
         let still = source.still(Some(steps[0]))?;
         let pic = self.decode(still, steps[0])?;
-        self.keep_thumbs(&photo, pic, steps, size)
+        self.keep_thumbs(&photo, pic, steps, size, None)
     }
 
     fn embedded(&self, source: &Source, size: u32) -> Option<Picture> {
@@ -326,12 +382,13 @@ impl Shared {
         mut pic: Picture,
         steps: &[u32],
         wanted: u32,
+        edit_hash: Option<&str>,
     ) -> Result<Shown, FsError> {
         let mut shown = Err(FsError::new(FsErrorCode::Io, "no thumbnail made", None));
         for &step in steps {
             pic = render::scale(&pic, step).into_owned();
             let jpeg = render::jpeg(&pic, THUMB_QUALITY)?;
-            let key = cache::key(photo.path(), photo.metadata(), step);
+            let key = cache_key(photo.path(), photo.metadata(), step, edit_hash);
             self.thumbs.put(&key, &jpeg);
             if step == wanted {
                 shown = Ok(Shown::jpeg(jpeg));
@@ -351,21 +408,74 @@ impl Shared {
         })
     }
 
-    fn photo(&self, src: &PhotoSource, width: u32, sharp: bool) -> Result<Shown, FsError> {
+    /// Runs `edit::apply_ops` on a decoded [`Picture`] while reserving its `WorkingImage` buffer
+    /// (`w * h * 12` bytes) from the shared memory budget (A17).
+    fn apply_picture_edits(
+        &self,
+        pic: Picture,
+        ops: &[TypedOp],
+        quality: RenderQuality,
+    ) -> Picture {
+        let need = u64::from(pic.width) * u64::from(pic.height) * 12;
+        let _lease = self.budget.take(need);
+        let work = WorkingImage::from_picture(&pic);
+        drop(pic);
+        edit::apply_ops(work, ops, quality).to_picture()
+    }
+
+    fn photo(
+        &self,
+        src: &PhotoSource,
+        width: u32,
+        sharp: bool,
+        unedited: bool,
+    ) -> Result<Shown, FsError> {
         let path = &src.path;
-        let step = step(width, sharp);
+        let effective_sharp = sharp || unedited;
+        let step = step(width, effective_sharp);
         let meta = fs::metadata(path).map_err(|e| FsError::from_io(&e, path))?;
-        if let Some(jpeg) = self.previews.get(&cache::key(path, &meta, step)) {
+        let active_edits = if unedited { None } else { load_active_ops(src) };
+        let edit_hash = active_edits.as_ref().map(|(h, _)| h.as_str());
+        if let Some(jpeg) = self.previews.get(&cache_key(path, &meta, step, edit_hash)) {
             return Ok(Shown::jpeg(jpeg));
         }
         let photo = src.open()?;
         let source = Source::read(&photo)?;
+        if let Some((hash, ops)) = active_edits {
+            // Never bypass the edit pipeline with unedited original bytes when active ops exist (A55).
+            let has_crop = ops.iter().any(|op| matches!(op, TypedOp::Crop { .. }));
+            let work_side = if has_crop { 0 } else { width };
+            let pic = if source.kind == Kind::Raw {
+                let work = self.raw_linear(&photo, source, work_side)?;
+                let _lease = self.budget.take(work.memory_bytes());
+                edit::apply_ops(work, &ops, RenderQuality::High).to_picture()
+            } else {
+                let decoded = self.decode(source.still(None)?, work_side)?;
+                self.apply_picture_edits(decoded, &ops, RenderQuality::High)
+            };
+            let pic = match width {
+                0 => pic,
+                _ => render::scale(&pic, width).into_owned(),
+            };
+            let quality = if width == 0 {
+                FULL_QUALITY
+            } else {
+                PREVIEW_QUALITY
+            };
+            let jpeg = render::jpeg(&pic, quality)?;
+            drop(pic);
+            self.previews.put(
+                &cache::key_edited(path, photo.metadata(), step, &hash),
+                &jpeg,
+            );
+            return Ok(Shown::jpeg(jpeg));
+        }
         if let Some(content_type) = source.browser_type()
             && serve_original(&source, width)?
         {
             return Ok(Shown::Original(content_type, photo));
         }
-        let pic = if source.kind == Kind::Raw && (sharp || width == 0) {
+        let pic = if source.kind == Kind::Raw && (effective_sharp || width == 0) {
             self.raw(&photo, source, width)?
         } else {
             self.decode(source.still(None)?, width)?
@@ -380,6 +490,43 @@ impl Shared {
         self.previews
             .put(&cache::key(path, photo.metadata(), step), &jpeg);
         Ok(Shown::jpeg(jpeg))
+    }
+
+    /// Linear-`f32` RAW development with highlight headroom `> 1.0` for edited views (A53); falls
+    /// back to the embedded preview lifted to `WorkingImage` if sensor data cannot be developed.
+    fn raw_linear(
+        &self,
+        photo: &PhotoFile,
+        source: Source,
+        width: u32,
+    ) -> Result<WorkingImage, FsError> {
+        let sensor = guarded(|| Ok(develop::sensor(&source.bytes)))
+            .ok()
+            .flatten();
+        let still = source.still(None)?;
+        let Some(sensor) = sensor.filter(|s| develop::is_worth_it(*s, (still.width, still.height)))
+        else {
+            let pic = self.decode(still, width)?;
+            return Ok(WorkingImage::from_picture(&pic));
+        };
+        let look = self.decode(still, develop::LOOK_SIDE)?;
+        if let Ok(work) = self.develop_linear(photo, sensor, &look, width) {
+            return Ok(work);
+        }
+        let pic = self.decode(Source::read(photo)?.still(None)?, width)?;
+        Ok(WorkingImage::from_picture(&pic))
+    }
+
+    fn develop_linear(
+        &self,
+        photo: &PhotoFile,
+        sensor: Sensor,
+        look: &Picture,
+        width: u32,
+    ) -> Result<WorkingImage, FsError> {
+        let source = Source::read_whole(photo)?;
+        let _lease = self.budget.take(sensor.need);
+        guarded(|| develop::develop_linear(source.bytes, look, width))
     }
 
     /// The sensor data of a raw, if there is more in it than in its embedded picture and we can
@@ -471,6 +618,7 @@ mod tests {
                 source_id: crate::scan::photo_id(path),
                 variant: None,
                 sidecar_path: None,
+                edit_hash: None,
                 format: match path.extension() {
                     Some(ext) if ext == "dng" => PhotoFormat::Raw,
                     _ => PhotoFormat::Jpeg,
@@ -496,7 +644,7 @@ mod tests {
             let (tx, rx) = mpsc::channel();
             let reply = move |r| tx.send(Reply::from(r)).unwrap();
             self.service
-                .photo(self.source(path), width, sharp, || true, reply);
+                .photo(self.source(path), width, sharp, false, || true, reply);
             rx.recv_timeout(Duration::from_secs(60)).unwrap()
         }
     }
@@ -659,7 +807,7 @@ mod tests {
             let (tx, rx) = mpsc::channel();
             let reply = move |r: ImageReply| tx.send(Reply::from(r)).unwrap();
             match width {
-                Some(width) => b.service.photo(src, width, false, || true, reply),
+                Some(width) => b.service.photo(src, width, false, false, || true, reply),
                 None => b.service.thumb(src, 256, || true, reply),
             }
             assert_status(rx.recv_timeout(Duration::from_secs(60)).unwrap(), 404);
@@ -673,7 +821,8 @@ mod tests {
         let p = b.add("a.jpg", &jpeg(&motif(60, 40), None, None));
         let (tx, rx) = mpsc::channel();
         let reply = move |r: ImageReply| tx.send(r.body).unwrap();
-        b.service.photo(b.source(&p), 0, false, || true, reply);
+        b.service
+            .photo(b.source(&p), 0, false, false, || true, reply);
         let body = rx.recv_timeout(Duration::from_secs(60)).unwrap();
         assert!(matches!(body, ImageBody::File(photo) if photo.path() == p));
     }
@@ -709,12 +858,12 @@ mod tests {
             let slow = move |_| {
                 let _ = wait.lock().unwrap().recv();
             };
-            b.service.photo(src, 0, false, || true, slow);
+            b.service.photo(src, 0, false, false, || true, slow);
         }
         let (tx, rx) = mpsc::channel();
         let next = b.source(&b.add("next.dng", &raw));
         let reply = move |r| tx.send(Reply::from(r)).unwrap();
-        b.service.photo(next, 1600, false, || true, reply);
+        b.service.photo(next, 1600, false, false, || true, reply);
         let next = rx.recv_timeout(Duration::from_secs(10));
         drop(go);
         assert_eq!(shown(&next.unwrap()).width, EMBEDDED.0);
@@ -857,7 +1006,7 @@ mod tests {
                 0 => b.service.thumb(src, 256, || true, reply),
                 1 => b.service.thumb(src, 512, || true, reply),
                 2 => b.service.thumb(src, 1024, || true, reply),
-                _ => b.service.photo(src, 1600, false, || true, reply),
+                _ => b.service.photo(src, 1600, false, false, || true, reply),
             }
         }
         drop(tx);
@@ -867,5 +1016,78 @@ mod tests {
         for (n, (at, status, width)) in seen.into_iter().enumerate() {
             assert_eq!((at, status, width), (n, 200, 80 + n as u32 % 6));
         }
+    }
+
+    #[test]
+    fn edited_photos_cache_separately_and_unedited_bypasses_ops() {
+        let b = bench();
+        let raw_bytes = sensor_dng(1, Filter::Bayer([0, 1, 1, 2]), false);
+        let raw_path = b.add("a.dng", &raw_bytes);
+        let sc_path = b.photos.path().join("a.dng.json");
+        let sc_json = serde_json::json!({
+            "format": "photo-commander-sidecar",
+            "version": 1,
+            "source": "a.dng",
+            "ops": [
+                { "id": "op_1", "op": "rotate", "enabled": true, "params": { "degrees": 90 } },
+                { "id": "op_2", "op": "monochrome", "enabled": true, "params": { "red": 0.30, "green": 0.59, "blue": 0.11 } }
+            ]
+        });
+        fs::write(&sc_path, serde_json::to_vec_pretty(&sc_json).unwrap()).unwrap();
+        let parsed = crate::sidecar::parse_sidecar(&fs::read_to_string(&sc_path).unwrap()).unwrap();
+        let hash = parsed.edit_hash().unwrap();
+
+        let edited_src = || {
+            let mut s = b.source(&raw_path);
+            s.sidecar_path = Some(sc_path.clone());
+            s.edit_hash = Some(hash.clone());
+            s
+        };
+
+        // Unedited thumbnail & preview first
+        let orig_thumb = shown(&b.thumb(&raw_path, 256));
+        assert!(orig_thumb.width > orig_thumb.height);
+
+        // Edited thumbnail is rotated 90° (portrait) and cached separately
+        let (tx, rx) = mpsc::channel();
+        b.service.thumb(
+            edited_src(),
+            256,
+            || true,
+            move |r| tx.send(Reply::from(r)).unwrap(),
+        );
+        let ed_thumb = shown(&rx.recv_timeout(Duration::from_secs(60)).unwrap());
+        assert!(ed_thumb.height > ed_thumb.width, "rotated 90°");
+        assert_eq!(b.service.usage().thumb_files, 4, "2 unedited + 2 edited");
+
+        // Edited large RAW uses develop_linear + apply_ops (sensor resolution rotated 90°)
+        let (tx, rx) = mpsc::channel();
+        b.service.photo(
+            edited_src(),
+            1600,
+            false,
+            false,
+            || true,
+            move |r| tx.send(Reply::from(r)).unwrap(),
+        );
+        let ed_photo = shown(&rx.recv_timeout(Duration::from_secs(60)).unwrap());
+        assert!(ed_photo.height > ed_photo.width);
+
+        // Unedited (`1600u`) bypasses ops and returns landscape sensor-developed working image
+        let (tx, rx) = mpsc::channel();
+        b.service.photo(
+            edited_src(),
+            1600,
+            false,
+            true,
+            || true,
+            move |r| tx.send(Reply::from(r)).unwrap(),
+        );
+        let un_photo = shown(&rx.recv_timeout(Duration::from_secs(60)).unwrap());
+        assert!(un_photo.width > un_photo.height);
+        assert_eq!(un_photo.width, 1600);
+
+        // Original DNG bytes completely untouched
+        assert_eq!(fs::read(&raw_path).unwrap(), raw_bytes);
     }
 }

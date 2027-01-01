@@ -11,6 +11,7 @@ mod budget;
 mod cache;
 mod decode;
 mod develop;
+pub mod edit;
 mod headers;
 mod meta;
 mod pool;
@@ -21,5 +22,7 @@ mod service;
 mod testimg;
 pub mod url;
 
+pub use decode::Picture;
+pub use develop::develop_linear;
 pub use meta::{read_info, read_meta};
 pub use service::{ImageBody, ImageOptions, ImageReply, ImageService, PhotoSource};

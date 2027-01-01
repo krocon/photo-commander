@@ -32,6 +32,7 @@ export class TileSource {
       // the number of photos below a folder is a text
       this.settings.values()['general.language'],
       this.store.opened()?.scanId,
+      this.store.editedVersion(),
       ...this.store.folders().map((f) => this.folders.count(f)),
     ],
     { equal: (a, b) => a.length === b.length && a.every((value, i) => value === b[i]) },
@@ -61,7 +62,8 @@ export class TileSource {
 
   thumbUrl(photo: PhotoEntry, px: number): string {
     const scanId = untracked(this.store.opened)?.scanId ?? '';
-    return this.images.thumbUrl(scanId, photo, thumbSizeFor(px));
+    const editHash = untracked(() => this.store.editHashOf(photo.id));
+    return this.images.thumbUrl(scanId, photo, thumbSizeFor(px), editHash);
   }
 
   count(folder: FolderNode): string {
@@ -73,11 +75,16 @@ export class TileSource {
   ratioOf(photo: PhotoEntry): number {
     const meta = untracked(() => this.store.metaOf(photo.id));
     if (meta?.width && meta.height) return meta.width / meta.height;
-    return this.seen.get(seenKey(photo)) ?? NaN;
+    return this.seen.get(this.seenKey(photo)) ?? NaN;
   }
 
   see(photo: PhotoEntry, width: number, height: number): void {
-    if (width > 0 && height > 0) this.seen.set(seenKey(photo), width / height);
+    if (width > 0 && height > 0) this.seen.set(this.seenKey(photo), width / height);
+  }
+
+  private seenKey(photo: PhotoEntry): string {
+    const editHash = untracked(() => this.store.editHashOf(photo.id));
+    return `${photo.id} ${versionOf(photo, editHash)}`;
   }
 
   private imageFailed(url: string, again: () => void): void {
@@ -86,8 +93,4 @@ export class TileSource {
     // an error does not tell its reason: a forgotten scan is the one we can do something about
     this.store.imagesLost(scanId);
   }
-}
-
-function seenKey(photo: PhotoEntry): string {
-  return `${photo.id} ${versionOf(photo)}`;
 }

@@ -5,8 +5,11 @@ import { SidecarApi } from '../app/core/sidecar/sidecar-api';
 import {
   applyTagsPatch,
   CreatedVariant,
+  EditOp,
+  EMPTY_TAGS,
   emptyItemState,
   ItemState,
+  PhotoSidecar,
   PhotoTagsPatch,
 } from '../app/core/sidecar/sidecar.models';
 import { photo, variantPhoto } from './fixtures';
@@ -35,22 +38,81 @@ export interface DeleteVariantCall {
   readonly photoId: string;
 }
 
-/** Test double of `SidecarApi` (never import in app code): tag & variant states in memory. */
+export interface GetSidecarCall {
+  readonly scanId: string;
+  readonly photoId: string;
+}
+
+export interface SaveSidecarCall {
+  readonly scanId: string;
+  readonly photoId: string;
+  readonly ops: readonly EditOp[];
+  readonly label?: string | null;
+}
+
+const READ_ONLY_ERROR: FsError = { code: 'read_only', message: 'read-only' };
+
+/** Deterministic 12-hex-char edit hash over active (`enabled`) ops in exact order. */
+export function fakeEditHash(ops: readonly EditOp[]): string | null {
+  const active = ops.filter((op) => op.enabled);
+  if (active.length === 0) return null;
+  const payload = JSON.stringify(
+    active.map(({ op, params }) => ({ op, params: canonical(params) })),
+  );
+  const h1 = fnv1a32(payload, 0x811c9dc5);
+  const h2 = fnv1a32(payload, 0x9e3779b9);
+  return `${h1.toString(16).padStart(8, '0')}${h2.toString(16).padStart(8, '0')}`.slice(0, 12);
+}
+
+function fnv1a32(input: string, seed: number): number {
+  let hash = seed >>> 0;
+  for (let i = 0; i < input.length; i++) {
+    hash ^= input.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193) >>> 0;
+  }
+  return hash >>> 0;
+}
+
+function canonical(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(canonical);
+  if (value !== null && typeof value === 'object') {
+    const out: Record<string, unknown> = {};
+    for (const key of Object.keys(value as Record<string, unknown>).sort()) {
+      const v = (value as Record<string, unknown>)[key];
+      if (v !== undefined) out[key] = canonical(v);
+    }
+    return out;
+  }
+  return value;
+}
+
+function cloneOp(op: EditOp): EditOp {
+  return structuredClone(op);
+}
+
+/** Test double of `SidecarApi` (never import in app code): tag, variant & edit states in memory. */
 @Injectable()
 export class FakeSidecarApi extends SidecarApi {
   readonly calls: SetTagsCall[] = [];
   readonly createCalls: CreateVariantCall[] = [];
   readonly renameCalls: RenameVariantCall[] = [];
   readonly deleteCalls: DeleteVariantCall[] = [];
+  readonly getSidecarCalls: GetSidecarCall[] = [];
+  readonly saveSidecarCalls: SaveSidecarCall[] = [];
   readonly states = new Map<string, ItemState>();
+  readonly sidecars = new Map<string, PhotoSidecar>();
   /** Optional base entries to clone when creating variants in tests. */
   readonly entries = new Map<string, PhotoEntry>();
   private readonly nextVariant = new Map<string, number>();
 
+  /** Simulates `PC_WRITABLE=false`: rejects mutating sidecar writes while still allowing `getSidecar`. */
+  readOnly = false;
   failSetTags: FsError | null = null;
   failCreateVariant: FsError | null = null;
   failRenameVariant: FsError | null = null;
   failDeleteVariant: FsError | null = null;
+  failGetSidecar: FsError | null = null;
+  failSaveSidecar: FsError | null = null;
 
   /** Optional custom responder (e.g. deferred promise to test optimistic updates and rollback). */
   responder:
@@ -78,14 +140,15 @@ export class FakeSidecarApi extends SidecarApi {
     this.calls.push({ scanId, photoIds: [...photoIds], patch: { ...patch } });
     if (this.responder) return this.responder(scanId, photoIds, patch);
     if (this.failSetTags) return Promise.reject(this.failSetTags);
+    if (this.readOnly) return Promise.reject(READ_ONLY_ERROR);
     const now = new Date().toISOString();
     const out = photoIds.map((id) => {
-      const current = this.states.get(id) ?? emptyItemState(id);
-      const next: ItemState = {
-        ...current,
-        tags: { ...applyTagsPatch(current.tags, patch), updatedAt: now },
-      };
+      const current = this.currentState(id);
+      const tags = { ...applyTagsPatch(current.tags, patch), updatedAt: now };
+      const next: ItemState = { ...current, tags };
       this.states.set(id, next);
+      const stored = this.sidecars.get(id);
+      if (stored) this.sidecars.set(id, { ...stored, tags });
       return next;
     });
     return Promise.resolve(out);
@@ -99,6 +162,7 @@ export class FakeSidecarApi extends SidecarApi {
   ): Promise<CreatedVariant> {
     this.createCalls.push({ scanId, sourcePhotoId, fromPhotoId, label });
     if (this.failCreateVariant) return Promise.reject(this.failCreateVariant);
+    if (this.readOnly) return Promise.reject(READ_ONLY_ERROR);
     const n = (this.nextVariant.get(sourcePhotoId) ?? 0) + 1;
     this.nextVariant.set(sourcePhotoId, n);
     const variant = String(n).padStart(2, '0');
@@ -109,27 +173,43 @@ export class FakeSidecarApi extends SidecarApi {
         sourceId: sourcePhotoId,
       });
     const cleanLabel = label?.trim() ? label.trim() : undefined;
+    const copiedSidecar = fromPhotoId ? this.sidecars.get(fromPhotoId) : undefined;
+    const copiedOps = copiedSidecar ? copiedSidecar.ops.map(cloneOp) : [];
+    const copiedEditHash = fakeEditHash(copiedOps);
+    const copiedOpCount = copiedOps.filter((op) => op.enabled).length;
     const entry = variantPhoto(base, variant, {
       ...(cleanLabel !== undefined ? { variantLabel: cleanLabel } : {}),
+      ...(copiedEditHash !== null ? { editHash: copiedEditHash } : {}),
     });
     const copiedTags = fromPhotoId
-      ? (this.states.get(fromPhotoId)?.tags ?? emptyItemState(entry.id).tags)
-      : emptyItemState(entry.id).tags;
+      ? (this.states.get(fromPhotoId)?.tags ?? copiedSidecar?.tags ?? EMPTY_TAGS)
+      : EMPTY_TAGS;
     const state: ItemState = {
       id: entry.id,
       tags: copiedTags,
-      opCount: 0,
+      opCount: copiedOpCount,
+      ...(copiedEditHash !== null ? { editHash: copiedEditHash } : {}),
       ...(cleanLabel !== undefined ? { variantLabel: cleanLabel } : {}),
     };
     this.entries.set(entry.id, entry);
     this.states.set(entry.id, state);
+    this.sidecars.set(entry.id, {
+      source: base.name,
+      variant,
+      label: cleanLabel ?? null,
+      tags: copiedTags,
+      ops: copiedOps,
+      editHash: copiedEditHash,
+      updatedAt: new Date().toISOString(),
+    });
     return Promise.resolve({ entry, state });
   }
 
   renameVariant(scanId: string, photoId: string, label: string | null): Promise<ItemState> {
     this.renameCalls.push({ scanId, photoId, label });
     if (this.failRenameVariant) return Promise.reject(this.failRenameVariant);
-    const current = this.states.get(photoId) ?? emptyItemState(photoId);
+    if (this.readOnly) return Promise.reject(READ_ONLY_ERROR);
+    const current = this.currentState(photoId);
     const cleanLabel = label?.trim() ? label.trim() : undefined;
     const next: ItemState = {
       id: current.id,
@@ -139,14 +219,115 @@ export class FakeSidecarApi extends SidecarApi {
       ...(cleanLabel !== undefined ? { variantLabel: cleanLabel } : {}),
     };
     this.states.set(photoId, next);
+    const stored = this.sidecars.get(photoId);
+    if (stored) this.sidecars.set(photoId, { ...stored, label: cleanLabel ?? null });
     return Promise.resolve(next);
   }
 
   deleteVariant(scanId: string, photoId: string): Promise<void> {
     this.deleteCalls.push({ scanId, photoId });
     if (this.failDeleteVariant) return Promise.reject(this.failDeleteVariant);
+    if (this.readOnly) return Promise.reject(READ_ONLY_ERROR);
     this.states.delete(photoId);
+    this.sidecars.delete(photoId);
     this.entries.delete(photoId);
     return Promise.resolve();
+  }
+
+  getSidecar(scanId: string, photoId: string): Promise<PhotoSidecar> {
+    this.getSidecarCalls.push({ scanId, photoId });
+    if (this.failGetSidecar) return Promise.reject(this.failGetSidecar);
+    const stored = this.sidecars.get(photoId);
+    const state = this.states.get(photoId);
+    const entry = this.entries.get(photoId);
+    const ops = stored ? stored.ops.map(cloneOp) : [];
+    const editHash = stored
+      ? stored.editHash
+      : (state?.editHash ?? entry?.editHash ?? fakeEditHash(ops));
+    const label = state
+      ? (state.variantLabel ?? null)
+      : (stored?.label ?? entry?.variantLabel ?? null);
+    return Promise.resolve({
+      source: stored?.source ?? entry?.name ?? photoId,
+      variant: stored?.variant ?? entry?.variant ?? null,
+      label,
+      tags: state?.tags ?? stored?.tags ?? EMPTY_TAGS,
+      ops,
+      editHash: editHash ?? null,
+      updatedAt: stored?.updatedAt ?? null,
+    });
+  }
+
+  saveSidecar(
+    scanId: string,
+    photoId: string,
+    ops: readonly EditOp[],
+    label?: string | null,
+  ): Promise<PhotoSidecar> {
+    const clonedOps = ops.map(cloneOp);
+    this.saveSidecarCalls.push({
+      scanId,
+      photoId,
+      ops: clonedOps.map(cloneOp),
+      ...(label !== undefined ? { label } : {}),
+    });
+    if (this.failSaveSidecar) return Promise.reject(this.failSaveSidecar);
+    if (this.readOnly) return Promise.reject(READ_ONLY_ERROR);
+
+    const stored = this.sidecars.get(photoId);
+    const state = this.states.get(photoId);
+    const entry = this.entries.get(photoId);
+    const source = stored?.source ?? entry?.name ?? photoId;
+    const variant = stored?.variant ?? entry?.variant ?? null;
+    const nextLabel =
+      label === undefined
+        ? state
+          ? (state.variantLabel ?? null)
+          : (stored?.label ?? entry?.variantLabel ?? null)
+        : label?.trim()
+          ? label.trim()
+          : null;
+    const tags = state?.tags ?? stored?.tags ?? EMPTY_TAGS;
+    const editHash = fakeEditHash(clonedOps);
+    const opCount = clonedOps.filter((op) => op.enabled).length;
+    const emptyBase = clonedOps.length === 0 && variant === null;
+    const updatedAt = emptyBase ? null : new Date().toISOString();
+
+    const sidecar: PhotoSidecar = {
+      source,
+      variant,
+      label: nextLabel,
+      tags,
+      ops: clonedOps,
+      editHash,
+      updatedAt,
+    };
+    if (emptyBase) this.sidecars.delete(photoId);
+    else this.sidecars.set(photoId, sidecar);
+
+    const nextState: ItemState = {
+      id: photoId,
+      tags,
+      opCount,
+      ...(editHash !== null ? { editHash } : {}),
+      ...(nextLabel !== null ? { variantLabel: nextLabel } : {}),
+    };
+    this.states.set(photoId, nextState);
+    return Promise.resolve({ ...sidecar, ops: clonedOps.map(cloneOp) });
+  }
+
+  private currentState(photoId: string): ItemState {
+    const existing = this.states.get(photoId);
+    if (existing) return existing;
+    const stored = this.sidecars.get(photoId);
+    const entry = this.entries.get(photoId);
+    const editHash = stored?.editHash ?? entry?.editHash ?? null;
+    const label = stored?.label ?? entry?.variantLabel ?? null;
+    return {
+      ...emptyItemState(photoId),
+      ...(stored ? { tags: stored.tags, opCount: stored.ops.filter((o) => o.enabled).length } : {}),
+      ...(editHash ? { editHash } : {}),
+      ...(label ? { variantLabel: label } : {}),
+    };
   }
 }

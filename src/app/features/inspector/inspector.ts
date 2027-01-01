@@ -77,7 +77,9 @@ export class Inspector {
   protected readonly src = computed(() => {
     const photo = this.photo();
     const scanId = this.photos.opened()?.scanId;
-    return photo && scanId ? this.images.thumbUrl(scanId, photo, 256) : null;
+    if (!photo || !scanId) return null;
+    this.photos.editedVersion();
+    return this.images.thumbUrl(scanId, photo, 256, this.photos.editHashOf(photo.id));
   });
 
   /** Asked for and not there yet. */

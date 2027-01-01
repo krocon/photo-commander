@@ -18,7 +18,7 @@ use crate::library::Roots;
 use crate::listener::Listener;
 use crate::model::{
     AppInfo, CacheKind, CacheUsage, CreatedVariant, FolderListing, ItemState, LibraryState,
-    MetaEvent, OpenedFolder, PhotoInfo, PhotoTagsPatch, ScanEvent,
+    MetaEvent, OpenedFolder, PhotoInfo, PhotoSidecar, PhotoTagsPatch, ScanEvent,
 };
 use crate::settings::{LoadedSettings, SettingsWarning};
 use crate::streams::{Alive, Streams};
@@ -257,6 +257,28 @@ pub async fn delete_variant(
     blocking(move || core(&app)?.delete_variant(&scan_id, &photo_id)).await
 }
 
+/// Reads the reconciled sidecar (tags + ordered edit ops) for a photo or variant.
+#[tauri::command]
+pub async fn get_sidecar(
+    app: AppHandle,
+    scan_id: String,
+    photo_id: String,
+) -> Result<PhotoSidecar, FsError> {
+    blocking(move || core(&app)?.get_sidecar(&scan_id, &photo_id)).await
+}
+
+/// Validates and atomically saves the ordered edit ops (and optional variant label).
+#[tauri::command]
+pub async fn save_sidecar(
+    app: AppHandle,
+    scan_id: String,
+    photo_id: String,
+    ops: Vec<crate::sidecar::EditOp>,
+    label: Option<String>,
+) -> Result<PhotoSidecar, FsError> {
+    blocking(move || core(&app)?.save_sidecar(&scan_id, &photo_id, ops, label)).await
+}
+
 /// Shows a listed photo in Finder / Explorer / the file manager.
 #[tauri::command]
 pub async fn reveal_photo(
@@ -443,6 +465,6 @@ mod command_rules {
                 count += 1;
             }
         }
-        assert_eq!(count, 27);
+        assert_eq!(count, 29);
     }
 }

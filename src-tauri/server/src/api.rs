@@ -199,6 +199,16 @@ struct RenameVariant {
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SaveSidecar {
+    scan_id: String,
+    photo_id: String,
+    ops: Vec<pc_lib::sidecar::EditOp>,
+    #[serde(default)]
+    label: Option<String>,
+}
+
+#[derive(Deserialize)]
 struct SaveSettings {
     settings: serde_json::Map<String, serde_json::Value>,
 }
@@ -298,6 +308,14 @@ pub async fn command(
         "delete_variant" => {
             let a = args!(Photo);
             run(move || core.delete_variant(&a.scan_id, &a.photo_id)).await
+        }
+        "get_sidecar" => {
+            let a = args!(Photo);
+            run(move || core.get_sidecar(&a.scan_id, &a.photo_id)).await
+        }
+        "save_sidecar" => {
+            let a = args!(SaveSidecar);
+            run(move || core.save_sidecar(&a.scan_id, &a.photo_id, a.ops, a.label)).await
         }
         "load_settings" => run(move || Ok(core.load_settings())).await,
         "save_settings" => {
@@ -932,6 +950,105 @@ mod tests {
             .await;
         assert_eq!(status, StatusCode::OK);
         assert!(!rw.lib.join("a.jpg.01.json").exists());
+        assert_eq!(std::fs::read(rw.lib.join("a.jpg")).unwrap(), original);
+    }
+
+    #[tokio::test]
+    async fn sidecar_endpoints_respect_pc_writable_and_validate_ops() {
+        let ro = server();
+        std::fs::write(ro.lib.join("a.jpg"), jpeg(20, 20, 4)).unwrap();
+        let scan = frames(
+            ro.send(post(
+                "open_folder",
+                json!({ "path": ro.lib, "recursive": false }),
+            ))
+            .await,
+        )
+        .await;
+        let scan_id = scan[0].1["scanId"].as_str().unwrap().to_owned();
+        let photo_id = scan[2].1["photos"][0]["id"].as_str().unwrap().to_owned();
+
+        // get_sidecar works in read-only mode
+        let (status, sc) = ro
+            .call(
+                "get_sidecar",
+                json!({ "scanId": scan_id, "photoId": photo_id }),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(sc["ops"], json!([]));
+
+        // save_sidecar refused in read-only mode
+        let (status, err) = ro
+            .call(
+                "save_sidecar",
+                json!({
+                    "scanId": scan_id,
+                    "photoId": photo_id,
+                    "ops": [{ "id": "1", "op": "exposure", "enabled": true, "params": { "ev": 0.5 } }]
+                }),
+            )
+            .await;
+        assert_eq!(
+            (status, err["code"].as_str()),
+            (StatusCode::FORBIDDEN, Some("read_only"))
+        );
+
+        // PC_WRITABLE=true validates and writes sidecar, cleans up empty base sidecar
+        let rw = server_with(|c| c.writable = true);
+        let original = jpeg(20, 20, 5);
+        std::fs::write(rw.lib.join("a.jpg"), &original).unwrap();
+        let scan = frames(
+            rw.send(post(
+                "open_folder",
+                json!({ "path": rw.lib, "recursive": false }),
+            ))
+            .await,
+        )
+        .await;
+        let scan_id = scan[0].1["scanId"].as_str().unwrap().to_owned();
+        let photo_id = scan[2].1["photos"][0]["id"].as_str().unwrap().to_owned();
+
+        // Invalid op value -> 422 invalid_sidecar
+        let (status, err) = rw
+            .call(
+                "save_sidecar",
+                json!({
+                    "scanId": scan_id,
+                    "photoId": photo_id,
+                    "ops": [{ "id": "1", "op": "exposure", "enabled": true, "params": { "ev": 99.0 } }]
+                }),
+            )
+            .await;
+        assert_eq!(
+            (status, err["code"].as_str()),
+            (StatusCode::UNPROCESSABLE_ENTITY, Some("invalid_sidecar"))
+        );
+
+        let (status, saved) = rw
+            .call(
+                "save_sidecar",
+                json!({
+                    "scanId": scan_id,
+                    "photoId": photo_id,
+                    "ops": [{ "id": "1", "op": "exposure", "enabled": true, "params": { "ev": 0.5 } }]
+                }),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{saved}");
+        assert!(saved["editHash"].is_string());
+        assert!(rw.lib.join("a.jpg.json").is_file());
+
+        // Clearing ops deletes empty base sidecar (A61)
+        let (status, cleared) = rw
+            .call(
+                "save_sidecar",
+                json!({ "scanId": scan_id, "photoId": photo_id, "ops": [] }),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(cleared["editHash"], Value::Null);
+        assert!(!rw.lib.join("a.jpg.json").exists());
         assert_eq!(std::fs::read(rw.lib.join("a.jpg")).unwrap(), original);
     }
 }

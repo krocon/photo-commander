@@ -158,6 +158,19 @@ pub struct CreatedVariant {
     pub state: ItemState,
 }
 
+/// Full sidecar payload returned by `get_sidecar` and `save_sidecar` (A48, A52).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PhotoSidecar {
+    pub source: String,
+    pub variant: Option<String>,
+    pub label: Option<String>,
+    pub tags: PhotoTags,
+    pub ops: Vec<crate::sidecar::EditOp>,
+    pub edit_hash: Option<String>,
+    pub updated_at: Option<String>,
+}
+
 /// Short metadata: status bar and sorting.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]

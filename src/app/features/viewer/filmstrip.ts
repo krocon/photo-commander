@@ -86,6 +86,7 @@ export class Filmstrip {
 
   protected readonly cells = computed(() => {
     this.retried();
+    this.photos.editedVersion();
     const photos = this.photos.visible();
     const scanId = this.photos.opened()?.scanId ?? '';
     const current = this.photos.photoIndex();
@@ -97,7 +98,9 @@ export class Filmstrip {
       at: from + i,
       current: from + i === current,
       left: filmstripLeft(from + i, centre, width, CELL),
-      src: this.retries.src(this.images.thumbUrl(scanId, photo, 256)),
+      src: this.retries.src(
+        this.images.thumbUrl(scanId, photo, 256, this.photos.editHashOf(photo.id)),
+      ),
     }));
   });
 
@@ -117,7 +120,12 @@ export class Filmstrip {
   }
 
   protected failed(photo: PhotoEntry): void {
-    const url = this.images.thumbUrl(this.photos.opened()?.scanId ?? '', photo, 256);
+    const url = this.images.thumbUrl(
+      this.photos.opened()?.scanId ?? '',
+      photo,
+      256,
+      this.photos.editHashOf(photo.id),
+    );
     const again = () => this.retried.update((n) => n + 1);
     // for good: only its format is left
     if (!this.retries.failed(url, again)) again();

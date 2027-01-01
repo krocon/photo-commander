@@ -342,4 +342,84 @@ describe('PhotosStore', () => {
     store.minRating.set(4);
     expect(store.visible().map((p) => p.id)).toEqual([a01.id, b.id]);
   });
+
+  it('tracks editHash via editHashOf/applyEditState and bumps editedVersion only on editHash changes', async () => {
+    const { api, store } = setup();
+    const a = photo('a.jpg', { editHash: 'initial12345' });
+    const b = photo('b.jpg');
+    await openWith(api, [a, b]);
+    const aRef = store.visible()[0];
+    const bRef = store.visible()[1];
+
+    expect(store.editHashOf(a.id)).toBe('initial12345');
+    expect(store.editHashOf(b.id)).toBeNull();
+    const v0 = store.editedVersion();
+
+    // Tagging (optimistic + backend reply) preserves entry editHash and does NOT bump editedVersion
+    await store.setRating([a.id, b.id], 4);
+    expect(store.editHashOf(a.id)).toBe('initial12345');
+    expect(store.editHashOf(b.id)).toBeNull();
+    expect(store.editedVersion()).toBe(v0);
+
+    // ScanEvent::States with only tags does NOT bump editedVersion
+    api.last.emit({ kind: 'states', items: [itemState(b.id, { color: 'green' })] });
+    expect(store.editedVersion()).toBe(v0);
+
+    // ScanEvent::States with a new editHash DOES bump editedVersion without replacing PhotoEntry
+    api.last.emit({
+      kind: 'states',
+      items: [itemState(b.id, { color: 'green' }, { editHash: 'hash00000001', opCount: 1 })],
+    });
+    expect(store.editHashOf(b.id)).toBe('hash00000001');
+    expect(store.editedVersion()).toBe(v0 + 1);
+    expect(store.visible()[1]).toBe(bRef);
+
+    // applyEditState updates editHash & opCount immediately without replacing PhotoEntry (A30)
+    const v1 = store.editedVersion();
+    store.applyEditState(b.id, 'hash00000002', 3);
+    expect(store.editHashOf(b.id)).toBe('hash00000002');
+    expect(store.stateOf(b.id)).toMatchObject({
+      editHash: 'hash00000002',
+      opCount: 3,
+      tags: { color: 'green' },
+    });
+    expect(store.editedVersion()).toBe(v1 + 1);
+    expect(store.visible()[1]).toBe(bRef);
+
+    // Re-applying the same editHash does NOT bump editedVersion
+    store.applyEditState(b.id, 'hash00000002', 2);
+    expect(store.stateOf(b.id).opCount).toBe(2);
+    expect(store.editedVersion()).toBe(v1 + 1);
+
+    // Clearing editHash on a photo whose PhotoEntry had an initial editHash returns null (not stale entry)
+    store.applyEditState(a.id, null, 0);
+    expect(store.editHashOf(a.id)).toBeNull();
+    expect(store.stateOf(a.id).editHash).toBeUndefined();
+    expect(store.editedVersion()).toBe(v1 + 2);
+    expect(store.visible()[0]).toBe(aRef);
+  });
+
+  it('bumps editedVersion on reopen() when sidecar editHash changes on disk', async () => {
+    const { api, store } = setup();
+    const a = photo('a.jpg');
+    await openWith(api, [a]);
+    const v0 = store.editedVersion();
+
+    await store.reopen();
+    api.last.emit({ kind: 'batch', photos: [photo('a.jpg')] });
+    api.last.emit({
+      kind: 'states',
+      items: [itemState(a.id, {}, { editHash: 'diskedit1234', opCount: 1 })],
+    });
+    api.last.emit({ kind: 'done', scannedAt: 2, stats: stats({ photos: 1 }) });
+    expect(store.editHashOf(a.id)).toBe('diskedit1234');
+    expect(store.editedVersion()).toBe(v0 + 1);
+
+    // Reopening again after sidecar removal clears editHash and bumps editedVersion
+    await store.reopen();
+    api.last.emit({ kind: 'batch', photos: [photo('a.jpg')] });
+    api.last.emit({ kind: 'done', scannedAt: 3, stats: stats({ photos: 1 }) });
+    expect(store.editHashOf(a.id)).toBeNull();
+    expect(store.editedVersion()).toBe(v0 + 2);
+  });
 });

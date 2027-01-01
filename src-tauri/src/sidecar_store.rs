@@ -14,11 +14,11 @@ use crate::error::{FsError, FsErrorCode};
 use crate::folders::LinkGuard;
 use crate::fs_atomic::write_atomic;
 use crate::listener::lock;
-use crate::model::{ItemState, PhotoTagsPatch};
+use crate::model::{ItemState, PhotoSidecar, PhotoTagsPatch};
 use crate::paths;
 use crate::scan;
 use crate::sidecar::{
-    self, FOLDER_INDEX_NAME, FolderIndex, MAX_FILE_BYTES, PhotoSidecarFile, SidecarKind,
+    self, EditOp, FOLDER_INDEX_NAME, FolderIndex, MAX_FILE_BYTES, PhotoSidecarFile, SidecarKind,
     SidecarTags,
 };
 use std::collections::HashMap;
@@ -522,6 +522,233 @@ pub fn delete_variant(
         }
     }
     Ok(())
+}
+
+/// Reads the full reconciled [`PhotoSidecar`] (tags from hybrid sync + ordered edit `ops`) for a
+/// base photo (`variant: None`) or development variant (`variant: Some("01")`). Read-only.
+pub fn get_sidecar(
+    photo_path: &Path,
+    variant: Option<&str>,
+    guard: &LinkGuard,
+) -> Result<PhotoSidecar, FsError> {
+    if let Some(v) = variant
+        && !sidecar::is_valid_variant_id(v)
+    {
+        return Err(FsError::new(
+            FsErrorCode::UnknownVariant,
+            "invalid variant id",
+            None,
+        ));
+    }
+    let photo_name = photo_path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .ok_or_else(|| FsError::new(FsErrorCode::InvalidPath, "invalid photo name", None))?
+        .to_owned();
+    let dir = photo_path
+        .parent()
+        .ok_or_else(|| FsError::new(FsErrorCode::InvalidPath, "photo has no folder", None))?;
+    let sc_name = sidecar::sidecar_filename(&photo_name, variant);
+    let sc_path = dir.join(&sc_name);
+    let idx_key = sidecar::index_key(&photo_name, variant);
+
+    let (index, _) = read_folder_index(dir, guard);
+    let idx_item = index.as_ref().and_then(|i| i.items.get(&idx_key));
+    let sc = match read_sidecar(&sc_path, guard) {
+        Ok(s) => s,
+        Err(e) if e.code == FsErrorCode::OutsideLibrary => return Err(e),
+        Err(e) => return Err(e),
+    };
+
+    if variant.is_some() && sc.is_none() {
+        return Err(FsError::new(
+            FsErrorCode::UnknownVariant,
+            "variant sidecar does not exist",
+            Some(&sc_path),
+        ));
+    }
+
+    let idx_tags = idx_item.map(|i| i.to_photo_tags());
+    let sc_tags = sc
+        .as_ref()
+        .and_then(|s| s.tags.as_ref())
+        .map(|t| t.to_photo_tags());
+    let tags = sidecar::reconcile_tags(idx_tags.as_ref(), sc_tags.as_ref());
+
+    match sc {
+        Some(file) => {
+            let edit_hash = file.edit_hash();
+            let label = file
+                .label
+                .or_else(|| idx_item.and_then(|i| i.label.clone()));
+            Ok(PhotoSidecar {
+                source: photo_name,
+                variant: variant.map(str::to_owned),
+                label,
+                tags,
+                ops: file.ops,
+                edit_hash,
+                updated_at: file.updated_at,
+            })
+        }
+        None => Ok(PhotoSidecar {
+            source: photo_name,
+            variant: None,
+            label: None,
+            tags,
+            ops: Vec::new(),
+            edit_hash: None,
+            updated_at: idx_item.and_then(|i| i.updated_at.clone()),
+        }),
+    }
+}
+
+/// Validates and saves `ops` (and optional `label` for variants) atomically for a photo or
+/// development variant (A48, A50, A51, A61).
+///
+/// - Validates all known ops via `image::edit::ops::parse_ops` (unknown future ops pass through).
+/// - Mirrors current reconciled tags into the sidecar file.
+/// - For a base photo (`variant: None`): if `ops` is empty and no preserved `extra` fields exist,
+///   deletes the empty `<photo>.json` while keeping tags intact in `.photo-commander.json` (A61).
+/// - Never touches the original photo.
+pub fn save_sidecar(
+    locks: &FolderLocks,
+    photo_path: &Path,
+    variant: Option<&str>,
+    ops: Vec<EditOp>,
+    label: Option<String>,
+    guard: &LinkGuard,
+) -> Result<PhotoSidecar, FsError> {
+    if let Some(v) = variant
+        && !sidecar::is_valid_variant_id(v)
+    {
+        return Err(FsError::new(
+            FsErrorCode::UnknownVariant,
+            "invalid variant id",
+            None,
+        ));
+    }
+    // Strict validation of every known op (unknown ops pass through for forward compatibility).
+    let _ = crate::image::edit::ops::parse_ops(&ops)?;
+    let validated_label = match label {
+        Some(raw) => Some(sidecar::validate_label(Some(raw))?),
+        None => None,
+    };
+
+    let photo_name = photo_path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .ok_or_else(|| FsError::new(FsErrorCode::InvalidPath, "invalid photo name", None))?
+        .to_owned();
+    let dir = photo_path
+        .parent()
+        .ok_or_else(|| FsError::new(FsErrorCode::InvalidPath, "photo has no folder", None))?;
+    let sc_name = sidecar::sidecar_filename(&photo_name, variant);
+    let sc_path = dir.join(&sc_name);
+    let index_path = dir.join(FOLDER_INDEX_NAME);
+    let idx_key = sidecar::index_key(&photo_name, variant);
+    check_sidecar_target(&sc_path, guard)?;
+    check_sidecar_target(&index_path, guard)?;
+
+    let dir_lock = locks.for_dir(dir);
+    let _guard_lock = lock(&dir_lock);
+
+    let (existing_index, _) = read_folder_index(dir, guard);
+    let existing_sc = match read_sidecar(&sc_path, guard) {
+        Ok(s) => s,
+        Err(e) if e.code == FsErrorCode::OutsideLibrary => return Err(e),
+        Err(_) => None,
+    };
+    if variant.is_some() && existing_sc.is_none() {
+        return Err(FsError::new(
+            FsErrorCode::UnknownVariant,
+            "variant sidecar does not exist",
+            Some(&sc_path),
+        ));
+    }
+
+    let idx_tags = existing_index
+        .as_ref()
+        .and_then(|i| i.items.get(&idx_key))
+        .map(|it| it.to_photo_tags());
+    let sc_tags = existing_sc
+        .as_ref()
+        .and_then(|s| s.tags.as_ref())
+        .map(|t| t.to_photo_tags());
+    let effective_tags = sidecar::reconcile_tags(idx_tags.as_ref(), sc_tags.as_ref());
+    let now = sidecar::now_iso8601_utc();
+
+    let mut sc = existing_sc
+        .unwrap_or_else(|| PhotoSidecarFile::new(photo_name.clone(), variant.map(str::to_owned)));
+    sc.schema = Some(sidecar::SIDECAR_SCHEMA.into());
+    sc.source = photo_name.clone();
+    sc.variant = variant.map(str::to_owned);
+    if let Some(new_label) = validated_label {
+        sc.label = if variant.is_some() { new_label } else { None };
+    }
+    let tag_extra = sc.tags.take().map(|t| t.extra).unwrap_or_default();
+    let mirrored_tags = SidecarTags::from_photo_tags(&effective_tags, tag_extra);
+    sc.tags = if mirrored_tags.is_empty() {
+        None
+    } else {
+        Some(mirrored_tags)
+    };
+    sc.ops = ops;
+    sc.updated_at = Some(now.clone());
+
+    let edit_hash = sc.edit_hash();
+
+    // Base sidecar cleanup (A61): remove `<photo>.json` when no ops and no unknown extra fields remain.
+    if variant.is_none() && sc.ops.is_empty() && sc.extra.is_empty() {
+        remove_sidecar_file(&sc_path, guard)?;
+        return Ok(PhotoSidecar {
+            source: photo_name,
+            variant: None,
+            label: None,
+            tags: effective_tags,
+            ops: Vec::new(),
+            edit_hash: None,
+            updated_at: Some(now),
+        });
+    }
+
+    let bytes = sidecar::to_pretty_json(&sc)?;
+    write_sidecar_bytes(&sc_path, &bytes, guard)?;
+
+    // If a variant's label changed, mirror it into `.photo-commander.json`.
+    if variant.is_some() {
+        let mut index = existing_index.unwrap_or_else(FolderIndex::new);
+        index.schema = Some(sidecar::FOLDER_INDEX_SCHEMA.into());
+        let mut item = index.items.remove(&idx_key).unwrap_or_default();
+        let label_changed = item.label != sc.label;
+        if label_changed {
+            item.label = sc.label.clone();
+            if !effective_tags.is_empty() {
+                item.apply_tags(&effective_tags);
+            } else if item.label.is_some() {
+                item.updated_at = Some(now.clone());
+            }
+            if !item.is_removable() {
+                index.items.insert(idx_key, item);
+            }
+            if index.is_empty() {
+                remove_sidecar_file(&index_path, guard)?;
+            } else {
+                let idx_bytes = sidecar::to_pretty_json(&index)?;
+                write_sidecar_bytes(&index_path, &idx_bytes, guard)?;
+            }
+        }
+    }
+
+    Ok(PhotoSidecar {
+        source: photo_name,
+        variant: variant.map(str::to_owned),
+        label: sc.label,
+        tags: effective_tags,
+        ops: sc.ops,
+        edit_hash,
+        updated_at: Some(now),
+    })
 }
 
 /// Applies `patch` to one or more items, serialised per folder (A48, A51, A61).

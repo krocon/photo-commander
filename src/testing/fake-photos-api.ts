@@ -1,6 +1,13 @@
 import { Injectable } from '@angular/core';
 import { cancelled, FsError } from '../app/core/errors/fs-error';
-import { ImagesApi, versionOf } from '../app/core/photos/images-api';
+import {
+  ImagesApi,
+  PhotoWidth,
+  SharpWidth,
+  ThumbSize,
+  UneditedWidth,
+  versionOf,
+} from '../app/core/photos/images-api';
 import { PhotosApi } from '../app/core/photos/photos-api';
 import {
   MetaEvent,
@@ -95,12 +102,25 @@ export class FakePhotosApi extends PhotosApi {
 /** Addresses that say what was asked for; nothing is loaded in jsdom. */
 @Injectable()
 export class FakeImagesApi extends ImagesApi {
-  thumbUrl(scanId: string, photo: PhotoEntry, size: number): string {
-    return `thumb/${scanId}.${photo.id}.${size}?v=${versionOf(photo)}`;
+  thumbUrl(scanId: string, photo: PhotoEntry, size: ThumbSize, editHash?: string | null): string {
+    return `thumb/${scanId}.${photo.id}.${size}?v=${versionOf(photo, editHash)}`;
   }
 
-  photoUrl(scanId: string, photo: PhotoEntry, width: number | string): string {
-    return `photo/${scanId}.${photo.id}.${width}?v=${versionOf(photo)}`;
+  photoUrl(
+    scanId: string,
+    photo: PhotoEntry,
+    width: PhotoWidth | SharpWidth | UneditedWidth,
+    editHash?: string | null,
+  ): string {
+    const version =
+      typeof width === 'string' && width.endsWith('u')
+        ? versionOf(photo, null)
+        : versionOf(photo, editHash);
+    return `photo/${scanId}.${photo.id}.${width}?v=${version}`;
+  }
+
+  uneditedUrl(scanId: string, photo: PhotoEntry, width: 1600 | 2560): string {
+    return this.photoUrl(scanId, photo, `${width}u`);
   }
 
   downloadUrl(scanId: string, photo: PhotoEntry): string {
