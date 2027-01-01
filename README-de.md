@@ -16,7 +16,7 @@ Ein Rust-Kern, drei Einsatzarten:
 - als **MCP-Server** (`photo-commander-mcp`) für KI-Agenten wie Claude Desktop, Antigravity oder Cursor (standardmäßig
   Read-Only).
 
-> **Stand:** Version 1.2.0. Die Desktop-App ist auf macOS erprobt; die Pakete für Windows und Linux entstehen auf dem
+> **Stand:** Version 2.0.1. Die Desktop-App ist auf macOS erprobt; die Pakete für Windows und Linux entstehen auf dem
 > Build-Server und wurden noch nicht von Hand ausprobiert. Das Container-Image läuft auf amd64 und arm64 und
 > ist auf Unraid 7.4.1 ausprobiert.
 
@@ -33,29 +33,41 @@ Ein Rust-Kern, drei Einsatzarten:
   Grün, Blau) und Bilder zum Löschen markieren (`X`). Tags liegen gebündelt in einer `.photo-commander.json` pro Ordner
   für schnelles Laden am NAS. Beliebig viele nummerierte Entwicklungs-Varianten (`<foto>.01.json`, `<foto>.02.json`, …)
   entstehen neben dem unveränderten Original.
-- **Live-WebGL2-Editor & geordnete Aktionskette**: Taste `E` in der Großansicht öffnet den Editor mit 60-fps-Vorschau
-  (WebGL2 mit Canvas2D-Fallback) und 16 nicht-destruktiven Operationen: Weißabgleich, Belichtung, Helligkeit, Kontrast,
-  Lichter, Tiefen, Weiß, Schwarz, RGB-Tonwertkurven, Sättigung, Dynamik, Schwarzweiß-Kanalmixer, 90°-Drehung, Spiegeln,
-  Zuschnitt & Begradigen (`C`) und Schärfen. Jeder Schritt steht in einer geordneten JSON-Aktionskette und lässt sich
-  jederzeit ein-/ausschalten, anpassen, umsortieren oder mittendrin löschen – mit Undo/Redo und Vorher-/Nachher-Vergleich
-  (`\`, `|`). Lineare `f32`-RAW-Entwicklung bewahrt Lichter-Reserve.
-- **Presets & Batch-Entwicklung**: Bearbeitungen kopieren (`Mod + Alt + C`) und auf ein oder viele Fotos einfügen
-  (`Mod + Alt + V`, als Anhängen, Typen ersetzen oder Alles ersetzen) sowie eigene JSON-Presets speichern und anwenden.
-- **Multi-Format-Export**: Einzel- und Stapel-Export (`Mod + E`) nach JPEG, PNG (8/16 Bit), WebP oder TIFF (8/16 Bit)
-  mit Farbraum-Konvertierung (`sRGB`, `Display P3` oder Original) und optionalem EXIF-Erhalt. Originale lassen sich
-  niemals überschreiben (`would_overwrite_original`); im Read-Only-Server lädt der Browser Exporte als Einzeldatei oder
-  ZIP herunter.
-- **Großansicht & Info-Panel**: Zoom bis 400 %, wobei 100 % ein Fotopixel je Bildschirmpixel bedeutet, Verschieben,
-  Drehen, Filmstreifen, Diashow, Vollbild, EXIF-Metadaten (Kamera, Objektiv, Belichtung, Aufnahmedatum, Größe, Farbraum)
-  und Live-Histogramm.
+- **Live-WebGL2-Editor & geordnete Aktionskette**: Taste `E` im Raster oder in der Großansicht öffnet den Editor mit
+  60-fps-Vorschau (WebGL2 mit Canvas2D-Fallback, `≤ 1/255` Pixelparität zum Rust-Export) in einem anpassbaren
+  4-Tab-Inspector (*Basis*, *Porträt*, *Retusche*, *Masken*). Enthält Weißabgleich, Belichtung, Helligkeit, Kontrast,
+  Lichter, Tiefen, Weiß, Schwarz, RGB-Tonwertkurven, 3-Wege-Color-Grading (Tiefen / Mitten / Lichter), Sättigung,
+  Dynamik, Schwarzweiß-Kanalmixer, 90°-Drehung, Spiegeln, Zuschnitt & Begradigen (`C`), Auto-Headshot-Framing,
+  Serien-Look-Abgleich und Schärfen. Jeder Schritt steht in einer geordneten JSON-Aktionskette und lässt sich jederzeit
+  ein-/ausschalten, anpassen, umsortieren oder mittendrin löschen – mit Undo/Redo, Original-Blick per Halten (`\`) und
+  geteiltem Vergleich (`|`). Lineare `f32`-RAW-Entwicklung bewahrt Lichter-Reserve.
+- **Lokale KI-Porträtretusche, Masken & Porträt-Bokeh**: Gebündelte reine Rust-`tract-onnx`-Modelle (YuNet
+  Gesichtserkennung, 468-Punkt-FaceMesh, Motiv-Segmentierung – 100 % offline, ohne Cloud) bieten Zero-Click-Zahnaufhellung
+  mit Sklera-Kalibrierung, frequenzgetrennte Hautglättung, Augenringe-Aufhellung, 5-Zonen-Faltenreduktion,
+  Fleck-/Hautunreinheiten-Stempel, Haar-/Linienretusche, Hautton-Ausgleich, Augen-/Iris-Aufhellung,
+  Brillenreflex-Reduktion & Catchlights, dezente Gesichtskonturen, Ein-Klick-Automasken (`face`, `skin`, `hair`,
+  `subject`, `background`), Vektor-SDF-Masken (`brush`, `polygon`, `radial`, `linear` mit Oklab-Bereichsfilter) und
+  optisches Porträt-Bokeh.
+- **Culling, Vergleich & Batch-Entwicklung**: Lokale Blinzel- und Augenschärfe-Prüfung, 1:1-Augenzoom,
+  Side-by-Side-Vergleich für 2–4 Fotos mit synchronem Zoom/Pan, Kopieren/Einfügen von Bearbeitungen (`Mod + Alt + C` /
+  `Mod + Alt + V`), eigene JSON-Presets und koordinatenfreie Smart-Porträt-Batch-Profile.
+- **Multi-Format-Export, Wasserzeichen & Kunden-Proofing**: Einzel- und Stapel-Export (`Mod + E`) nach JPEG, PNG
+  (8/16 Bit), WebP oder TIFF (8/16 Bit) mit Farbraum-Konvertierung (`sRGB`, `Display P3` oder Original),
+  wiederverwendbaren Export-Profilen, Ausgabeschärfung, reinen Rust-Text-/Logo-Wasserzeichen und optionalem EXIF-Erhalt.
+  Originale lassen sich niemals überschreiben (`would_overwrite_original`); im Read-Only-Server lädt der Browser Exporte
+  als Einzeldatei oder ZIP herunter. Der Docker-/Unraid-Server bietet zudem eine isolierte Kunden-Proofing-Galerie
+  (`PC_PROOFING=true`) mit eigenem Passwort und serverseitigem Wasserzeichen für Kundenauswahl und Kommentare.
+- **Großansicht, Info-Panel & durchsuchbare Einstellungen**: Zoom bis 400 %, wobei 100 % ein Fotopixel je
+  Bildschirmpixel bedeutet, Verschieben, Drehen, Filmstreifen, Diashow, Vollbild, EXIF-Metadaten, einklappbares
+  Live-Histogramm und ein breiter, kategorisierter Einstellungsdialog (`Mod + ,`) mit Live-Suche.
 - **MCP (KI-Agenten)**: Lokale und entfernte KI-Agenten über `photo-commander-mcp` oder die optionale `/mcp`-Route des
-  Servers anbinden, siehe [unten](#mcp-ki-agenten).
+  Servers anbinden (14 Tools & 3 Ressourcen, standardmäßig Read-Only), siehe [unten](#mcp-ki-agenten).
 - **Kontextmenü & Tastatur**: Rechtsklick oder langes Drücken überall; jede Funktion geht ohne Maus, siehe
   [unten](#tastatur). Deutsch und Englisch, dunkel und hell.
 
 Bewusst nicht enthalten sind eine Katalog-Datenbank, das Löschen von Originaldateien („zum Löschen“ ist eine reine
-Filter-/Export-Markierung), lokale Masken/Pinsel, Videos und Karten. RAW+JPEG-Paare und Live Photos erscheinen als
-einzelne Dateien, der Film-Teil eines Live Photos wird weggelassen.
+Filter-/Export-Markierung), Videos und Karten. RAW+JPEG-Paare und Live Photos erscheinen als einzelne Dateien, der
+Film-Teil eines Live Photos wird weggelassen.
 
 ## Installation
 

@@ -53,7 +53,8 @@ Lokal ansehen: `python3 -m http.server 4899 --bind 127.0.0.1 --directory site`, 
 
 ## Texte ändern
 
-Direkt in `index.html`. Die App ist ein Betrachter: nichts versprechen, was nach Bearbeiten klingt. Das Akzentwort
+Direkt in `index.html`. Originale bleiben absolut unveränderlich (Tagging, Bearbeitung, Masken und Varianten laufen
+ausschließlich über offene JSON-Seitendateien; Server und MCP sind ab Werk Read-Only). Das Akzentwort
 einer Überschrift steht in `<span class="accent">`, der Name eines Abschnitts am rechten Rand in `data-name` der `<section>`.
 
 ## Bilder erneuern

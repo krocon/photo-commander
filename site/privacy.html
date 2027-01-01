@@ -9,7 +9,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Privacy policy – Photo Commander</title>
-    <meta name="description" content="What Photo Commander stores on your computer or server, for how long, how to delete it, and who can reach it in server mode. No telemetry, no account, no cloud.">
+    <meta name="description" content="What Photo Commander stores on your computer or server, how offline AI models run, how to delete stored data, and who can reach it in server or proofing mode. No telemetry, no account, no cloud.">
     <link rel="canonical" href="https://krocon.de/products/photo-commander/privacy.html">
     <meta name="theme-color" content="#121316">
     <link rel="icon" href="img/logo.svg" type="image/svg+xml">
@@ -77,20 +77,24 @@
 
     <main id="content" class="wrap">
       <h1>Privacy policy</h1>
-      <p class="meta">For the Photo Commander desktop app (macOS, Windows, Linux) and the Photo Commander server (Docker, Unraid). Last changed: 31 December 2026.</p>
+      <p class="meta">For the Photo Commander desktop app (macOS, Windows, Linux), the Photo Commander server (Docker, Unraid), and the MCP server (<code>photo-commander-mcp</code>). Last changed: 1 January 2027.</p>
 
       <div class="short">
-        <p><strong>In short:</strong> Photo Commander has no account, no telemetry, no advertising and no cloud. It only reads your photos. What it keeps about them stays on your computer or your own server, and the author receives none of it. If you run the server, you decide who can reach it, and without a password that is everybody on your network.</p>
+        <p><strong>In short:</strong> Photo Commander has no account, no telemetry, no advertising and no cloud. Original photo files are strictly read-only and never modified or deleted. All AI face, landmark and subject models run 100&nbsp;% locally on your device. Everything Photo Commander stores stays on your computer or your own server, and the author receives none of it.</p>
       </div>
 
       <h2 id="local">What is stored</h2>
-      <p>Photo Commander shows the photos in the folders you open. It only reads them: it never changes, moves or deletes a photo and writes nothing into your photo folders. To be fast, it keeps the results in two folders of its own:</p>
+      <p>Photo Commander never modifies, renames, moves or deletes an original photo file. When you only browse — or run the server or MCP server with their read-only default — nothing is written into your photo folders. When you tag, develop, create variants or export (on desktop, or in server/MCP mode only after explicitly enabling <code>PC_WRITABLE=true</code> or <code>--writable</code>), it writes small, human-readable JSON sidecar files or separate exported copies. Settings, presets, export profiles and caches live in two folders of the app:</p>
       <div class="scroll" tabindex="0" role="region" aria-label="Stored data">
         <table class="files">
           <thead><tr><th scope="col">Data</th><th scope="col">Where</th><th scope="col">Kept until</th></tr></thead>
           <tbody>
+            <tr><th scope="row">Tags, ratings, edits, masks and development variants (optional)</th><td>photo folder: <code>.photo-commander.json</code>, <code>&lt;photo&gt;.json</code>, <code>&lt;photo&gt;.&lt;nn&gt;.json</code></td><td>you reset/delete the sidecar or remove it manually (empty entries are cleaned up automatically)</td></tr>
+            <tr><th scope="row">Exported copies (optional)</th><td>export subfolder (default <code>jpg-out/</code>); originals can never be overwritten</td><td>you move or delete the exported files</td></tr>
             <tr><th scope="row">Start folder and up to ten used before (desktop app)</th><td>config folder, <code>library.json</code></td><td>newer ones take their place, or you delete the file</td></tr>
             <tr><th scope="row">Settings, your own keyboard shortcuts</th><td>config folder, <code>settings.json</code>, <code>keymap.json</code></td><td>you change or delete them</td></tr>
+            <tr><th scope="row">Saved development presets and export profiles</th><td>config folder, <code>presets/</code>, <code>export-profiles/</code></td><td>you delete them in the app or remove the files</td></tr>
+            <tr><th scope="row">Client proofing selections and comments (server only, when <code>PC_PROOFING=true</code>)</th><td>config folder, <code>proofing/</code></td><td>you delete the proofing files in <code>/config/proofing</code></td></tr>
             <tr><th scope="row">Lists of the photos per folder: names, paths, sizes, dates, and the number of photos</th><td>cache folder, <code>scans</code></td><td>5,000 files are reached, or you delete the folder</td></tr>
             <tr><th scope="row">Short photo data for sorting: size in pixels, date taken, camera, focal length, aperture, exposure, ISO</th><td>cache folder, <code>scans</code></td><td>as above</td></tr>
             <tr><th scope="row">Thumbnails</th><td>cache folder, <code>thumbs</code></td><td>the limit is reached (2 GB by default), oldest first, or you clear them</td></tr>
@@ -99,8 +103,9 @@
           </tbody>
         </table>
       </div>
-      <p>Photos often carry more than the picture, for example the place where they were taken. Photo Commander does not show or store the place. It does not remove it from your photos either: a photo you download from the server or open with another program is the original file with everything in it.</p>
-      <p>None of the stored files is encrypted by Photo Commander. Whoever can open your user account or the server's folders can see the thumbnails and copies, even after the original photo has been deleted. Clear the cache if that matters to you.</p>
+      <p><strong>Offline AI models:</strong> face detection, 468-point facial landmarks (for portrait retouching, eye sharpness and blink checks) and subject segmentation (for portrait bokeh and auto-masks) are bundled as local ONNX models and run exclusively on your CPU. No images, landmarks or biometric data are transmitted over the network or persisted outside optional sidecar mask vectors you choose to apply.</p>
+      <p>Photos often carry more than the picture, for example the place where they were taken (EXIF/GPS). Photo Commander does not display or store GPS coordinates. It does not strip them from original files either; when exporting developed copies, you can choose whether to keep or omit EXIF metadata.</p>
+      <p>None of the stored files is encrypted by Photo Commander. Whoever can open your user account or the server's folders can see the thumbnails, copies and sidecars, even after an original photo has been deleted. Clear the cache if that matters to you.</p>
 
       <h2 id="folders">Where the folders are</h2>
       <div class="scroll" tabindex="0" role="region" aria-label="Folders per system">
@@ -120,29 +125,34 @@
         <li><strong>Thumbnails and copies:</strong> Settings, “Clear thumbnails” and “Clear previews”.</li>
         <li><strong>Folder lists and photo data:</strong> quit the app or stop the server, then delete the folder <code>scans</code> in the cache folder.</li>
         <li><strong>Start folders used before:</strong> quit the app, then delete <code>library.json</code> in the config folder.</li>
+        <li><strong>Sidecars in a photo folder:</strong> delete <code>.photo-commander.json</code> and any <code>&lt;photo&gt;.json</code> / <code>&lt;photo&gt;.&lt;nn&gt;.json</code> files; your original photos remain untouched.</li>
         <li><strong>Everything:</strong> quit the app or stop the server, then delete the config folder and the cache folder. On macOS and Linux the storage of the app window lies apart: also delete <code>~/Library/WebKit/io.github.krocon.photocommander</code> or <code>~/.local/share/io.github.krocon.photocommander</code>. Your photos are not in there.</li>
         <li><strong>Uninstalling</strong> does not necessarily remove these folders. The Windows setup program (<code>.exe</code>) offers to delete the app data; after any other way of uninstalling, delete the folders yourself.</li>
         <li><strong>Server mode:</strong> also delete the site data and the cache in every browser you used. Browsers may keep thumbnails and photos for up to a year.</li>
       </ul>
 
       <h2 id="network">Network connections</h2>
-      <p>The desktop app does not open a port, does not look for updates and sends nothing about you, your computer or your photos to the author or to anybody else. These connections can happen around it:</p>
+      <p>The desktop app does not open a port, does not look for updates, does not download AI models at runtime, and sends nothing about you, your computer or your photos to the author or to anybody else. These connections can happen around it:</p>
       <ul>
         <li><strong>Installing on Windows:</strong> the app needs Microsoft Edge WebView2. If it is missing, the installer downloads it from Microsoft. WebView2 is maintained by Microsoft; the <a href="https://privacy.microsoft.com/privacystatement">Microsoft privacy statement</a> applies to it.</li>
         <li><strong>Downloading Photo Commander:</strong> releases and the container image come from GitHub, whose <a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement">privacy statement</a> applies.</li>
-        <li><strong>Folders on a network drive:</strong> if you open one, your system reads the photos over your network.</li>
+        <li><strong>Folders on a network drive:</strong> if you open one, your system reads (and, when you edit, writes sidecars) over your network.</li>
+        <li><strong>MCP server with an external AI client:</strong> if you connect <code>photo-commander-mcp</code> or <code>POST /mcp</code> to a cloud-hosted AI assistant, any preview images or metadata you let that assistant request are governed by that AI provider's privacy policy.</li>
       </ul>
 
-      <h2 id="server">Server mode</h2>
+      <h2 id="server">Server mode &amp; client proofing</h2>
       <p>The server is a separate program for a NAS or home server and is not part of the desktop packages. You run it yourself, and you are responsible for who can reach it. The author has no access to it.</p>
       <ul>
+        <li><strong>Read-only by default:</strong> <code>PC_WRITABLE</code> defaults to <code>false</code>, refusing all sidecar writes. Enable <code>PC_WRITABLE=true</code> and mount <code>/photos</code> writable only when you want browser or MCP editing. Original photos remain strictly immutable.</li>
         <li><strong>Without a password</strong> (<code>PC_PASSWORD</code> not set, the default) everybody who can reach the server can see and download every photo in the folders you map. Use this only in a network you trust, and map only folders you want to show.</li>
         <li><strong>With a password</strong> the browser asks for it (HTTP Basic). There is one password for everybody, there are no user accounts, and wrong attempts do not lock anybody out: choose a long, random password. Only a health check answers without it.</li>
-        <li><strong>No encryption of its own:</strong> the server speaks plain HTTP, so the password and the photos can be read on the way. For access from outside your network put a reverse proxy with HTTPS in front of it.</li>
-        <li><strong>What it serves:</strong> only photos inside the folders you map, and only to read. It answers only to local names and addresses and the host names you add; other websites cannot embed your photos.</li>
+        <li><strong>Optional MCP endpoint:</strong> <code>PC_MCP_ENABLED</code> defaults to <code>false</code> (<code>POST /mcp</code> returns <code>404</code>). When enabled, it inherits <code>PC_PASSWORD</code>, <code>PC_ALLOWED_HOSTS</code> and <code>PC_WRITABLE</code>.</li>
+        <li><strong>Optional client proofing:</strong> <code>PC_PROOFING</code> defaults to <code>false</code> (<code>/proofing</code> returns <code>404</code>). When enabled, a separate <code>PC_PROOFING_PASSWORD</code> is mandatory (fail-closed); clients only see folders under <code>PC_PROOFING_ROOTS</code>, never receive original files or access the editor, can optionally see watermarked previews (<code>PC_PROOFING_WATERMARK</code>), and store picks/comments solely in <code>/config/proofing/</code>.</li>
+        <li><strong>No encryption of its own:</strong> the server speaks plain HTTP, so passwords and photos can be read on the way. For access from outside your network put a reverse proxy with HTTPS in front of it.</li>
+        <li><strong>What it serves:</strong> only photos inside the folders you map. It answers only to local names and addresses and the host names you add; other websites cannot embed your photos.</li>
         <li><strong>Log:</strong> no names of photos. A reverse proxy may keep logs of its own.</li>
       </ul>
-      <p>More in the <a href="https://github.com/krocon/photo-commander/blob/main/docs/server.md">server guide</a>.</p>
+      <p>More in the <a href="https://github.com/krocon/photo-commander/blob/main/docs/server.md">server guide</a> and the <a href="https://github.com/krocon/photo-commander/blob/main/docs/mcp.md">MCP guide</a>.</p>
 
       <h2 id="contact">Changes and contact</h2>
       <p>If Photo Commander starts to handle data differently, this page changes with that version; the date is at the top. <a href="https://github.com/krocon/photo-commander/commits/main/site/privacy.html">Earlier versions</a> are on GitHub, like the source code.</p>

@@ -1026,6 +1026,13 @@ a:focus-visible .full {
   }
 }
 
+@media (min-width: 640px) and (max-width: 1023.98px) {
+  .cards > li:last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+    border-left: 0;
+  }
+}
+
 @media (min-width: 1024px) {
   .cards {
     grid-template-columns: repeat(3, 1fr);

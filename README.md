@@ -15,7 +15,7 @@ One Rust core, three ways to run it:
 - as an **MCP server** (`photo-commander-mcp`) for AI agents such as Claude Desktop, Antigravity or Cursor (read-only by
   default).
 
-> **Status:** version 1.2.0. The desktop app has been used on macOS; the packages for Windows and Linux come from the build
+> **Status:** version 2.0.1. The desktop app has been used on macOS; the packages for Windows and Linux come from the build
 > server and have not been tried by hand yet. The container image runs on amd64 and arm64 and has been
 > tried on Unraid 7.4.1.
 
@@ -31,29 +31,41 @@ One Rust core, three ways to run it:
   green, blue) and mark rejected shots (`X`). Tags are bundled in one `.photo-commander.json` per folder for fast
   single-read NAS browsing. Create unlimited numbered development variants (`<photo>.01.json`, `<photo>.02.json`, …)
   without duplicating or touching the original file.
-- **Live WebGL2 editor & ordered action chain**: press `E` in the large view to develop non-destructively at 60 fps
-  (WebGL2 with Canvas2D fallback) across 16 operations: white balance, exposure, brightness, contrast, highlights,
-  shadows, whites, blacks, RGB tone curves, saturation, vibrance, monochrome channel mixer, 90° rotation, flip, crop &
-  straighten (`C`), and sharpen. Every step stays in an ordered JSON action chain and can be toggled, adjusted,
-  reordered or deleted mid-chain with full undo/redo and before/after comparison (`\`, `|`). Linear `f32` RAW
-  development preserves highlight headroom.
-- **Presets & batch develop**: copy selected edits (`Mod + Alt + C`) and paste them onto one or many photos
-  (`Mod + Alt + V`) in append, replace-types or replace-all mode, or save and apply reusable JSON presets.
-- **Multi-format export**: export single photos or batches (`Mod + E`) to JPEG, PNG (8/16-bit), WebP or TIFF
-  (8/16-bit) with colour-space conversion (`sRGB`, `Display P3`, or original) and optional EXIF preservation. Exporting
-  strictly refuses to overwrite any original photo (`would_overwrite_original`); in a read-only server, exports stream
-  straight to the browser as a single file or ZIP.
-- **Large view & info panel**: zoom up to 400 %, where 100 % means one photo pixel per screen pixel, pan, rotate,
-  film strip, slideshow, full screen, EXIF metadata (camera, lens, exposure, date taken, size, colour space) and live
-  histogram.
+- **Live WebGL2 editor & ordered action chain**: press `E` from the grid or large view to develop non-destructively at
+  60 fps (WebGL2 with Canvas2D fallback, pixel-matched `≤ 1/255` to Rust export) inside a resizable 4-tab inspector
+  (*Basic*, *Portrait*, *Retouch*, *Masks*). Includes white balance, exposure, brightness, contrast, highlights,
+  shadows, whites, blacks, RGB tone curves, 3-way colour grading (Shadows / Midtones / Highlights), saturation,
+  vibrance, monochrome channel mixer, 90° rotation, flip, crop & straighten (`C`), auto-headshot framing, series look
+  matching, and sharpen. Every step stays in an ordered JSON action chain and can be toggled, adjusted, reordered or
+  deleted mid-chain with full undo/redo, hold-to-peek (`\`), and split comparison (`|`). Linear `f32` RAW development
+  preserves highlight headroom.
+- **Local AI portrait retouching, masks & portrait bokeh**: bundled pure-Rust `tract-onnx` models (YuNet face
+  detection, 468-landmark MediaPipe Face Mesh, subject segmentation — 100 % offline, zero cloud) power zero-click
+  sclera-calibrated teeth whitening, frequency-separated skin smoothing, under-eye brightening, 5-zone wrinkle lifting,
+  spot/blemish healing, stray-hair line healing, skin-tone evenness, eye/iris brightening, glasses glare reduction &
+  catchlights, subtle diffeomorphic face contouring, one-click auto-masks (`face`, `skin`, `hair`, `subject`,
+  `background`), generic vector SDF masks (`brush`, `polygon`, `radial`, `linear` with Oklab range gates), and optical
+  portrait bokeh.
+- **Culling, compare & batch develop**: local blink detection & eye-sharpness scoring, 1:1 eye zoom, side-by-side
+  Compare view for 2–4 photos with synced pan/zoom, copy/paste edits (`Mod + Alt + C` / `Mod + Alt + V`), reusable JSON
+  presets, and coordinate-free Smart Portrait batch profiles.
+- **Multi-format export, watermarks & client proofing**: export single photos or batches (`Mod + E`) to JPEG, PNG
+  (8/16-bit), WebP or TIFF (8/16-bit) with colour-space conversion (`sRGB`, `Display P3`, or original), reusable export
+  profiles, output sharpening, pure-Rust text/logo watermarks, and optional EXIF preservation. Exporting strictly
+  refuses to overwrite any original photo (`would_overwrite_original`); in a read-only server, exports stream straight
+  to the browser as a single file or ZIP. The Docker/Unraid server also offers an optional isolated client proofing
+  gallery (`PC_PROOFING=true`) with its own password and server-side watermark for client picks and comments.
+- **Large view, info panel & searchable settings**: zoom up to 400 %, where 100 % means one photo pixel per screen
+  pixel, pan, rotate, film strip, slideshow, full screen, EXIF metadata, collapsible live histogram, and a wide
+  categorised settings dialog (`Mod + ,`) with live search.
 - **MCP (AI agents)**: connect local or remote AI agents via `photo-commander-mcp` or the server's optional `/mcp`
-  endpoint, see [below](#mcp-ai-agents).
+  endpoint (14 tools & 3 resources, read-only by default), see [below](#mcp-ai-agents).
 - **Context menu & keyboard**: right click or long press everywhere; every function works without a mouse, see
   [below](#keyboard). English and German, dark and light.
 
 By design, it has no catalogue database, no deleting of original files (“rejected” is a non-destructive filter/export
-flag), no local masks/brushes, no videos and no maps. RAW + JPEG pairs and Live Photos appear as separate files; the
-film part of a Live Photo is left out.
+flag), no videos and no maps. RAW + JPEG pairs and Live Photos appear as separate files; the film part of a Live Photo
+is left out.
 
 ## Installation
 
