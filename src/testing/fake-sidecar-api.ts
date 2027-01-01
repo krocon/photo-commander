@@ -589,6 +589,58 @@ export class FakeSidecarApi extends SidecarApi {
       return Promise.resolve({ method, regions, suggestedOp, suggestedOps: [suggestedOp] });
     }
 
+    if (request.target === 'faceContour') {
+      const mkFace = (idx: number, cx: number, cy: number) => {
+        const id = `face_${idx + 1}`;
+        const anchors = {
+          foreheadTop: [cx, cy - 0.16],
+          chinTip: [cx, cy + 0.18],
+          jawLeft: [cx + 0.1, cy + 0.09],
+          jawRight: [cx - 0.1, cy + 0.09],
+          cheekLeft: [cx + 0.12, cy + 0.01],
+          cheekRight: [cx - 0.12, cy + 0.01],
+          eyeLeft: [cx + 0.06, cy - 0.05],
+          eyeRight: [cx - 0.06, cy - 0.05],
+          eyeLeftOuter: [cx + 0.1, cy - 0.05],
+          eyeRightOuter: [cx - 0.1, cy - 0.05],
+          noseBridge: [cx, cy - 0.02],
+          noseTip: [cx, cy + 0.04],
+          noseLeft: [cx + 0.03, cy + 0.04],
+          noseRight: [cx - 0.03, cy + 0.04],
+          mouthLeft: [cx + 0.05, cy + 0.09],
+          mouthRight: [cx - 0.05, cy + 0.09],
+          faceWidth: 0.24,
+          rollRad: 0,
+        };
+        return {
+          id,
+          label: `Face ${idx + 1}`,
+          confidence: 0.94,
+          bounds: {
+            x: Math.max(0, cx - 0.14),
+            y: Math.max(0, cy - 0.18),
+            width: 0.28,
+            height: 0.36,
+          },
+          shape: { id, enabled: true, anchors, sliders: {} },
+          range: {},
+          floorB: 0,
+        };
+      };
+      const regions =
+        request.seeds && request.seeds.length > 0
+          ? request.seeds.map((s, i) => mkFace(i, s.x, s.y))
+          : [mkFace(0, 0.35, 0.45), mkFace(1, 0.68, 0.48)];
+      const suggestedOp: EditOp = {
+        id: 'op_face_contour_1',
+        op: 'faceContour',
+        enabled: true,
+        label: 'Face contours',
+        params: { faces: regions.map((r) => r.shape) },
+      };
+      return Promise.resolve({ method, regions, suggestedOp, suggestedOps: [suggestedOp] });
+    }
+
     if (request.target === 'eyes' || request.target === 'iris') {
       const isIris = request.target === 'iris';
       const regions = seeds.map((s, idx) => {

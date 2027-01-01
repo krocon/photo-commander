@@ -413,6 +413,24 @@ async fn handshake_resources_and_read_only_enforcement() {
         "wrinkleReduce"
     );
 
+    // Read-only detect_portrait_masks also supports faceContour (Design 010 M5)
+    let detected_fc = mcp
+        .call_tool(
+            "detect_portrait_masks",
+            json!({
+                "scanId": scan_id,
+                "photoId": photo_id,
+                "target": "faceContour",
+                "seeds": [{ "x": 0.5, "y": 0.5 }]
+            }),
+        )
+        .await;
+    assert!(detected_fc.get("isError").is_none(), "{detected_fc}");
+    assert_eq!(
+        detected_fc["structuredContent"]["suggestedOp"]["op"],
+        "faceContour"
+    );
+
     // Read-only zero-click detect_portrait_masks (without seeds) works automatically when
     // compiled with `face-detect` (M4) and reports `detection_unavailable` otherwise.
     let auto_detected = mcp

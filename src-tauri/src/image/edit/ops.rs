@@ -4,6 +4,9 @@
 //! `docs/schemas/sidecar-v1.schema.json`. Unknown operation names are preserved as
 //! [`TypedOp::Unknown`] for forward compatibility (`A50`) and skipped during rendering.
 
+pub use super::contour::{
+    FaceContourAnchors, FaceContourFace, FaceContourSliders, MAX_CONTOUR_FACES,
+};
 use super::oklab::DEFAULT_NEUTRALIZE_WARMTH_PRESERVE;
 use super::smooth::{
     DEFAULT_SKIN_EDGE_PROTECT, DEFAULT_SKIN_RADIUS, DEFAULT_SKIN_TEXTURE_PRESERVE,
@@ -370,6 +373,9 @@ pub enum TypedOp {
         texture_preserve: f32,
         color_even: f32,
     },
+    FaceContour {
+        faces: Vec<FaceContourFace>,
+    },
     Masked {
         role: Option<MaskRole>,
         retouch_role: Option<String>,
@@ -420,6 +426,7 @@ impl TypedOp {
             Self::SpotHeal { .. } => "spotHeal",
             Self::SkinSmooth { .. } => "skinSmooth",
             Self::WrinkleReduce { .. } => "wrinkleReduce",
+            Self::FaceContour { .. } => "faceContour",
             Self::Masked { .. } => "masked",
             Self::Unknown(raw) => &raw.op,
         }
@@ -434,6 +441,7 @@ impl TypedOp {
                 | Self::Flip { .. }
                 | Self::Masked { .. }
                 | Self::SpotHeal { .. }
+                | Self::FaceContour { .. }
         )
     }
 
@@ -578,6 +586,39 @@ impl TypedOp {
                     100.0,
                 )?;
                 check_range("wrinkleReduce.colorEven", *color_even, 0.0, 100.0)?;
+            }
+            Self::FaceContour { faces } => {
+                if faces.len() > MAX_CONTOUR_FACES {
+                    return Err(invalid(format!(
+                        "faceContour.faces may contain at most {MAX_CONTOUR_FACES} entries (got {})",
+                        faces.len()
+                    )));
+                }
+                for (i, face) in faces.iter().enumerate() {
+                    let ctx = format!("faceContour.faces[{i}]");
+                    if face.id.trim().is_empty() {
+                        return Err(invalid(format!("{ctx}.id must not be empty")));
+                    }
+                    for (name, pt) in face.anchors.named_points() {
+                        check_range(&format!("{ctx}.anchors.{name}[0]"), pt[0], -0.25, 1.25)?;
+                        check_range(&format!("{ctx}.anchors.{name}[1]"), pt[1], -0.25, 1.25)?;
+                    }
+                    check_range(
+                        &format!("{ctx}.anchors.faceWidth"),
+                        face.anchors.face_width,
+                        0.02,
+                        2.0,
+                    )?;
+                    check_range(
+                        &format!("{ctx}.anchors.rollRad"),
+                        face.anchors.roll_rad,
+                        -std::f32::consts::PI - 1e-4,
+                        std::f32::consts::PI + 1e-4,
+                    )?;
+                    for (name, val) in face.sliders.named_values() {
+                        check_range(&format!("{ctx}.sliders.{name}"), val, -100.0, 100.0)?;
+                    }
+                }
             }
             Self::Masked {
                 retouch_role,
@@ -813,6 +854,46 @@ impl TypedOp {
                     }
                 })
             }
+            Self::FaceContour { faces } => {
+                let active: Vec<Value> = faces
+                    .iter()
+                    .filter(|f| f.is_active())
+                    .map(|f| {
+                        let mut a_map = Map::new();
+                        for (name, pt) in f.anchors.named_points() {
+                            a_map.insert(name.into(), serde_json::json!([z(pt[0]), z(pt[1])]));
+                        }
+                        a_map.insert(
+                            "faceWidth".into(),
+                            serde_json::to_value(z(f.anchors.face_width)).unwrap_or(Value::Null),
+                        );
+                        a_map.insert(
+                            "rollRad".into(),
+                            serde_json::to_value(z(f.anchors.roll_rad)).unwrap_or(Value::Null),
+                        );
+                        let mut s_map = Map::new();
+                        for (name, val) in f.sliders.named_values() {
+                            if val.abs() >= 1e-4 {
+                                s_map.insert(
+                                    name.into(),
+                                    serde_json::to_value(z(val)).unwrap_or(Value::Null),
+                                );
+                            }
+                        }
+                        serde_json::json!({
+                            "anchors": Value::Object(a_map),
+                            "sliders": Value::Object(s_map),
+                        })
+                    })
+                    .collect();
+                if active.is_empty() {
+                    return None;
+                }
+                serde_json::json!({
+                    "op": "faceContour",
+                    "params": { "faces": active }
+                })
+            }
             Self::Masked {
                 opacity,
                 invert,
@@ -885,6 +966,7 @@ pub fn is_known_op(name: &str) -> bool {
             | "spotHeal"
             | "skinSmooth"
             | "wrinkleReduce"
+            | "faceContour"
             | "masked"
     )
 }
@@ -1023,6 +1105,7 @@ pub fn parse_op(raw: &sidecar::EditOp) -> Result<ParsedOp, FsError> {
                 DEFAULT_WRINKLE_COLOR_EVEN,
             )?,
         },
+        "faceContour" => parse_face_contour_params(obj)?,
         "masked" => parse_masked_params(obj)?,
         _ => unreachable!("is_known_op matched all known operations"),
     };
@@ -1231,6 +1314,96 @@ fn opt_mask_role(obj: &Map<String, Value>) -> Result<Option<MaskRole>, FsError> 
         Some(Value::String(s)) => Ok(Some(MaskRole::parse(s).unwrap_or(MaskRole::Custom))),
         Some(_) => Err(invalid("masked.role must be a string or null")),
     }
+}
+
+fn parse_face_contour_params(obj: &Map<String, Value>) -> Result<TypedOp, FsError> {
+    let raw_faces = obj
+        .get("faces")
+        .and_then(Value::as_array)
+        .ok_or_else(|| invalid("faceContour.faces must be an array"))?;
+    let mut faces = Vec::with_capacity(raw_faces.len());
+    for (i, item) in raw_faces.iter().enumerate() {
+        let ctx = format!("faceContour.faces[{i}]");
+        let f_obj = item
+            .as_object()
+            .ok_or_else(|| invalid(format!("{ctx} must be an object")))?;
+        let id = f_obj
+            .get("id")
+            .and_then(Value::as_str)
+            .ok_or_else(|| invalid(format!("{ctx}.id is required")))?
+            .to_owned();
+        let enabled = opt_bool(f_obj, &ctx, "enabled", true)?;
+        let a_ctx = format!("{ctx}.anchors");
+        let a_obj = f_obj
+            .get("anchors")
+            .and_then(Value::as_object)
+            .ok_or_else(|| invalid(format!("{a_ctx} must be an object")))?;
+
+        let pt = |field: &str| -> Result<[f32; 2], FsError> {
+            let pair = a_obj
+                .get(field)
+                .and_then(Value::as_array)
+                .filter(|a| a.len() == 2)
+                .ok_or_else(|| invalid(format!("{a_ctx}.{field} must be a [x, y] array")))?;
+            Ok([
+                value_as_f32(&pair[0], &a_ctx, field)?,
+                value_as_f32(&pair[1], &a_ctx, field)?,
+            ])
+        };
+
+        let anchors = FaceContourAnchors {
+            forehead_top: pt("foreheadTop")?,
+            chin_tip: pt("chinTip")?,
+            jaw_left: pt("jawLeft")?,
+            jaw_right: pt("jawRight")?,
+            cheek_left: pt("cheekLeft")?,
+            cheek_right: pt("cheekRight")?,
+            eye_left: pt("eyeLeft")?,
+            eye_right: pt("eyeRight")?,
+            eye_left_outer: pt("eyeLeftOuter")?,
+            eye_right_outer: pt("eyeRightOuter")?,
+            nose_bridge: pt("noseBridge")?,
+            nose_tip: pt("noseTip")?,
+            nose_left: pt("noseLeft")?,
+            nose_right: pt("noseRight")?,
+            mouth_left: pt("mouthLeft")?,
+            mouth_right: pt("mouthRight")?,
+            face_width: req_f32(a_obj, &a_ctx, "faceWidth")?,
+            roll_rad: opt_f32(a_obj, &a_ctx, "rollRad", 0.0)?,
+        };
+
+        let s_ctx = format!("{ctx}.sliders");
+        let empty_sliders = Map::new();
+        let s_obj = match f_obj.get("sliders") {
+            None | Some(Value::Null) => &empty_sliders,
+            Some(Value::Object(m)) => m,
+            Some(_) => return Err(invalid(format!("{s_ctx} must be an object"))),
+        };
+        let sliders = FaceContourSliders {
+            jaw_slim: opt_f32(s_obj, &s_ctx, "jawSlim", 0.0)?,
+            cheek_width: opt_f32(s_obj, &s_ctx, "cheekWidth", 0.0)?,
+            chin_length: opt_f32(s_obj, &s_ctx, "chinLength", 0.0)?,
+            chin_width: opt_f32(s_obj, &s_ctx, "chinWidth", 0.0)?,
+            forehead_height: opt_f32(s_obj, &s_ctx, "foreheadHeight", 0.0)?,
+            eye_size: opt_f32(s_obj, &s_ctx, "eyeSize", 0.0)?,
+            eye_spacing: opt_f32(s_obj, &s_ctx, "eyeSpacing", 0.0)?,
+            eye_tilt: opt_f32(s_obj, &s_ctx, "eyeTilt", 0.0)?,
+            nose_width: opt_f32(s_obj, &s_ctx, "noseWidth", 0.0)?,
+            nose_bridge: opt_f32(s_obj, &s_ctx, "noseBridge", 0.0)?,
+            nose_lift: opt_f32(s_obj, &s_ctx, "noseLift", 0.0)?,
+            mouth_width: opt_f32(s_obj, &s_ctx, "mouthWidth", 0.0)?,
+            lip_fullness: opt_f32(s_obj, &s_ctx, "lipFullness", 0.0)?,
+            smile: opt_f32(s_obj, &s_ctx, "smile", 0.0)?,
+        };
+
+        faces.push(FaceContourFace {
+            id,
+            enabled,
+            anchors,
+            sliders,
+        });
+    }
+    Ok(TypedOp::FaceContour { faces })
 }
 
 fn opt_retouch_role(obj: &Map<String, Value>) -> Result<Option<String>, FsError> {
@@ -2381,5 +2554,109 @@ mod tests {
                 FsErrorCode::InvalidSidecar
             );
         }
+    }
+
+    #[test]
+    fn parses_validates_and_hashes_face_contour_ops() {
+        let anchors = json!({
+            "foreheadTop": [0.5, 0.2],
+            "chinTip": [0.5, 0.8],
+            "jawLeft": [0.64, 0.65],
+            "jawRight": [0.36, 0.65],
+            "cheekLeft": [0.66, 0.5],
+            "cheekRight": [0.34, 0.5],
+            "eyeLeft": [0.58, 0.42],
+            "eyeRight": [0.42, 0.42],
+            "eyeLeftOuter": [0.64, 0.42],
+            "eyeRightOuter": [0.36, 0.42],
+            "noseBridge": [0.5, 0.46],
+            "noseTip": [0.5, 0.54],
+            "noseLeft": [0.54, 0.54],
+            "noseRight": [0.46, 0.54],
+            "mouthLeft": [0.57, 0.64],
+            "mouthRight": [0.43, 0.64],
+            "faceWidth": 0.32,
+            "rollRad": 0.0
+        });
+        let active = raw_op(
+            "fc_1",
+            "faceContour",
+            true,
+            json!({
+                "faces": [{
+                    "id": "face_1",
+                    "enabled": true,
+                    "anchors": anchors,
+                    "sliders": { "jawSlim": 35, "eyeSize": 15, "smile": 20 }
+                }]
+            }),
+        );
+        let parsed = parse_op(&active).expect("valid faceContour op");
+        assert!(parsed.kind.is_known());
+        assert!(!parsed.kind.is_allowed_in_mask());
+        assert!(known_edit_hash(std::slice::from_ref(&active)).is_some());
+
+        // Neutral faceContour hashes to None
+        let neutral = raw_op(
+            "fc_n",
+            "faceContour",
+            true,
+            json!({
+                "faces": [{
+                    "id": "face_1",
+                    "anchors": anchors,
+                    "sliders": {}
+                }]
+            }),
+        );
+        assert!(parse_op(&neutral).is_ok());
+        assert_eq!(known_edit_hash(&[neutral]), None);
+
+        // Forbidden inside masked.ops (Design 010 §3.5)
+        let inside_mask = raw_op(
+            "m_bad_fc",
+            "masked",
+            true,
+            json!({
+                "mask": { "shapes": [{ "id": "s1", "kind": "radial", "cx": 0.5, "cy": 0.5, "rx": 0.2, "ry": 0.2 }] },
+                "ops": [{ "id": "sub1", "op": "faceContour", "enabled": true, "params": { "faces": [] } }]
+            }),
+        );
+        assert_eq!(
+            parse_op(&inside_mask).unwrap_err().code,
+            FsErrorCode::InvalidSidecar
+        );
+
+        // Reject out-of-range slider or > 16 faces
+        let bad_slider = raw_op(
+            "fc_bad",
+            "faceContour",
+            true,
+            json!({
+                "faces": [{
+                    "id": "face_1",
+                    "anchors": anchors,
+                    "sliders": { "jawSlim": 150 }
+                }]
+            }),
+        );
+        assert_eq!(
+            parse_op(&bad_slider).unwrap_err().code,
+            FsErrorCode::InvalidSidecar
+        );
+        let too_many: Vec<Value> = (0..17)
+            .map(|i| json!({ "id": format!("f{i}"), "anchors": anchors, "sliders": {} }))
+            .collect();
+        assert_eq!(
+            parse_op(&raw_op(
+                "fc_many",
+                "faceContour",
+                true,
+                json!({ "faces": too_many })
+            ))
+            .unwrap_err()
+            .code,
+            FsErrorCode::InvalidSidecar
+        );
     }
 }

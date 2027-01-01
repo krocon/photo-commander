@@ -1,0 +1,102 @@
+<div class="contour-bar">
+  <button
+    type="button"
+    class="btn primary detect-btn"
+    [disabled]="!editor.writable() || editor.contourDetecting()"
+    (click)="editor.detectFaceContourAuto()"
+  >
+    <app-icon name="sparkle" [size]="14" />
+    <span>{{ editor.contourDetecting() ? t.maskDetecting : t.contourDetectFaces }}</span>
+  </button>
+  @if (editor.activeContourOp()) {
+    <button
+      type="button"
+      class="btn quiet remove-btn"
+      [disabled]="!editor.writable()"
+      [attr.aria-label]="t.contourRemove"
+      [title]="t.contourRemove"
+      (click)="editor.removeContourOp()"
+    >
+      <app-icon name="trash" [size]="14" />
+    </button>
+  }
+</div>
+
+@if (faces().length === 0) {
+  <p class="empty-note">{{ t.contourEmpty }}</p>
+} @else {
+  <!-- Group photo face selector (Design 010 M5) -->
+  @if (faces().length > 1) {
+    <div class="face-chips" role="tablist" [attr.aria-label]="t.sectionFaceContour">
+      @for (face of faces(); track face.id; let i = $index) {
+        <button
+          type="button"
+          role="tab"
+          class="btn quiet face-chip"
+          [class.active]="activeFace()?.id === face.id"
+          [attr.aria-selected]="activeFace()?.id === face.id"
+          (click)="editor.selectContourFace(face.id)"
+        >
+          {{ t.contourFaceLabel(i + 1) }}
+        </button>
+      }
+    </div>
+  }
+
+  @if (activeFace(); as face) {
+    <div class="face-actions">
+      <label class="toggle-row">
+        <input
+          type="checkbox"
+          [checked]="face.enabled !== false"
+          [disabled]="!editor.writable()"
+          (change)="editor.toggleContourFace(face.id)"
+        />
+        <span>{{ t.contourFaceEnabled }}</span>
+      </label>
+      <button
+        type="button"
+        class="btn quiet reset-face-btn"
+        [disabled]="!editor.writable() || !hasActiveEdits()"
+        (click)="editor.resetContourFace(face.id)"
+      >
+        {{ t.contourResetFace }}
+      </button>
+    </div>
+
+    @for (group of groups; track group.id) {
+      <div class="slider-group">
+        <span class="group-title">{{ t[group.headingKey] }}</span>
+        @for (s of group.sliders; track s.key) {
+          @let val = sliderValue(s.key);
+          <div class="slider-row">
+            <div class="slider-meta">
+              <label
+                [for]="'pc-contour-' + s.key"
+                [title]="t.doubleClickReset"
+                (dblclick)="resetSlider(s.key)"
+              >
+                {{ t[s.labelKey] }}
+              </label>
+              <span class="val" (dblclick)="resetSlider(s.key)">{{ t.signedInt(val) }}</span>
+            </div>
+            <input
+              [id]="'pc-contour-' + s.key"
+              type="range"
+              min="-100"
+              max="100"
+              step="1"
+              [value]="val"
+              [disabled]="!editor.writable() || face.enabled === false"
+              (pointerdown)="editor.beginGesture()"
+              (pointerup)="editor.commitGesture()"
+              (pointercancel)="editor.commitGesture()"
+              (input)="onSliderInput(s.key, $event)"
+              (dblclick)="resetSlider(s.key)"
+            />
+          </div>
+        }
+      </div>
+    }
+  }
+}

@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@a
 import { ActionService } from '../../core/actions/action.service';
 import { Icon } from '../../shared/icon';
 import { KnownOpType } from './action-chain.logic';
+import { ContourPanel } from './contour-panel';
 import { CurvesEditor } from './curves-editor';
 import { DEFAULT_MONO_BLUE, DEFAULT_MONO_GREEN, DEFAULT_MONO_RED } from './edit-math';
 import { EDITOR_TEXTS } from './editor-texts';
@@ -177,7 +178,7 @@ const SHARPEN_SLIDERS: readonly SliderDef[] = [
  */
 @Component({
   selector: 'app-editor-panel',
-  imports: [CurvesEditor, Icon, MaskPanel],
+  imports: [ContourPanel, CurvesEditor, Icon, MaskPanel],
   templateUrl: './editor-panel.html',
   styleUrl: './editor-panel.css',
   changeDetection: ChangeDetectionStrategy.OnPush,

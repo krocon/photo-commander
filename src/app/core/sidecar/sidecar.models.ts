@@ -163,8 +163,59 @@ export interface WrinkleReduceOpParams {
   readonly colorEven?: number;
 }
 
+export interface FaceContourAnchors {
+  readonly foreheadTop: readonly [number, number];
+  readonly chinTip: readonly [number, number];
+  readonly jawLeft: readonly [number, number];
+  readonly jawRight: readonly [number, number];
+  readonly cheekLeft: readonly [number, number];
+  readonly cheekRight: readonly [number, number];
+  readonly eyeLeft: readonly [number, number];
+  readonly eyeRight: readonly [number, number];
+  readonly eyeLeftOuter: readonly [number, number];
+  readonly eyeRightOuter: readonly [number, number];
+  readonly noseBridge: readonly [number, number];
+  readonly noseTip: readonly [number, number];
+  readonly noseLeft: readonly [number, number];
+  readonly noseRight: readonly [number, number];
+  readonly mouthLeft: readonly [number, number];
+  readonly mouthRight: readonly [number, number];
+  readonly faceWidth: number;
+  readonly rollRad?: number;
+}
+
+export interface FaceContourSliders {
+  readonly jawSlim?: number;
+  readonly cheekWidth?: number;
+  readonly chinLength?: number;
+  readonly chinWidth?: number;
+  readonly foreheadHeight?: number;
+  readonly eyeSize?: number;
+  readonly eyeSpacing?: number;
+  readonly eyeTilt?: number;
+  readonly noseWidth?: number;
+  readonly noseBridge?: number;
+  readonly noseLift?: number;
+  readonly mouthWidth?: number;
+  readonly lipFullness?: number;
+  readonly smile?: number;
+}
+
+export type FaceContourSliderKey = keyof FaceContourSliders;
+
+export interface FaceContourFace {
+  readonly id: string;
+  readonly enabled?: boolean;
+  readonly anchors: FaceContourAnchors;
+  readonly sliders?: FaceContourSliders;
+}
+
+export interface FaceContourOpParams {
+  readonly faces: readonly FaceContourFace[];
+}
+
 export type MaskTarget =
-  'teeth' | 'eyes' | 'iris' | 'blemishes' | 'skin' | 'underEyes' | 'wrinkles';
+  'teeth' | 'eyes' | 'iris' | 'blemishes' | 'skin' | 'underEyes' | 'wrinkles' | 'faceContour';
 export type DetectMasksMethod = 'seed' | 'autoFace';
 
 export interface MaskSeedPoint {

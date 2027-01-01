@@ -8,6 +8,7 @@
 //!   `>= 512_000` pixels.
 
 pub mod color;
+pub mod contour;
 pub mod curves;
 pub mod geometry;
 pub mod heal;
@@ -26,8 +27,9 @@ use ops::{ParsedOp, TypedOp, active_known_ops, parse_ops};
 use std::sync::Mutex;
 
 pub use ops::{
-    CropAspect, MaskCombineMode, MaskDefinition, MaskRole, MaskShape, MaskShapeKind, OklabRange,
-    OklabRangeBand, SpotHealEntry, SpotHealMode, is_known_op, known_edit_hash, parse_op,
+    CropAspect, FaceContourAnchors, FaceContourFace, FaceContourSliders, MaskCombineMode,
+    MaskDefinition, MaskRole, MaskShape, MaskShapeKind, OklabRange, OklabRangeBand, SpotHealEntry,
+    SpotHealMode, is_known_op, known_edit_hash, parse_op,
 };
 
 /// Pixel threshold above which strips are processed across worker threads via `std::thread::scope`.
@@ -310,6 +312,7 @@ pub fn apply_ops(mut img: WorkingImage, ops: &[TypedOp], quality: RenderQuality)
                     color_even: *color_even,
                 },
             ),
+            TypedOp::FaceContour { faces } => contour::apply_face_contour(img, faces, quality),
             TypedOp::Masked {
                 opacity,
                 invert,

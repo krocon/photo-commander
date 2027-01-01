@@ -213,7 +213,7 @@ fn at_clamped(src: &[[f32; 3]], w: usize, h: usize, x: isize, y: isize) -> [f32;
 }
 
 #[inline]
-fn sample_bilinear(src: &[[f32; 3]], w: usize, h: usize, sx: f32, sy: f32) -> [f32; 3] {
+pub(crate) fn sample_bilinear(src: &[[f32; 3]], w: usize, h: usize, sx: f32, sy: f32) -> [f32; 3] {
     let x0 = sx.floor() as isize;
     let y0 = sy.floor() as isize;
     let fx = sx - x0 as f32;
@@ -246,7 +246,13 @@ fn catmull_rom(x: f32) -> f32 {
 }
 
 #[inline]
-fn sample_catmull_rom(src: &[[f32; 3]], w: usize, h: usize, sx: f32, sy: f32) -> [f32; 3] {
+pub(crate) fn sample_catmull_rom(
+    src: &[[f32; 3]],
+    w: usize,
+    h: usize,
+    sx: f32,
+    sy: f32,
+) -> [f32; 3] {
     let ix = sx.floor() as isize;
     let iy = sy.floor() as isize;
     let tx = sx - ix as f32;

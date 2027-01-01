@@ -123,6 +123,11 @@ export class ActionChain {
         return `${this.t.percentInt(num('smoothness'))} · ${this.t.percentInt(num('texturePreserve', 65))}`;
       case 'wrinkleReduce':
         return `${this.t.percentInt(num('strength'))} · ${this.t.percentInt(num('depthProtect', 65))}`;
+      case 'faceContour': {
+        const faces = p['faces'];
+        const count = Array.isArray(faces) ? faces.length : 0;
+        return this.t.contourFaceCount(count);
+      }
       case 'masked': {
         const shapes = (p['mask'] as { shapes?: unknown[] } | undefined)?.shapes;
         const count = Array.isArray(shapes) ? shapes.length : 0;
@@ -141,6 +146,8 @@ export class ActionChain {
       this.editor.openCrop();
     } else if (op.op === 'spotHeal') {
       this.editor.openSpotHeal();
+    } else if (op.op === 'faceContour') {
+      this.editor.openContourSection();
     } else if (op.op === 'masked') {
       this.editor.openMasksSection(op.id);
     } else if (isKnownOp(op.op)) {

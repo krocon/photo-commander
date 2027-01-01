@@ -6,6 +6,7 @@
 //! exports never invoke any detector.
 
 pub mod blemish;
+pub mod contour;
 pub mod eyes;
 #[cfg(feature = "face-detect")]
 pub mod faces;
@@ -134,6 +135,18 @@ pub fn detect_portrait_masks(
                 let op = wrinkles::build_suggested_wrinkles_op(&regions);
                 (regions, op)
             }
+            MaskTarget::FaceContour => {
+                let mut regions = Vec::with_capacity(pts.len());
+                for (idx, seed) in pts.iter().enumerate() {
+                    if let Some(region) =
+                        contour::detect_face_contour_from_seed(img, (seed.x, seed.y), idx)
+                    {
+                        regions.push(region);
+                    }
+                }
+                let op = contour::build_suggested_face_contour_op(&regions);
+                (regions, op)
+            }
         };
         let suggested_ops = suggested_op.clone().into_iter().collect();
         return Ok(DetectMasksResponse {
@@ -154,6 +167,7 @@ pub fn detect_portrait_masks(
             MaskTarget::Skin => skin::detect_skin_auto(img),
             MaskTarget::UnderEyes => skin::detect_under_eyes_auto(img),
             MaskTarget::Wrinkles => wrinkles::detect_wrinkles_auto(img),
+            MaskTarget::FaceContour => contour::detect_face_contour_auto(img),
         }
     }
     #[cfg(not(feature = "face-detect"))]

@@ -306,6 +306,92 @@
         "texturePreserve": { "type": "number", "minimum": 0, "maximum": 100, "default": 75 },
         "colorEven": { "type": "number", "minimum": 0, "maximum": 100, "default": 25 }
       }
+    },
+    "faceContourAnchors": {
+      "type": "object",
+      "required": [
+        "foreheadTop",
+        "chinTip",
+        "jawLeft",
+        "jawRight",
+        "cheekLeft",
+        "cheekRight",
+        "eyeLeft",
+        "eyeRight",
+        "eyeLeftOuter",
+        "eyeRightOuter",
+        "noseBridge",
+        "noseTip",
+        "noseLeft",
+        "noseRight",
+        "mouthLeft",
+        "mouthRight",
+        "faceWidth"
+      ],
+      "additionalProperties": true,
+      "properties": {
+        "foreheadTop": { "$ref": "#/$defs/point2d" },
+        "chinTip": { "$ref": "#/$defs/point2d" },
+        "jawLeft": { "$ref": "#/$defs/point2d" },
+        "jawRight": { "$ref": "#/$defs/point2d" },
+        "cheekLeft": { "$ref": "#/$defs/point2d" },
+        "cheekRight": { "$ref": "#/$defs/point2d" },
+        "eyeLeft": { "$ref": "#/$defs/point2d" },
+        "eyeRight": { "$ref": "#/$defs/point2d" },
+        "eyeLeftOuter": { "$ref": "#/$defs/point2d" },
+        "eyeRightOuter": { "$ref": "#/$defs/point2d" },
+        "noseBridge": { "$ref": "#/$defs/point2d" },
+        "noseTip": { "$ref": "#/$defs/point2d" },
+        "noseLeft": { "$ref": "#/$defs/point2d" },
+        "noseRight": { "$ref": "#/$defs/point2d" },
+        "mouthLeft": { "$ref": "#/$defs/point2d" },
+        "mouthRight": { "$ref": "#/$defs/point2d" },
+        "faceWidth": { "type": "number", "minimum": 0.02, "maximum": 2.0 },
+        "rollRad": { "type": "number", "minimum": -3.1416, "maximum": 3.1416, "default": 0 }
+      }
+    },
+    "faceContourSliders": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "jawSlim": { "type": "number", "minimum": -100, "maximum": 100, "default": 0 },
+        "cheekWidth": { "type": "number", "minimum": -100, "maximum": 100, "default": 0 },
+        "chinLength": { "type": "number", "minimum": -100, "maximum": 100, "default": 0 },
+        "chinWidth": { "type": "number", "minimum": -100, "maximum": 100, "default": 0 },
+        "foreheadHeight": { "type": "number", "minimum": -100, "maximum": 100, "default": 0 },
+        "eyeSize": { "type": "number", "minimum": -100, "maximum": 100, "default": 0 },
+        "eyeSpacing": { "type": "number", "minimum": -100, "maximum": 100, "default": 0 },
+        "eyeTilt": { "type": "number", "minimum": -100, "maximum": 100, "default": 0 },
+        "noseWidth": { "type": "number", "minimum": -100, "maximum": 100, "default": 0 },
+        "noseBridge": { "type": "number", "minimum": -100, "maximum": 100, "default": 0 },
+        "noseLift": { "type": "number", "minimum": -100, "maximum": 100, "default": 0 },
+        "mouthWidth": { "type": "number", "minimum": -100, "maximum": 100, "default": 0 },
+        "lipFullness": { "type": "number", "minimum": -100, "maximum": 100, "default": 0 },
+        "smile": { "type": "number", "minimum": -100, "maximum": 100, "default": 0 }
+      }
+    },
+    "faceContourFace": {
+      "type": "object",
+      "required": ["id", "anchors"],
+      "additionalProperties": true,
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "enabled": { "type": "boolean", "default": true },
+        "anchors": { "$ref": "#/$defs/faceContourAnchors" },
+        "sliders": { "$ref": "#/$defs/faceContourSliders" }
+      }
+    },
+    "faceContourParams": {
+      "type": "object",
+      "required": ["faces"],
+      "additionalProperties": true,
+      "properties": {
+        "faces": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/faceContourFace" },
+          "maxItems": 16
+        }
+      }
     }
   }
 }

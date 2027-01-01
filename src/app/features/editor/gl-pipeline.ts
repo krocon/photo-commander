@@ -19,6 +19,7 @@ import {
   BRIGHTNESS_SHIFT,
   buildCombinedCurveTexture,
   clamp,
+  compileContourFaceKernels,
   computeCropBounds,
   CONTRAST_SCALE,
   CURVE_LUT_LEN,
@@ -43,6 +44,7 @@ import {
   LUMA_R,
   MaskOverlayOptions,
   MAX_BILATERAL_HALF,
+  MAX_CONTOUR_KERNELS_PER_FACE,
   NEUTRALIZE_HI_0,
   NEUTRALIZE_HI_1,
   NEUTRALIZE_LIFT_SCALE,
@@ -66,6 +68,7 @@ import {
   SPOT_RING_SAMPLES,
   VIBRANCE_SKIN_EDGE,
   VIBRANCE_SKIN_PROTECT,
+  WarpKernel,
   whiteBalanceGains,
   WHITES_EV_PER_UNIT,
   WHITES_HI,
@@ -754,6 +757,65 @@ void main() {
 }
 `;
 
+// Compactly-supported diffeomorphic C² landmark warp shader (`faceContour`, A75, A76).
+const CONTOUR_FRAG_SRC = `#version 300 es
+precision highp float;
+in vec2 vUv;
+out vec4 outColor;
+uniform sampler2D uTex;
+uniform vec2 uSize;
+uniform vec2 uAspectScale;
+uniform int uInputSrgb;
+uniform int uOutputSrgb;
+uniform int uKernelCount;
+uniform vec4 uKernelsA[${MAX_CONTOUR_KERNELS_PER_FACE}]; // (cx, cy, invR, isScale)
+uniform vec4 uKernelsB[${MAX_CONTOUR_KERNELS_PER_FACE}]; // (dx, dy, k, 0)
+${COMMON_GLSL}
+
+vec3 sampleLinear(sampler2D tex, vec2 uv, vec2 size, int isSrgb) {
+  vec2 clamped = clamp(uv, vec2(0.0), vec2(1.0));
+  if (isSrgb == 0) {
+    return max(texture(tex, clamped).rgb, vec3(0.0));
+  }
+  vec2 coord = clamped * size - vec2(0.5);
+  vec2 base = floor(coord);
+  vec2 f = coord - base;
+  ivec2 p0 = ivec2(base);
+  ivec2 maxP = ivec2(size) - ivec2(1);
+  vec3 c00 = srgbToLinear(texelFetch(tex, clamp(p0, ivec2(0), maxP), 0).rgb);
+  vec3 c10 = srgbToLinear(texelFetch(tex, clamp(p0 + ivec2(1, 0), ivec2(0), maxP), 0).rgb);
+  vec3 c01 = srgbToLinear(texelFetch(tex, clamp(p0 + ivec2(0, 1), ivec2(0), maxP), 0).rgb);
+  vec3 c11 = srgbToLinear(texelFetch(tex, clamp(p0 + ivec2(1, 1), ivec2(0), maxP), 0).rgb);
+  return max(mix(mix(c00, c10, f.x), mix(c01, c11, f.x), f.y), vec3(0.0));
+}
+
+void main() {
+  vec2 p = vUv * uAspectScale;
+  vec2 off = vec2(0.0);
+  bool touched = false;
+  for (int i = 0; i < ${MAX_CONTOUR_KERNELS_PER_FACE}; i++) {
+    if (i >= uKernelCount) break;
+    vec4 ka = uKernelsA[i];
+    vec4 kb = uKernelsB[i];
+    vec2 v = p - ka.xy;
+    float q2 = dot(v, v) * (ka.z * ka.z);
+    if (q2 >= 1.0) continue;
+    float u = 1.0 - q2;
+    float w = u * u * u;
+    touched = true;
+    if (ka.w > 0.5) {
+      off += (kb.z * w) * v;
+    } else {
+      off += w * kb.xy;
+    }
+  }
+  vec2 sampleUv = touched ? ((p - off) / uAspectScale) : vUv;
+  vec3 c = sampleLinear(uTex, sampleUv, uSize, uInputSrgb);
+  if (uOutputSrgb == 1) c = linearToSrgb(c);
+  outColor = vec4(max(c, vec3(0.0)), 1.0);
+}
+`;
+
 /** Exported for unit-test static validation of GLSL ES 3.00 syntax. */
 export const GLSL_SHADERS = {
   vert: VERT_SRC,
@@ -764,6 +826,7 @@ export const GLSL_SHADERS = {
   maskComposite: MASK_COMPOSITE_FRAG_SRC,
   spotHeal: SPOT_HEAL_FRAG_SRC,
   bilateral: BILATERAL_FRAG_SRC,
+  contour: CONTOUR_FRAG_SRC,
 } as const;
 
 interface FboSlot {
@@ -798,6 +861,7 @@ export class GlEditPipeline {
   private readonly maskCompositeProg: WebGLProgram;
   private readonly spotHealProg: WebGLProgram;
   private readonly bilateralProg: WebGLProgram;
+  private readonly contourProg: WebGLProgram;
   private readonly vao: WebGLVertexArrayObject;
   private readonly curveTex: WebGLTexture;
   private readonly dummyMaskTex: WebGLTexture;
@@ -817,6 +881,8 @@ export class GlEditPipeline {
   private readonly pointBuf = new Float32Array(MAX_MASK_POINTS_PER_PASS * 2);
   private readonly spotCoordsBuf = new Float32Array(MAX_SPOTS_PER_PASS * 4);
   private readonly spotParamsBuf = new Float32Array(MAX_SPOTS_PER_PASS * 4);
+  private readonly contourABuf = new Float32Array(MAX_CONTOUR_KERNELS_PER_FACE * 4);
+  private readonly contourBBuf = new Float32Array(MAX_CONTOUR_KERNELS_PER_FACE * 4);
   private lost = false;
   private readonly onLost: (e: Event) => void;
 
@@ -838,6 +904,7 @@ export class GlEditPipeline {
     this.maskCompositeProg = compileProgram(gl, VERT_SRC, MASK_COMPOSITE_FRAG_SRC);
     this.spotHealProg = compileProgram(gl, VERT_SRC, SPOT_HEAL_FRAG_SRC);
     this.bilateralProg = compileProgram(gl, VERT_SRC, BILATERAL_FRAG_SRC);
+    this.contourProg = compileProgram(gl, VERT_SRC, CONTOUR_FRAG_SRC);
     const vao = gl.createVertexArray();
     if (!vao) throw new Error('WebGL2 VAO creation failed');
     this.vao = vao;
@@ -954,6 +1021,16 @@ export class GlEditPipeline {
       overlaySlotIdx = nextIdx;
       overlayW = outW;
       overlayH = outH;
+    };
+
+    const transformOverlayWarp = (kernels: readonly WarpKernel[], w: number, h: number): void => {
+      if (overlaySlotIdx < 0 || overlayW !== w || overlayH !== h) return;
+      const srcOverlay = this.maskSlots[overlaySlotIdx];
+      if (!srcOverlay) return;
+      const nextIdx = overlaySlotIdx === 4 ? 5 : 4;
+      const dst = this.ensureMaskSlot(nextIdx, w, h);
+      this.drawContour(srcOverlay.tex, dst.fbo, w, h, false, false, kernels);
+      overlaySlotIdx = nextIdx;
     };
 
     for (const op of ops) {
@@ -1315,6 +1392,19 @@ export class GlEditPipeline {
         curTex = dst.slot.tex;
         curSlot = dst.idx;
         curIsSrgb = targetIsSrgb;
+        continue;
+      }
+
+      if (op.op === 'faceContour') {
+        const perFace = compileContourFaceKernels(p, curW, curH);
+        for (const kernels of perFace) {
+          const dst = pickSlotExcluding(curSlot, -1, curW, curH);
+          this.drawContour(curTex, dst.slot.fbo, curW, curH, curIsSrgb, targetIsSrgb, kernels);
+          transformOverlayWarp(kernels, curW, curH);
+          curTex = dst.slot.tex;
+          curSlot = dst.idx;
+          curIsSrgb = targetIsSrgb;
+        }
       }
     }
 
@@ -1383,6 +1473,7 @@ export class GlEditPipeline {
     gl.deleteProgram(this.maskCompositeProg);
     gl.deleteProgram(this.spotHealProg);
     gl.deleteProgram(this.bilateralProg);
+    gl.deleteProgram(this.contourProg);
   }
 
   private clearMaskCache(): void {
@@ -1972,6 +2063,49 @@ export class GlEditPipeline {
     gl.bindTexture(gl.TEXTURE_2D, horizSlot.tex);
     gl.uniform1i(gl.getUniformLocation(this.bilateralProg, 'uOutputSrgb'), outputSrgb ? 1 : 0);
     gl.uniform1i(gl.getUniformLocation(this.bilateralProg, 'uMode'), 2);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+  }
+
+  private drawContour(
+    srcTex: WebGLTexture,
+    dstFbo: WebGLFramebuffer,
+    w: number,
+    h: number,
+    inputSrgb: boolean,
+    outputSrgb: boolean,
+    kernels: readonly WarpKernel[],
+  ): void {
+    const gl = this.gl;
+    const longSide = Math.max(w, h);
+    const sx = w / longSide;
+    const sy = h / longSide;
+    const count = Math.min(kernels.length, MAX_CONTOUR_KERNELS_PER_FACE);
+    for (let i = 0; i < count; i++) {
+      const k = kernels[i];
+      const o = i * 4;
+      this.contourABuf[o] = k.cx;
+      this.contourABuf[o + 1] = k.cy;
+      this.contourABuf[o + 2] = k.invRadius;
+      this.contourABuf[o + 3] = k.isScale ? 1 : 0;
+      this.contourBBuf[o] = k.dx;
+      this.contourBBuf[o + 1] = k.dy;
+      this.contourBBuf[o + 2] = k.k;
+      this.contourBBuf[o + 3] = 0;
+    }
+
+    gl.bindFramebuffer(gl.FRAMEBUFFER, dstFbo);
+    gl.viewport(0, 0, w, h);
+    gl.useProgram(this.contourProg);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, srcTex);
+    gl.uniform1i(gl.getUniformLocation(this.contourProg, 'uTex'), 0);
+    gl.uniform2f(gl.getUniformLocation(this.contourProg, 'uSize'), w, h);
+    gl.uniform2f(gl.getUniformLocation(this.contourProg, 'uAspectScale'), sx, sy);
+    gl.uniform1i(gl.getUniformLocation(this.contourProg, 'uInputSrgb'), inputSrgb ? 1 : 0);
+    gl.uniform1i(gl.getUniformLocation(this.contourProg, 'uOutputSrgb'), outputSrgb ? 1 : 0);
+    gl.uniform1i(gl.getUniformLocation(this.contourProg, 'uKernelCount'), count);
+    gl.uniform4fv(gl.getUniformLocation(this.contourProg, 'uKernelsA'), this.contourABuf);
+    gl.uniform4fv(gl.getUniformLocation(this.contourProg, 'uKernelsB'), this.contourBBuf);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
 

@@ -7,6 +7,7 @@
  */
 import type {
   EditOp,
+  FaceContourFace,
   MaskDefinition,
   MaskRetouchRole,
   MaskRole,
@@ -51,6 +52,7 @@ export const KNOWN_OPS = [
   'spotHeal',
   'skinSmooth',
   'wrinkleReduce',
+  'faceContour',
   'masked',
 ] as const;
 
@@ -138,6 +140,8 @@ export function defaultParams(op: KnownOpType): Record<string, unknown> {
         texturePreserve: DEFAULT_WRINKLE_TEXTURE_PRESERVE,
         colorEven: DEFAULT_WRINKLE_COLOR_EVEN,
       };
+    case 'faceContour':
+      return { faces: [] };
     case 'masked':
       return {
         role: 'custom',
@@ -193,6 +197,20 @@ export function isNeutralParams(op: string, params: Record<string, unknown>): bo
       return n('smoothness') === 0 && n('colorEvenness') === 0 && n('shineReduce') === 0;
     case 'wrinkleReduce':
       return n('strength') === 0;
+    case 'faceContour': {
+      const faces = params['faces'];
+      if (!Array.isArray(faces) || faces.length === 0) return true;
+      return !faces.some((f) => {
+        if (!f || typeof f !== 'object' || (f as { enabled?: boolean }).enabled === false) {
+          return false;
+        }
+        const sl = (f as { sliders?: Record<string, unknown> }).sliders;
+        if (!sl || typeof sl !== 'object') return false;
+        return Object.values(sl).some(
+          (v) => typeof v === 'number' && Number.isFinite(v) && Math.abs(v) >= 1e-4,
+        );
+      });
+    }
     case 'monochrome':
     case 'rotate':
     case 'masked':
@@ -705,6 +723,12 @@ export function readSpots(op: EditOp | null | undefined): readonly SpotHealEntry
   if (!op || op.op !== 'spotHeal') return [];
   const raw = op.params['spots'];
   return Array.isArray(raw) ? (raw as SpotHealEntry[]) : [];
+}
+
+export function readContourFaces(op: EditOp | null | undefined): readonly FaceContourFace[] {
+  if (!op || op.op !== 'faceContour') return [];
+  const raw = op.params['faces'];
+  return Array.isArray(raw) ? (raw as FaceContourFace[]) : [];
 }
 
 /**

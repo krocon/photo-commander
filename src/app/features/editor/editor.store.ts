@@ -3,6 +3,8 @@ import { describeFsError, toFsError } from '../../core/errors/fs-error';
 import { SidecarApi } from '../../core/sidecar/sidecar-api';
 import type {
   EditOp,
+  FaceContourFace,
+  FaceContourSliderKey,
   MaskShape,
   OklabRange,
   SpotHealEntry,
@@ -33,6 +35,7 @@ import {
   nextOpId,
   nextSpotId,
   opsEqual,
+  readContourFaces,
   readMaskShapes,
   readSpots,
   removeMaskShape,
@@ -147,6 +150,11 @@ export class EditorStore {
   readonly spotOpacity = signal(DEFAULT_SPOT_OPACITY);
   readonly spotDetecting = signal(false);
 
+  // Face Contour UI state (A75, Design 010 M5)
+  readonly contourSectionOpen = signal(false);
+  readonly selectedContourFaceId = signal<string | null>(null);
+  readonly contourDetecting = signal(false);
+
   private readonly history = new EditHistory();
   private readonly historyTick = signal(0);
 
@@ -178,6 +186,24 @@ export class EditorStore {
     const id = this.selectedSpotId();
     const spots = this.activeSpots();
     return (id ? spots.find((s) => s.id === id) : undefined) ?? null;
+  });
+  readonly activeContourOp = computed<EditOp | null>(() => {
+    const sel = this.selectedOpId();
+    const list = this.ops();
+    if (sel) {
+      const found = list.find((o) => o.id === sel && o.op === 'faceContour');
+      if (found) return found;
+    }
+    return list.find((o) => o.op === 'faceContour') ?? null;
+  });
+  readonly contourFaces = computed<readonly FaceContourFace[]>(() =>
+    readContourFaces(this.activeContourOp()),
+  );
+  readonly activeContourFace = computed<FaceContourFace | null>(() => {
+    const faces = this.contourFaces();
+    if (faces.length === 0) return null;
+    const sel = this.selectedContourFaceId();
+    return (sel ? faces.find((f) => f.id === sel) : undefined) ?? faces[0];
   });
   readonly activeMask = computed<EditOp | null>(() => {
     const id = this.activeMaskId();
@@ -1176,6 +1202,131 @@ export class EditorStore {
     const op = this.activeSpotOp();
     if (!op || !this.writable()) return;
     this.selectedSpotId.set(null);
+    this.removeStep(op.id);
+  }
+
+  // ---- Face Contour detection & semantic landmark sliders (A75, Design 010 M5) ---------------
+
+  openContourSection(): void {
+    if (!this.viewer.open()) return;
+    if (!this.active() || this.dockTab() !== 'edit') this.openEditor('edit');
+    this.contourSectionOpen.set(true);
+  }
+
+  selectContourFace(faceId: string): void {
+    this.selectedContourFaceId.set(faceId);
+  }
+
+  async detectFaceContourAuto(): Promise<void> {
+    if (!this.writable() || this.contourDetecting()) return;
+    const scanId = this.loadedScanId ?? this.photos.opened()?.scanId ?? null;
+    const photoId = this.loadedPhotoId ?? this.viewer.photo()?.id ?? null;
+    if (!scanId || !photoId) return;
+
+    const before = this.ops();
+    const existingContour = this.activeContourOp();
+    const opsBefore = existingContour
+      ? before.slice(
+          0,
+          Math.max(
+            0,
+            before.findIndex((o) => o.id === existingContour.id),
+          ),
+        )
+      : before;
+
+    this.contourDetecting.set(true);
+    try {
+      const resp = await this.sidecar.detectPortraitMasks({
+        scanId,
+        photoId,
+        target: 'faceContour',
+        opsBefore,
+      });
+      if (resp.regions.length === 0 || !resp.suggestedOp) {
+        this.notices.show(EDITOR_TEXTS.contourNoneFound, 'info');
+        return;
+      }
+      const current = this.ops();
+      const detectedFaces = readContourFaces(resp.suggestedOp);
+      if (existingContour && current.some((o) => o.id === existingContour.id)) {
+        // Refresh anchors while preserving existing slider values by face index.
+        const prevFaces = readContourFaces(existingContour);
+        const merged = detectedFaces.map((f, idx) => ({
+          ...structuredClone(f),
+          ...(prevFaces[idx]?.sliders ? { sliders: structuredClone(prevFaces[idx].sliders) } : {}),
+          ...(prevFaces[idx]?.enabled !== undefined ? { enabled: prevFaces[idx].enabled } : {}),
+        }));
+        const next = current.map((o) =>
+          o.id === existingContour.id
+            ? { ...o, enabled: true, params: { ...o.params, faces: merged } }
+            : o,
+        );
+        this.applyDiscreteMutation(current, next, existingContour.id);
+        this.selectedContourFaceId.set(merged[0]?.id ?? null);
+      } else {
+        const created: EditOp = {
+          ...structuredClone(resp.suggestedOp),
+          id: nextOpId(current),
+          label: EDITOR_TEXTS.contourDefaultOpLabel,
+        };
+        const next = insertCanonicalRetouchOp(current, created);
+        this.applyDiscreteMutation(current, next, created.id);
+        this.selectedContourFaceId.set(detectedFaces[0]?.id ?? null);
+      }
+      this.contourSectionOpen.set(true);
+    } catch (e) {
+      this.notices.show(describeFsError(toFsError(e)), 'error');
+    } finally {
+      this.contourDetecting.set(false);
+    }
+  }
+
+  updateContourSlider(faceId: string, key: FaceContourSliderKey, value: number): void {
+    const op = this.activeContourOp();
+    if (!op || !this.writable() || !Number.isFinite(value)) return;
+    const clamped = clamp(value, -100, 100);
+    const before = this.ops();
+    const faces = readContourFaces(op).map((f) => {
+      if (f.id !== faceId) return f;
+      const nextSliders: Record<string, number> = { ...(f.sliders ?? {}) };
+      if (Math.abs(clamped) < 1e-4) {
+        delete nextSliders[key];
+      } else {
+        nextSliders[key] = clamped;
+      }
+      return { ...f, enabled: true, sliders: nextSliders };
+    });
+    const next = before.map((o) =>
+      o.id === op.id ? { ...o, enabled: true, params: { ...o.params, faces } } : o,
+    );
+    this.applyLiveOrDiscreteMutation(before, next, op.id);
+  }
+
+  toggleContourFace(faceId: string): void {
+    const op = this.activeContourOp();
+    if (!op || !this.writable()) return;
+    const before = this.ops();
+    const faces = readContourFaces(op).map((f) =>
+      f.id === faceId ? { ...f, enabled: f.enabled === false } : f,
+    );
+    const next = before.map((o) => (o.id === op.id ? { ...o, params: { ...o.params, faces } } : o));
+    this.applyDiscreteMutation(before, next, op.id);
+  }
+
+  resetContourFace(faceId: string): void {
+    const op = this.activeContourOp();
+    if (!op || !this.writable()) return;
+    const before = this.ops();
+    const faces = readContourFaces(op).map((f) => (f.id === faceId ? { ...f, sliders: {} } : f));
+    const next = before.map((o) => (o.id === op.id ? { ...o, params: { ...o.params, faces } } : o));
+    this.applyDiscreteMutation(before, next, op.id);
+  }
+
+  removeContourOp(): void {
+    const op = this.activeContourOp();
+    if (!op || !this.writable()) return;
+    this.selectedContourFaceId.set(null);
     this.removeStep(op.id);
   }
 

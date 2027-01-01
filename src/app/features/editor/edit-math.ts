@@ -93,6 +93,11 @@ export const WRINKLE_DEPTH_LO = 0.28;
 export const WRINKLE_DEPTH_HI = 0.08;
 export const WRINKLE_VALLEY_SCALE = 0.08;
 
+export const MAX_CONTOUR_FACES = 16;
+export const MAX_CONTOUR_KERNELS_PER_FACE = 24;
+export const CONTOUR_MAX_PUSH_RATIO = 0.35;
+export const CONTOUR_MAX_SCALE_K = 0.25;
+
 export type RenderQuality = 'fast' | 'high';
 export type MaskOverlayStyle = 'red' | 'cyan' | 'alpha';
 
@@ -720,6 +725,7 @@ function makePointOp(op: EditOp): PointFn | 'spatial' | null {
     case 'spotHeal':
     case 'skinSmooth':
     case 'wrinkleReduce':
+    case 'faceContour':
     case 'masked':
       return 'spatial';
     default:
@@ -1118,6 +1124,7 @@ export function parseMaskSpec(params: Record<string, unknown>): ParsedMaskSpec |
       sub.op !== 'rotate' &&
       sub.op !== 'flip' &&
       sub.op !== 'spotHeal' &&
+      sub.op !== 'faceContour' &&
       sub.op !== 'masked',
   );
 
@@ -1373,6 +1380,8 @@ function transformMaskPlaneGeom(
       num(p, 'angle', 0),
       quality,
     );
+  } else if (op.op === 'faceContour') {
+    out = applyFaceContour(rgb, p, quality);
   }
   const next = new Float32Array(out.width * out.height);
   for (let i = 0; i < next.length; i++) {
@@ -1955,6 +1964,465 @@ function applyWrinkleReduce(
   return img;
 }
 
+// ---- Diffeomorphic C² Facial Contouring (Design 010 §3.5 & §4.4, A75) ----------------------
+
+export interface WarpKernel {
+  readonly cx: number;
+  readonly cy: number;
+  readonly radius: number;
+  readonly invRadius: number;
+  readonly isScale: boolean;
+  readonly dx: number;
+  readonly dy: number;
+  readonly k: number;
+}
+
+function pushKernel(
+  cx: number,
+  cy: number,
+  radius: number,
+  dx: number,
+  dy: number,
+): WarpKernel | null {
+  const r = Math.max(radius, 1e-4);
+  const maxD = CONTOUR_MAX_PUSH_RATIO * r;
+  const len = Math.hypot(dx, dy);
+  if (len < 1e-7) return null;
+  let ndx = dx;
+  let ndy = dy;
+  if (len > maxD) {
+    const s = maxD / len;
+    ndx *= s;
+    ndy *= s;
+  }
+  return { cx, cy, radius: r, invRadius: 1 / r, isScale: false, dx: ndx, dy: ndy, k: 0 };
+}
+
+function scaleKernel(cx: number, cy: number, radius: number, k: number): WarpKernel | null {
+  const r = Math.max(radius, 1e-4);
+  const kc = clamp(k, -CONTOUR_MAX_SCALE_K, CONTOUR_MAX_SCALE_K);
+  if (Math.abs(kc) < 1e-6) return null;
+  return { cx, cy, radius: r, invRadius: 1 / r, isScale: true, dx: 0, dy: 0, k: kc };
+}
+
+function readPair(obj: Record<string, unknown>, key: string): readonly [number, number] | null {
+  const v = obj[key];
+  if (
+    !Array.isArray(v) ||
+    v.length !== 2 ||
+    typeof v[0] !== 'number' ||
+    !Number.isFinite(v[0]) ||
+    typeof v[1] !== 'number' ||
+    !Number.isFinite(v[1])
+  ) {
+    return null;
+  }
+  return [v[0], v[1]];
+}
+
+/**
+ * Compiles every active face in a `faceContour` op into per-face arrays of compactly-supported
+ * $C^2$ warp kernels in aspect-corrected coordinates (`sx = w / long`, `sy = h / long`).
+ * Shared identically by Canvas2D and WebGL2 (`A54`, `A75`).
+ */
+export function compileContourFaceKernels(
+  params: Record<string, unknown>,
+  w: number,
+  h: number,
+): WarpKernel[][] {
+  const rawFaces = params['faces'];
+  if (!Array.isArray(rawFaces) || rawFaces.length === 0 || w <= 0 || h <= 0) return [];
+  const longSide = Math.max(w, h);
+  const sx = w / longSide;
+  const sy = h / longSide;
+
+  const perFace: WarpKernel[][] = [];
+  for (const raw of rawFaces.slice(0, MAX_CONTOUR_FACES)) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) continue;
+    const f = raw as Record<string, unknown>;
+    if (f['enabled'] === false) continue;
+    const aObj = f['anchors'];
+    if (!aObj || typeof aObj !== 'object' || Array.isArray(aObj)) continue;
+    const a = aObj as Record<string, unknown>;
+    const sObj = f['sliders'];
+    const s: Record<string, unknown> =
+      sObj && typeof sObj === 'object' && !Array.isArray(sObj)
+        ? (sObj as Record<string, unknown>)
+        : {};
+
+    const foreheadP = readPair(a, 'foreheadTop');
+    const chinP = readPair(a, 'chinTip');
+    const jawLP = readPair(a, 'jawLeft');
+    const jawRP = readPair(a, 'jawRight');
+    const cheekLP = readPair(a, 'cheekLeft');
+    const cheekRP = readPair(a, 'cheekRight');
+    const eyeLP = readPair(a, 'eyeLeft');
+    const eyeRP = readPair(a, 'eyeRight');
+    const eyeLOP = readPair(a, 'eyeLeftOuter');
+    const eyeROP = readPair(a, 'eyeRightOuter');
+    const noseBrP = readPair(a, 'noseBridge');
+    const noseTipP = readPair(a, 'noseTip');
+    const noseLP = readPair(a, 'noseLeft');
+    const noseRP = readPair(a, 'noseRight');
+    const mouthLP = readPair(a, 'mouthLeft');
+    const mouthRP = readPair(a, 'mouthRight');
+    if (
+      !foreheadP ||
+      !chinP ||
+      !jawLP ||
+      !jawRP ||
+      !cheekLP ||
+      !cheekRP ||
+      !eyeLP ||
+      !eyeRP ||
+      !eyeLOP ||
+      !eyeROP ||
+      !noseBrP ||
+      !noseTipP ||
+      !noseLP ||
+      !noseRP ||
+      !mouthLP ||
+      !mouthRP
+    ) {
+      continue;
+    }
+
+    const fw = clamp(num(a, 'faceWidth', 0.25), 0.02, 2);
+    const roll = num(a, 'rollRad', 0);
+    const cosR = Math.cos(roll);
+    const sinR = Math.sin(roll);
+    const ex0 = cosR;
+    const ex1 = sinR;
+    const ey0 = -sinR;
+    const ey1 = cosR;
+
+    const pt = (p: readonly [number, number]): readonly [number, number] => [p[0] * sx, p[1] * sy];
+    const forehead = pt(foreheadP);
+    const chin = pt(chinP);
+    const jawL = pt(jawLP);
+    const jawR = pt(jawRP);
+    const cheekL = pt(cheekLP);
+    const cheekR = pt(cheekRP);
+    const eyeL = pt(eyeLP);
+    const eyeR = pt(eyeRP);
+    const eyeLOut = pt(eyeLOP);
+    const eyeROut = pt(eyeROP);
+    const noseBr = pt(noseBrP);
+    const noseTip = pt(noseTipP);
+    const noseL = pt(noseLP);
+    const noseR = pt(noseRP);
+    const mouthL = pt(mouthLP);
+    const mouthR = pt(mouthRP);
+    const mouthC: readonly [number, number] = [
+      0.5 * (mouthL[0] + mouthR[0]),
+      0.5 * (mouthL[1] + mouthR[1]),
+    ];
+
+    const kernels: WarpKernel[] = [];
+    const emit = (k: WarpKernel | null) => {
+      if (k) kernels.push(k);
+    };
+    const sl = (key: string) => clamp(num(s, key, 0), -100, 100);
+
+    const jawSlim = sl('jawSlim');
+    if (Math.abs(jawSlim) >= 1e-4) {
+      const sv = jawSlim / 100;
+      const r = 0.42 * fw;
+      const mag = 0.095 * fw * sv;
+      emit(pushKernel(jawL[0], jawL[1], r, ex0 * -mag, ex1 * -mag));
+      emit(pushKernel(jawR[0], jawR[1], r, ex0 * mag, ex1 * mag));
+    }
+    const cheekWidth = sl('cheekWidth');
+    if (Math.abs(cheekWidth) >= 1e-4) {
+      const sv = cheekWidth / 100;
+      const r = 0.4 * fw;
+      const mag = 0.085 * fw * sv;
+      emit(pushKernel(cheekL[0], cheekL[1], r, ex0 * mag, ex1 * mag));
+      emit(pushKernel(cheekR[0], cheekR[1], r, ex0 * -mag, ex1 * -mag));
+    }
+    const chinLength = sl('chinLength');
+    if (Math.abs(chinLength) >= 1e-4) {
+      const sv = chinLength / 100;
+      const mag = 0.09 * fw * sv;
+      emit(pushKernel(chin[0], chin[1], 0.4 * fw, ey0 * mag, ey1 * mag));
+    }
+    const chinWidth = sl('chinWidth');
+    if (Math.abs(chinWidth) >= 1e-4) {
+      const sv = chinWidth / 100;
+      const r = 0.3 * fw;
+      const mag = 0.065 * fw * sv;
+      const up0 = ey0 * (-0.04 * fw);
+      const up1 = ey1 * (-0.04 * fw);
+      emit(
+        pushKernel(
+          chin[0] + ex0 * (0.14 * fw) + up0,
+          chin[1] + ex1 * (0.14 * fw) + up1,
+          r,
+          ex0 * mag,
+          ex1 * mag,
+        ),
+      );
+      emit(
+        pushKernel(
+          chin[0] - ex0 * (0.14 * fw) + up0,
+          chin[1] - ex1 * (0.14 * fw) + up1,
+          r,
+          ex0 * -mag,
+          ex1 * -mag,
+        ),
+      );
+    }
+    const foreheadHeight = sl('foreheadHeight');
+    if (Math.abs(foreheadHeight) >= 1e-4) {
+      const sv = foreheadHeight / 100;
+      const mag = -0.095 * fw * sv;
+      emit(pushKernel(forehead[0], forehead[1], 0.46 * fw, ey0 * mag, ey1 * mag));
+    }
+
+    const eyeSize = sl('eyeSize');
+    if (Math.abs(eyeSize) >= 1e-4) {
+      const sv = eyeSize / 100;
+      const r = 0.24 * fw;
+      const k = 0.18 * sv;
+      emit(scaleKernel(eyeL[0], eyeL[1], r, k));
+      emit(scaleKernel(eyeR[0], eyeR[1], r, k));
+    }
+    const eyeSpacing = sl('eyeSpacing');
+    if (Math.abs(eyeSpacing) >= 1e-4) {
+      const sv = eyeSpacing / 100;
+      const r = 0.26 * fw;
+      const mag = 0.045 * fw * sv;
+      emit(pushKernel(eyeL[0], eyeL[1], r, ex0 * mag, ex1 * mag));
+      emit(pushKernel(eyeR[0], eyeR[1], r, ex0 * -mag, ex1 * -mag));
+    }
+    const eyeTilt = sl('eyeTilt');
+    if (Math.abs(eyeTilt) >= 1e-4) {
+      const sv = eyeTilt / 100;
+      const r = 0.2 * fw;
+      const mag = -0.042 * fw * sv;
+      emit(pushKernel(eyeLOut[0], eyeLOut[1], r, ey0 * mag, ey1 * mag));
+      emit(pushKernel(eyeROut[0], eyeROut[1], r, ey0 * mag, ey1 * mag));
+    }
+
+    const noseWidth = sl('noseWidth');
+    if (Math.abs(noseWidth) >= 1e-4) {
+      const sv = noseWidth / 100;
+      const r = 0.22 * fw;
+      const mag = 0.045 * fw * sv;
+      emit(pushKernel(noseL[0], noseL[1], r, ex0 * mag, ex1 * mag));
+      emit(pushKernel(noseR[0], noseR[1], r, ex0 * -mag, ex1 * -mag));
+    }
+    const noseBridge = sl('noseBridge');
+    if (Math.abs(noseBridge) >= 1e-4) {
+      const sv = noseBridge / 100;
+      const r = 0.2 * fw;
+      const mag = 0.036 * fw * sv;
+      emit(
+        pushKernel(
+          noseBr[0] + ex0 * (0.06 * fw),
+          noseBr[1] + ex1 * (0.06 * fw),
+          r,
+          ex0 * mag,
+          ex1 * mag,
+        ),
+      );
+      emit(
+        pushKernel(
+          noseBr[0] - ex0 * (0.06 * fw),
+          noseBr[1] - ex1 * (0.06 * fw),
+          r,
+          ex0 * -mag,
+          ex1 * -mag,
+        ),
+      );
+    }
+    const noseLift = sl('noseLift');
+    if (Math.abs(noseLift) >= 1e-4) {
+      const sv = noseLift / 100;
+      const mag = -0.052 * fw * sv;
+      emit(pushKernel(noseTip[0], noseTip[1], 0.24 * fw, ey0 * mag, ey1 * mag));
+    }
+
+    const mouthWidth = sl('mouthWidth');
+    if (Math.abs(mouthWidth) >= 1e-4) {
+      const sv = mouthWidth / 100;
+      const r = 0.24 * fw;
+      const mag = 0.052 * fw * sv;
+      emit(pushKernel(mouthL[0], mouthL[1], r, ex0 * mag, ex1 * mag));
+      emit(pushKernel(mouthR[0], mouthR[1], r, ex0 * -mag, ex1 * -mag));
+    }
+    const lipFullness = sl('lipFullness');
+    if (Math.abs(lipFullness) >= 1e-4) {
+      const sv = lipFullness / 100;
+      emit(scaleKernel(mouthC[0], mouthC[1], 0.24 * fw, 0.16 * sv));
+    }
+    const smile = sl('smile');
+    if (Math.abs(smile) >= 1e-4) {
+      const sv = smile / 100;
+      const r = 0.2 * fw;
+      const up0 = ey0 * (-0.048 * fw * sv);
+      const up1 = ey1 * (-0.048 * fw * sv);
+      const out0 = ex0 * (0.015 * fw * sv);
+      const out1 = ex1 * (0.015 * fw * sv);
+      emit(pushKernel(mouthL[0], mouthL[1], r, up0 + out0, up1 + out1));
+      emit(pushKernel(mouthR[0], mouthR[1], r, up0 - out0, up1 - out1));
+    }
+
+    if (kernels.length > 0) perFace.push(kernels);
+  }
+  return perFace;
+}
+
+function applyFaceContour(
+  img: WorkingRgb,
+  params: Record<string, unknown>,
+  quality: RenderQuality,
+): WorkingRgb {
+  const { width: w, height: h, data } = img;
+  if (w === 0 || h === 0) return img;
+  const perFace = compileContourFaceKernels(params, w, h);
+  if (perFace.length === 0) return img;
+
+  const longSide = Math.max(w, h);
+  const invLong = 1 / longSide;
+  const maxX = w - 1;
+  const maxY = h - 1;
+  const sampleAt = (x: number, y: number) => (clamp(y, 0, maxY) * w + clamp(x, 0, maxX)) * 3;
+
+  for (const kernels of perFace) {
+    let minX = Infinity;
+    let maxKX = -Infinity;
+    let minY = Infinity;
+    let maxKY = -Infinity;
+    for (const k of kernels) {
+      if (k.cx - k.radius < minX) minX = k.cx - k.radius;
+      if (k.cx + k.radius > maxKX) maxKX = k.cx + k.radius;
+      if (k.cy - k.radius < minY) minY = k.cy - k.radius;
+      if (k.cy + k.radius > maxKY) maxKY = k.cy + k.radius;
+    }
+    const x0 = clamp(Math.floor(minX * longSide), 0, w);
+    const y0 = clamp(Math.floor(minY * longSide), 0, h);
+    const x1 = clamp(Math.ceil(maxKX * longSide) + 1, 0, w);
+    const y1 = clamp(Math.ceil(maxKY * longSide) + 1, 0, h);
+    if (x0 >= x1 || y0 >= y1) continue;
+
+    const bw = x1 - x0;
+    const bh = y1 - y0;
+    const roi = new Float32Array(bw * bh * 3);
+
+    for (let dy = 0; dy < bh; dy++) {
+      const y = y0 + dy;
+      const py = (y + 0.5) * invLong;
+      for (let dx = 0; dx < bw; dx++) {
+        const x = x0 + dx;
+        const px = (x + 0.5) * invLong;
+        const di = (dy * bw + dx) * 3;
+
+        let offX = 0;
+        let offY = 0;
+        let touched = false;
+        for (const k of kernels) {
+          const vx = px - k.cx;
+          const vy = py - k.cy;
+          const q2 = (vx * vx + vy * vy) * (k.invRadius * k.invRadius);
+          if (q2 >= 1) continue;
+          const u = 1 - q2;
+          const weight = u * u * u;
+          touched = true;
+          if (k.isScale) {
+            const s = k.k * weight;
+            offX += s * vx;
+            offY += s * vy;
+          } else {
+            offX += weight * k.dx;
+            offY += weight * k.dy;
+          }
+        }
+
+        if (!touched) {
+          const si = (y * w + x) * 3;
+          roi[di] = data[si];
+          roi[di + 1] = data[si + 1];
+          roi[di + 2] = data[si + 2];
+          continue;
+        }
+
+        const sxPx = (px - offX) * longSide - 0.5;
+        const syPx = (py - offY) * longSide - 0.5;
+        if (quality === 'fast') {
+          const ix = Math.floor(sxPx);
+          const iy = Math.floor(syPx);
+          const fx = sxPx - ix;
+          const fy = syPx - iy;
+          const i00 = sampleAt(ix, iy);
+          const i10 = sampleAt(ix + 1, iy);
+          const i01 = sampleAt(ix, iy + 1);
+          const i11 = sampleAt(ix + 1, iy + 1);
+          const w00 = (1 - fx) * (1 - fy);
+          const w10 = fx * (1 - fy);
+          const w01 = (1 - fx) * fy;
+          const w11 = fx * fy;
+          roi[di] = Math.max(
+            data[i00] * w00 + data[i10] * w10 + data[i01] * w01 + data[i11] * w11,
+            0,
+          );
+          roi[di + 1] = Math.max(
+            data[i00 + 1] * w00 + data[i10 + 1] * w10 + data[i01 + 1] * w01 + data[i11 + 1] * w11,
+            0,
+          );
+          roi[di + 2] = Math.max(
+            data[i00 + 2] * w00 + data[i10 + 2] * w10 + data[i01 + 2] * w01 + data[i11 + 2] * w11,
+            0,
+          );
+        } else {
+          const ix = Math.floor(sxPx);
+          const iy = Math.floor(syPx);
+          const tx = sxPx - ix;
+          const ty = syPx - iy;
+          const wx0 = catmullRom(-1 - tx);
+          const wx1 = catmullRom(-tx);
+          const wx2 = catmullRom(1 - tx);
+          const wx3 = catmullRom(2 - tx);
+          const wy0 = catmullRom(-1 - ty);
+          const wy1 = catmullRom(-ty);
+          const wy2 = catmullRom(1 - ty);
+          const wy3 = catmullRom(2 - ty);
+          const wy = [wy0, wy1, wy2, wy3];
+          let sr = 0;
+          let sg = 0;
+          let sb = 0;
+          for (let j = 0; j < 4; j++) {
+            const ry = iy + j - 1;
+            const p0 = sampleAt(ix - 1, ry);
+            const p1 = sampleAt(ix, ry);
+            const p2 = sampleAt(ix + 1, ry);
+            const p3 = sampleAt(ix + 2, ry);
+            const wj = wy[j];
+            sr += (data[p0] * wx0 + data[p1] * wx1 + data[p2] * wx2 + data[p3] * wx3) * wj;
+            sg +=
+              (data[p0 + 1] * wx0 + data[p1 + 1] * wx1 + data[p2 + 1] * wx2 + data[p3 + 1] * wx3) *
+              wj;
+            sb +=
+              (data[p0 + 2] * wx0 + data[p1 + 2] * wx1 + data[p2 + 2] * wx2 + data[p3 + 2] * wx3) *
+              wj;
+          }
+          roi[di] = Math.max(sr, 0);
+          roi[di + 1] = Math.max(sg, 0);
+          roi[di + 2] = Math.max(sb, 0);
+        }
+      }
+    }
+
+    for (let dy = 0; dy < bh; dy++) {
+      const dstStart = ((y0 + dy) * w + x0) * 3;
+      const roiStart = dy * bw * 3;
+      data.set(roi.subarray(roiStart, roiStart + bw * 3), dstStart);
+    }
+  }
+
+  return img;
+}
+
 /**
  * Executes active (`enabled: true`) operations in strict array order (`A52`).
  * Unknown ops are safely skipped. When `overlay` is given, composites the selected mask's
@@ -2047,6 +2515,18 @@ export function applyOps(
         break;
       case 'wrinkleReduce':
         img = applyWrinkleReduce(img, p);
+        break;
+      case 'faceContour':
+        img = applyFaceContour(img, p, quality);
+        if (overlayMask) {
+          overlayMask = transformMaskPlaneGeom(
+            overlayMask.plane,
+            overlayMask.width,
+            overlayMask.height,
+            op,
+            quality,
+          );
+        }
         break;
       case 'masked':
         img = applyMasked(img, p, quality);

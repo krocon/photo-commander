@@ -261,6 +261,24 @@
   }
 </section>
 
+<!-- Face Contours (A75, Design 010 M5) -->
+<section class="group">
+  <button
+    type="button"
+    class="group-head"
+    [attr.aria-expanded]="editor.contourSectionOpen()"
+    (click)="editor.contourSectionOpen.set(!editor.contourSectionOpen())"
+  >
+    <app-icon [name]="editor.contourSectionOpen() ? 'expanded' : 'collapsed'" [size]="14" />
+    <span>{{ t.sectionFaceContour }}</span>
+  </button>
+  @if (editor.contourSectionOpen()) {
+    <div class="group-body">
+      <app-contour-panel />
+    </div>
+  }
+</section>
+
 <!-- Light -->
 <section class="group">
   <button
