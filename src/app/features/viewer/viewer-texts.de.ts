@@ -5,6 +5,7 @@ import type { ViewerTextsEn } from './viewer-texts';
 export const VIEWER_TEXTS_DE: Translation<ViewerTextsEn> = {
   region: (name) => `Großansicht: ${name}`,
   toolbar: 'Werkzeuge für das Foto',
+  close: 'Schließen',
   filmstrip: 'Filmstreifen',
   count: (at, of) => `[${num(at)}/${num(of)}]`,
   position: (at, of) => `${num(at)} von ${num(of)}`,

@@ -17,6 +17,7 @@ import { SettingsStore } from '../../core/settings/settings.store';
 import { COLOR_LABELS, ColorLabel, EMPTY_TAGS, Rating } from '../../core/sidecar/sidecar.models';
 import { SIDECAR_TEXTS } from '../../core/sidecar/sidecar-texts';
 import { DialogService } from '../../shared/dialog/dialog.service';
+import { ActionButton } from '../../shared/action-button';
 import { Icon } from '../../shared/icon';
 import { NoticeService } from '../../shared/notices';
 import { GRID_TEXTS } from '../grid/grid-texts';
@@ -44,7 +45,7 @@ const SAY_MS = 350;
  */
 @Component({
   selector: 'app-viewer',
-  imports: [ActionIcon, Filmstrip, Icon, ViewerStage],
+  imports: [ActionButton, ActionIcon, Filmstrip, Icon, ViewerStage],
   templateUrl: './viewer.html',
   styleUrl: './viewer.css',
   providers: [ViewerImages],

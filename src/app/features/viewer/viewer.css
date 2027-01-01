@@ -42,9 +42,11 @@ app-filmstrip {
   z-index: 1;
   container: viewer-bar / inline-size;
   flex-wrap: wrap;
+  row-gap: var(--space-1);
   column-gap: var(--space-3);
   min-height: var(--toolbar-height);
-  padding: env(safe-area-inset-top) max(var(--space-2), env(safe-area-inset-right)) 0
+  padding: max(var(--space-1), env(safe-area-inset-top))
+    max(var(--space-2), env(safe-area-inset-right)) var(--space-1)
     max(var(--space-3), env(safe-area-inset-left));
   background: var(--color-viewer-bar);
   backdrop-filter: blur(10px);
@@ -92,6 +94,22 @@ app-filmstrip {
 .tools {
   flex-wrap: wrap;
   column-gap: var(--space-3);
+}
+
+.close-btn {
+  flex-shrink: 0;
+  gap: var(--space-1);
+  margin-inline-start: auto;
+  padding: 0 var(--space-2);
+  border-color: color-mix(in srgb, var(--color-viewer-text) 38%, transparent);
+  background: color-mix(in srgb, var(--color-viewer-text) 16%, var(--color-viewer-bg));
+  color: var(--color-viewer-text);
+  font-weight: 500;
+
+  &:hover:not(:disabled, [aria-disabled='true']) {
+    border-color: color-mix(in srgb, var(--color-viewer-text) 60%, transparent);
+    background: color-mix(in srgb, var(--color-viewer-text) 26%, var(--color-viewer-bg));
+  }
 }
 
 .percent {
@@ -199,11 +217,17 @@ app-filmstrip {
   }
 }
 
-/* a narrow window: name and "close" first, the tools below them */
-@container viewer-bar (width < 640px) {
+/* keep filename and Close cleanly on row 1 whenever the toolbar needs a second line */
+@container viewer-bar (width < 1100px) {
   .tools {
     order: 1;
     flex-basis: 100%;
+  }
+}
+
+/* a narrow window: tighten gaps between tool groups */
+@container viewer-bar (width < 640px) {
+  .tools {
     column-gap: var(--space-1);
   }
 }

@@ -117,7 +117,10 @@
           <app-action-icon action="view.fullscreen" icon="fullscreen" />
         </div>
       </div>
-      <app-action-icon action="viewer.close" icon="close" />
+      <button type="button" class="btn close-btn" appAction="viewer.close">
+        <app-icon name="close" [size]="15" />
+        <span>{{ t.close }}</span>
+      </button>
     </div>
   }
   <app-viewer-stage (tapped)="tapped()" (contextmenu)="onContextMenu($event)" />
