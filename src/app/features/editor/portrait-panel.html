@@ -1,0 +1,212 @@
+<!-- Mode switcher: Quick vs Pro (`E45`) -->
+<div class="mode-switch" role="tablist" [attr.aria-label]="t.sectionPortrait">
+  <button
+    type="button"
+    role="tab"
+    class="btn quiet mode-tab"
+    [class.active]="editor.portraitMode() === 'quick'"
+    [attr.aria-selected]="editor.portraitMode() === 'quick'"
+    (click)="editor.portraitMode.set('quick')"
+  >
+    {{ t.portraitModeQuick }}
+  </button>
+  <button
+    type="button"
+    role="tab"
+    class="btn quiet mode-tab"
+    [class.active]="editor.portraitMode() === 'pro'"
+    [attr.aria-selected]="editor.portraitMode() === 'pro'"
+    (click)="editor.portraitMode.set('pro')"
+  >
+    {{ t.portraitModePro }}
+  </button>
+</div>
+
+<!-- Master intensity slider (0–100 %, default 60 %) -->
+<div class="slider-row">
+  <div class="slider-meta">
+    <label for="pc-portrait-intensity" [title]="t.doubleClickReset" (dblclick)="resetIntensity()">
+      {{ t.portraitIntensity }}
+    </label>
+    <span class="val" (dblclick)="resetIntensity()">{{
+      t.percentInt(editor.portraitIntensity())
+    }}</span>
+  </div>
+  <input
+    id="pc-portrait-intensity"
+    type="range"
+    min="0"
+    max="100"
+    step="5"
+    [value]="editor.portraitIntensity()"
+    [disabled]="!editor.writable()"
+    (input)="onIntensityInput($event)"
+    (dblclick)="resetIntensity()"
+  />
+</div>
+
+@if (editor.portraitMode() === 'quick') {
+  <!-- Quick Mode: 1-click optimize + quick toggles -->
+  <button
+    #primaryBtn
+    type="button"
+    class="btn primary cta-btn quick-run-btn"
+    [disabled]="!editor.writable() || editor.portraitBusy()"
+    (click)="editor.runQuickPortrait()"
+  >
+    <app-icon name="sparkle" [size]="14" />
+    <span>{{ editor.portraitBusy() ? t.maskDetecting : t.portraitQuickRun }}</span>
+  </button>
+
+  @let tg = editor.portraitQuickToggles();
+  <div class="toggle-grid" role="group" [attr.aria-label]="t.portraitQuickOptions">
+    <label class="toggle-chip">
+      <input
+        type="checkbox"
+        [checked]="tg.blemishes"
+        (change)="editor.setPortraitQuickToggle('blemishes', $any($event.target).checked)"
+      />
+      <span>{{ t.portraitStageBlemishes }}</span>
+    </label>
+    <label class="toggle-chip">
+      <input
+        type="checkbox"
+        [checked]="tg.skin"
+        (change)="editor.setPortraitQuickToggle('skin', $any($event.target).checked)"
+      />
+      <span>{{ t.portraitStageSkin }}</span>
+    </label>
+    <label class="toggle-chip">
+      <input
+        type="checkbox"
+        [checked]="tg.underEyes"
+        (change)="editor.setPortraitQuickToggle('underEyes', $any($event.target).checked)"
+      />
+      <span>{{ t.portraitStageUnderEyes }}</span>
+    </label>
+    <label class="toggle-chip">
+      <input
+        type="checkbox"
+        [checked]="tg.eyes"
+        (change)="editor.setPortraitQuickToggle('eyes', $any($event.target).checked)"
+      />
+      <span>{{ t.portraitStageEyes }}</span>
+    </label>
+    <label class="toggle-chip">
+      <input
+        type="checkbox"
+        [checked]="tg.teeth"
+        (change)="editor.setPortraitQuickToggle('teeth', $any($event.target).checked)"
+      />
+      <span>{{ t.portraitStageTeeth }}</span>
+    </label>
+  </div>
+} @else {
+  <!-- Pro Mode: Style templates + 1-click Beauty Suite + 6-stage direct triggers -->
+  <div class="style-row" role="radiogroup" [attr.aria-label]="t.portraitStyleHeading">
+    @for (st of styles; track st) {
+      <button
+        type="button"
+        role="radio"
+        class="btn quiet style-chip"
+        [class.active]="editor.portraitStyle() === st"
+        [attr.aria-checked]="editor.portraitStyle() === st"
+        (click)="editor.portraitStyle.set(st)"
+      >
+        {{ t.portraitStyleLabels[st] }}
+      </button>
+    }
+  </div>
+
+  <button
+    #primaryBtn
+    type="button"
+    class="btn primary cta-btn pro-run-btn"
+    [disabled]="!editor.writable() || editor.portraitBusy()"
+    (click)="editor.runBeautySuite()"
+  >
+    <app-icon name="sparkle" [size]="14" />
+    <span>{{ editor.portraitBusy() ? t.maskDetecting : t.portraitProRun }}</span>
+  </button>
+
+  <div class="stage-grid" role="group" [attr.aria-label]="t.portraitStagesHeading">
+    @for (st of proStages; track st.key) {
+      <button
+        type="button"
+        class="btn quiet stage-btn"
+        [disabled]="!editor.writable() || editor.portraitBusy()"
+        (click)="editor.runPortraitStage(st.target)"
+      >
+        {{ t[st.labelKey] }}
+      </button>
+    }
+  </div>
+}
+
+<!-- Group-photo person filter when multiple faces were detected (`E45`) -->
+@if (editor.portraitFaces().length > 1) {
+  <div class="person-bar" role="group" [attr.aria-label]="t.portraitPersonFilter">
+    <span class="sub-label">{{ t.portraitPersonFilter }}</span>
+    <div class="person-chips">
+      <button
+        type="button"
+        class="btn quiet person-chip"
+        [class.active]="editor.portraitSelectedFaces().length === 0"
+        [attr.aria-pressed]="editor.portraitSelectedFaces().length === 0"
+        (click)="editor.togglePortraitFaceFilter(null)"
+      >
+        {{ t.portraitAllFaces }}
+      </button>
+      @for (face of editor.portraitFaces(); track face.id; let i = $index) {
+        <button
+          type="button"
+          class="btn quiet person-chip"
+          [class.active]="editor.portraitSelectedFaces().includes(i)"
+          [attr.aria-pressed]="editor.portraitSelectedFaces().includes(i)"
+          (click)="editor.togglePortraitFaceFilter(i)"
+        >
+          {{ t.contourFaceLabel(i + 1) }}
+        </button>
+      }
+    </div>
+  </div>
+}
+
+<!-- Utility row: 100 % face zoom, 1-click Retouch Variant, Smart Portrait Batch (`E45`, `A78`) -->
+<div class="utility-actions">
+  <button
+    type="button"
+    class="btn quiet zoom-face-btn"
+    [attr.aria-pressed]="viewer.actual()"
+    (click)="editor.zoomToDetectedFace()"
+  >
+    <app-icon name="zoomIn" [size]="14" />
+    <span>{{ viewer.actual() ? t.portraitZoomFit : t.portraitZoomFace }}</span>
+  </button>
+
+  <button
+    type="button"
+    class="btn quiet variant-btn"
+    [disabled]="!editor.writable() || editor.portraitBusy()"
+    (click)="editor.createRetouchVariant()"
+  >
+    <app-icon name="copy" [size]="14" />
+    <span>{{ t.portraitCreateVariant }}</span>
+  </button>
+
+  <button
+    type="button"
+    class="btn quiet batch-btn"
+    [disabled]="
+      !editor.writable() || editor.portraitBatchBusy() || editor.portraitBatchTargetCount() === 0
+    "
+    (click)="editor.applyPortraitProfileToSelection()"
+  >
+    <app-icon name="sparkle" [size]="14" />
+    <span>{{
+      editor.portraitBatchBusy()
+        ? t.maskDetecting
+        : t.portraitApplyBatch(editor.portraitBatchTargetCount())
+    }}</span>
+  </button>
+</div>

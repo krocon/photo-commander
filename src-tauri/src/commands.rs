@@ -20,7 +20,7 @@ use crate::model::{
     AppInfo, BatchOpMode, CacheKind, CacheUsage, CreatedVariant, DetectMasksRequest,
     DetectMasksResponse, EditOpTemplate, EditPreset, ExportEvent, ExportRequest, ExportStarted,
     FolderListing, ItemState, LibraryState, MetaEvent, OpenedFolder, PhotoInfo, PhotoSidecar,
-    PhotoTagsPatch, ScanEvent,
+    PhotoTagsPatch, PortraitProfileBatchResult, PortraitProfileRequest, ScanEvent,
 };
 use crate::paths;
 use crate::settings::{LoadedSettings, SettingsWarning};
@@ -291,6 +291,15 @@ pub async fn detect_portrait_masks(
     blocking(move || core(&app)?.detect_portrait_masks(request)).await
 }
 
+/// Applies a Smart Portrait Profile individually onto a batch of photos (`A78`).
+#[tauri::command]
+pub async fn apply_portrait_profile(
+    app: AppHandle,
+    request: PortraitProfileRequest,
+) -> Result<PortraitProfileBatchResult, FsError> {
+    blocking(move || core(&app)?.apply_portrait_profile(request)).await
+}
+
 /// Applies edit op templates onto one or more photos/variants (E32).
 #[tauri::command]
 pub async fn batch_apply_ops(
@@ -558,6 +567,6 @@ mod command_rules {
                 count += 1;
             }
         }
-        assert_eq!(count, 36);
+        assert_eq!(count, 37);
     }
 }

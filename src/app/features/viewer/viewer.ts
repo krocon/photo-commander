@@ -200,6 +200,10 @@ export class Viewer {
         run: () => editor.toggleEditor(),
         checked: () => editor.active() && layout.inspector(),
       },
+      'editor.portrait': {
+        run: () => editor.openPortraitSection(),
+        checked: () => editor.active() && editor.portraitSectionOpen(),
+      },
       'editor.crop': {
         run: () => (editor.cropMode() ? editor.cancelCrop() : editor.openCrop()),
         enabled: () => editor.writable(),

@@ -17,8 +17,9 @@ use crate::meta_hub::{MetaHub, MetaListener};
 use crate::model::{
     BatchOpMode, CacheKind, CacheUsage, CreatedVariant, DetectMasksRequest, DetectMasksResponse,
     EditOpTemplate, EditPreset, ExportDestination, ExportRequest, ExportStarted, FolderListing,
-    FolderNode, ItemState, LibraryState, OpenedFolder, PhotoEntry, PhotoInfo, PhotoSidecar,
-    PhotoTagsPatch,
+    FolderNode, ItemState, LibraryState, MaskTarget, OpenedFolder, PhotoEntry, PhotoInfo,
+    PhotoSidecar, PhotoTagsPatch, PortraitProfileBatchResult, PortraitProfileRequest,
+    PortraitStyle,
 };
 use crate::photo_file::PhotoFile;
 use crate::photo_registry::{PhotoRegistry, SiblingEntry};
@@ -531,7 +532,91 @@ impl AppCore {
         let work =
             self.images
                 .working_preview(&src, image::detect::DETECT_MAX_SIDE, &active_ops)?;
-        image::detect::detect_portrait_masks(&work, request.target, request.seeds.as_deref())
+        let opts = image::detect::beauty::DetectOptions {
+            face_indices: request.face_indices.as_deref(),
+            intensity: request
+                .intensity
+                .unwrap_or(image::detect::beauty::DEFAULT_PORTRAIT_INTENSITY),
+            style: request.style.unwrap_or(PortraitStyle::Natural),
+        };
+        image::detect::detect_portrait_masks_with_options(
+            &work,
+            request.target,
+            request.seeds.as_deref(),
+            opts,
+        )
+    }
+
+    /// Applies a coordinate-free Smart Portrait Profile individually onto a batch of photos by
+    /// running local face detection per target photo and saving its adapted sidecar (`A78`).
+    pub fn apply_portrait_profile(
+        &self,
+        request: PortraitProfileRequest,
+    ) -> Result<PortraitProfileBatchResult, FsError> {
+        self.require_writable()?;
+        if request.photo_ids.is_empty() || request.photo_ids.len() > 500 {
+            return Err(FsError::new(
+                FsErrorCode::InvalidSidecar,
+                "photoIds must contain between 1 and 500 entries",
+                None,
+            ));
+        }
+        if !matches!(
+            request.target,
+            MaskTarget::QuickPortrait | MaskTarget::BeautySuite
+        ) {
+            return Err(FsError::new(
+                FsErrorCode::InvalidSidecar,
+                "portrait profile target must be quickPortrait or beautySuite",
+                None,
+            ));
+        }
+        if !request.intensity.is_finite() || !(0.0..=100.0).contains(&request.intensity) {
+            return Err(FsError::new(
+                FsErrorCode::InvalidSidecar,
+                "intensity must be finite in 0..=100",
+                None,
+            ));
+        }
+
+        let mut items = Vec::with_capacity(request.photo_ids.len());
+        let mut applied = 0usize;
+        let mut skipped = 0usize;
+
+        for photo_id in &request.photo_ids {
+            let current = self.get_sidecar(&request.scan_id, photo_id)?;
+            let detected = self.detect_portrait_masks(DetectMasksRequest {
+                scan_id: request.scan_id.clone(),
+                photo_id: photo_id.clone(),
+                target: request.target,
+                ops_before: Some(current.ops.clone()),
+                seeds: None,
+                face_indices: None,
+                intensity: Some(request.intensity),
+                style: Some(request.style),
+            })?;
+            if detected.suggested_ops.is_empty() {
+                skipped += 1;
+                continue;
+            }
+            let merged = merge_portrait_ops_canonical(&current.ops, &detected.suggested_ops);
+            let saved = self.save_sidecar(&request.scan_id, photo_id, merged, None)?;
+            let op_count = saved.ops.iter().filter(|o| o.enabled).count();
+            items.push(ItemState {
+                id: photo_id.clone(),
+                tags: saved.tags,
+                edit_hash: saved.edit_hash,
+                op_count,
+                variant_label: saved.label,
+            });
+            applied += 1;
+        }
+
+        Ok(PortraitProfileBatchResult {
+            items,
+            applied,
+            skipped,
+        })
     }
 
     fn require_writable(&self) -> Result<(), FsError> {
@@ -687,6 +772,70 @@ impl AppCore {
 
 fn settings_file(dirs: &Dirs) -> PathBuf {
     dirs.config.join(settings::FILE_NAME)
+}
+
+/// Identifies a portrait retouch op slot so re-applying a Smart Portrait Profile replaces prior
+/// portrait ops of the same role without disturbing tonal, crop or unknown future ops (`E41`, `A78`).
+fn portrait_slot_key(op: &crate::sidecar::EditOp) -> Option<String> {
+    match op.op.as_str() {
+        "spotHeal" => Some("spotHeal".into()),
+        "faceContour" => Some("faceContour".into()),
+        "masked" => {
+            if let Some(rr) = op.params.get("retouchRole").and_then(|v| v.as_str()) {
+                return Some(format!("masked:rr:{rr}"));
+            }
+            if let Some(role) = op.params.get("role").and_then(|v| v.as_str())
+                && matches!(role, "teeth" | "eyes")
+            {
+                return Some(format!("masked:role:{role}"));
+            }
+            None
+        }
+        _ => None,
+    }
+}
+
+fn merge_portrait_ops_canonical(
+    existing: &[crate::sidecar::EditOp],
+    generated: &[crate::sidecar::EditOp],
+) -> Vec<crate::sidecar::EditOp> {
+    use std::collections::HashSet;
+    let incoming_keys: HashSet<String> = generated.iter().filter_map(portrait_slot_key).collect();
+    let mut out: Vec<crate::sidecar::EditOp> = existing
+        .iter()
+        .filter(|o| {
+            portrait_slot_key(o)
+                .as_ref()
+                .is_none_or(|k| !incoming_keys.contains(k))
+        })
+        .cloned()
+        .collect();
+
+    let mut used_ids: HashSet<String> = out.iter().map(|o| o.id.clone()).collect();
+    let mut seq = 1usize;
+    for raw in generated {
+        let mut op = raw.clone();
+        while used_ids.contains(&op.id) {
+            op.id = format!("op_pr_{seq}");
+            seq += 1;
+        }
+        used_ids.insert(op.id.clone());
+
+        let insert_at = match op.op.as_str() {
+            "spotHeal" => out
+                .iter()
+                .position(|o| matches!(o.op.as_str(), "masked" | "faceContour" | "crop"))
+                .unwrap_or(out.len()),
+            "masked" => out
+                .iter()
+                .position(|o| matches!(o.op.as_str(), "faceContour" | "crop"))
+                .unwrap_or(out.len()),
+            "faceContour" => out.iter().position(|o| o.op == "crop").unwrap_or(out.len()),
+            _ => out.len(),
+        };
+        out.insert(insert_at, op);
+    }
+    out
 }
 
 #[cfg(test)]

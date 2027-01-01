@@ -593,6 +593,20 @@ pub enum MaskTarget {
     UnderEyes,
     Wrinkles,
     FaceContour,
+    Lips,
+    DodgeBurn,
+    QuickPortrait,
+    BeautySuite,
+}
+
+/// Beauty style preset for `MaskTarget::BeautySuite` and Smart Portrait Profiles (`A78`, `E45`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum PortraitStyle {
+    #[default]
+    Natural,
+    Studio,
+    Editorial,
 }
 
 /// Normalized seed click coordinate `[0, 1]²` for Smart-Seed detection (Design 009 §5.1, §6.1).
@@ -603,7 +617,7 @@ pub struct MaskSeedPoint {
     pub y: f32,
 }
 
-/// Request payload for `detect_portrait_masks` (Design 009 §6.1, A69).
+/// Request payload for `detect_portrait_masks` (Design 009 §6.1, Design 010 §5.2, A69).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DetectMasksRequest {
@@ -616,6 +630,48 @@ pub struct DetectMasksRequest {
     /// 1..=16 click seeds (Stage B); omitted -> automatic zero-click face detection (Stage A).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub seeds: Option<Vec<MaskSeedPoint>>,
+    /// Optional 0-based face indices for group-photo person selection (Design 010 §5.2).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub face_indices: Option<Vec<usize>>,
+    /// Optional master intensity `0..=100` (default `60`) scaling generated retouch strengths.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub intensity: Option<f32>,
+    /// Optional beauty style template (`natural | studio | editorial`) for `beautySuite`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub style: Option<PortraitStyle>,
+}
+
+/// Request payload for `apply_portrait_profile` (Smart Portrait Batch, `A78`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PortraitProfileRequest {
+    pub scan_id: String,
+    pub photo_ids: Vec<String>,
+    /// `"quickPortrait"` (default) or `"beautySuite"`.
+    #[serde(default = "default_portrait_profile_target")]
+    pub target: MaskTarget,
+    #[serde(default)]
+    pub style: PortraitStyle,
+    /// Master intensity `0..=100` (default `60`).
+    #[serde(default = "default_portrait_intensity")]
+    pub intensity: f32,
+}
+
+fn default_portrait_profile_target() -> MaskTarget {
+    MaskTarget::QuickPortrait
+}
+
+fn default_portrait_intensity() -> f32 {
+    60.0
+}
+
+/// Summary returned by `apply_portrait_profile` (`A78`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PortraitProfileBatchResult {
+    pub items: Vec<ItemState>,
+    pub applied: usize,
+    pub skipped: usize,
 }
 
 /// Normalized bounding box of a detected mask region in `[0, 1]²`.

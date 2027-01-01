@@ -320,6 +320,9 @@ export class MaskPanel {
     if (op.params['retouchRole'] === 'skin') return this.t.maskDefaultSkinLabel;
     if (op.params['retouchRole'] === 'underEyes') return this.t.maskDefaultUnderEyesLabel;
     if (op.params['retouchRole'] === 'wrinkles') return this.t.maskDefaultWrinklesLabel;
+    if (op.params['retouchRole'] === 'lips') return this.t.maskDefaultLipsLabel;
+    if (op.params['retouchRole'] === 'dodge') return this.t.maskDefaultDodgeLabel;
+    if (op.params['retouchRole'] === 'burn') return this.t.maskDefaultBurnLabel;
     return this.t.maskDefaultLabel(index + 1);
   }
 

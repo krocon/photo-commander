@@ -34,10 +34,18 @@ pub const DEFAULT_IRIS_VIBRANCE: f32 = 12.0;
 pub fn detect_eyes_auto(
     img: &WorkingImage,
 ) -> Result<crate::model::DetectMasksResponse, crate::error::FsError> {
-    use super::faces::{LEFT_EYE, RIGHT_EYE, extract_faces};
+    let faces = super::faces::extract_faces(img)?;
+    Ok(build_eyes_for_faces(img, &faces))
+}
+
+#[cfg(feature = "face-detect")]
+pub(crate) fn build_eyes_for_faces(
+    img: &WorkingImage,
+    faces: &[super::faces::DetectedFace],
+) -> crate::model::DetectMasksResponse {
+    use super::faces::{LEFT_EYE, RIGHT_EYE};
     use crate::model::{DetectMasksMethod, DetectMasksResponse};
 
-    let faces = extract_faces(img)?;
     let mut regions: Vec<DetectedMaskRegion> = Vec::new();
 
     for (face_idx, face) in faces.iter().enumerate() {
@@ -59,22 +67,30 @@ pub fn detect_eyes_auto(
 
     let suggested_op = build_suggested_eyes_op(&regions);
     let suggested_ops = suggested_op.clone().into_iter().collect();
-    Ok(DetectMasksResponse {
+    DetectMasksResponse {
         method: DetectMasksMethod::AutoFace,
         regions,
         suggested_op,
         suggested_ops,
-    })
+    }
 }
 
 #[cfg(feature = "face-detect")]
 pub fn detect_iris_auto(
     img: &WorkingImage,
 ) -> Result<crate::model::DetectMasksResponse, crate::error::FsError> {
-    use super::faces::{LEFT_EYE, RIGHT_EYE, extract_faces};
+    let faces = super::faces::extract_faces(img)?;
+    Ok(build_iris_for_faces(img, &faces))
+}
+
+#[cfg(feature = "face-detect")]
+pub(crate) fn build_iris_for_faces(
+    img: &WorkingImage,
+    faces: &[super::faces::DetectedFace],
+) -> crate::model::DetectMasksResponse {
+    use super::faces::{LEFT_EYE, RIGHT_EYE};
     use crate::model::{DetectMasksMethod, DetectMasksResponse};
 
-    let faces = extract_faces(img)?;
     let mut regions: Vec<DetectedMaskRegion> = Vec::new();
 
     for (face_idx, face) in faces.iter().enumerate() {
@@ -96,12 +112,12 @@ pub fn detect_iris_auto(
 
     let suggested_op = build_suggested_iris_op(&regions);
     let suggested_ops = suggested_op.clone().into_iter().collect();
-    Ok(DetectMasksResponse {
+    DetectMasksResponse {
         method: DetectMasksMethod::AutoFace,
         regions,
         suggested_op,
         suggested_ops,
-    })
+    }
 }
 
 /// Builds a calibrated eye polygon region from a 16-point eye contour (MediaPipe topology).

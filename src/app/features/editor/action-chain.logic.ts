@@ -732,6 +732,51 @@ export function readContourFaces(op: EditOp | null | undefined): readonly FaceCo
 }
 
 /**
+ * Identifies a portrait retouch op slot so re-applying Quick/Pro Portrait replaces prior portrait
+ * ops of the same role without disturbing tonal, crop or unknown future ops (`E41`, `A78`).
+ */
+export function portraitSlotKey(op: EditOp): string | null {
+  if (op.op === 'spotHeal') return 'spotHeal';
+  if (op.op === 'faceContour') return 'faceContour';
+  if (op.op === 'masked') {
+    const rr = op.params['retouchRole'];
+    if (typeof rr === 'string' && rr.length > 0) return `masked:rr:${rr}`;
+    const role = op.params['role'];
+    if (role === 'teeth' || role === 'eyes') return `masked:role:${role}`;
+  }
+  return null;
+}
+
+/**
+ * Replaces matching portrait retouch slots and inserts newly generated ops in canonical `E41`
+ * order (`spotHeal` -> `masked` -> `faceContour` -> `crop`) with fresh unique IDs.
+ */
+export function mergePortraitOpsCanonical(
+  existing: readonly EditOp[],
+  generated: readonly EditOp[],
+): { readonly ops: EditOp[]; readonly firstCreatedId: string | null } {
+  const incomingKeys = new Set<string>();
+  for (const op of generated) {
+    const key = portraitSlotKey(op);
+    if (key) incomingKeys.add(key);
+  }
+  let out = existing.filter((o) => {
+    const key = portraitSlotKey(o);
+    return !key || !incomingKeys.has(key);
+  });
+  let firstCreatedId: string | null = null;
+  for (const raw of generated) {
+    const created: EditOp = {
+      ...structuredClone(raw),
+      id: nextOpId(out),
+    };
+    if (firstCreatedId === null) firstCreatedId = created.id;
+    out = insertCanonicalRetouchOp(out, created);
+  }
+  return { ops: out, firstCreatedId };
+}
+
+/**
  * Inserts a newly created retouch op in canonical portrait order (`E41`):
  * `spotHeal` -> `masked` -> `faceContour` -> later geometry (`crop`).
  */

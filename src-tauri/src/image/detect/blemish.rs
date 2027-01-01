@@ -58,9 +58,16 @@ pub fn detect_blemish_from_seed(
 pub fn detect_blemishes_auto(
     img: &WorkingImage,
 ) -> Result<crate::model::DetectMasksResponse, crate::error::FsError> {
-    use super::faces::{
-        FACE_OVAL, LEFT_EYE, LEFT_EYEBROW, OUTER_LIPS, RIGHT_EYE, RIGHT_EYEBROW, extract_faces,
-    };
+    let faces = super::faces::extract_faces(img)?;
+    Ok(build_blemishes_for_faces(img, &faces))
+}
+
+#[cfg(feature = "face-detect")]
+pub(crate) fn build_blemishes_for_faces(
+    img: &WorkingImage,
+    faces: &[super::faces::DetectedFace],
+) -> crate::model::DetectMasksResponse {
+    use super::faces::{FACE_OVAL, LEFT_EYE, LEFT_EYEBROW, OUTER_LIPS, RIGHT_EYE, RIGHT_EYEBROW};
     use crate::model::{DetectMasksMethod, DetectMasksResponse};
 
     let w = img.width as usize;
@@ -68,11 +75,10 @@ pub fn detect_blemishes_auto(
     let wf = w as f32;
     let hf = h as f32;
     let long_side = wf.max(hf);
-    let faces = extract_faces(img)?;
 
     let mut regions: Vec<DetectedMaskRegion> = Vec::new();
 
-    for face in &faces {
+    for face in faces {
         if regions.len() >= MAX_SPOT_HEAL_SPOTS {
             break;
         }
@@ -191,12 +197,12 @@ pub fn detect_blemishes_auto(
 
     let suggested_op = build_suggested_spot_heal_op(&regions);
     let suggested_ops = suggested_op.clone().into_iter().collect();
-    Ok(DetectMasksResponse {
+    DetectMasksResponse {
         method: DetectMasksMethod::AutoFace,
         regions,
         suggested_op,
         suggested_ops,
-    })
+    }
 }
 
 /// Builds a validated `spotHeal` [`EditOp`] from detected blemish regions.

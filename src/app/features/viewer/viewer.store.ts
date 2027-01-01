@@ -153,6 +153,32 @@ export class ViewerStore {
     else this.asked.set(at);
   }
 
+  /**
+   * 1-click 100 % face zoom (`E45`): zooms to 100 % and centers the viewport on normalized image
+   * coordinates `(normX, normY)` in `[0, 1]²`, or returns to Fit when already at 100 %.
+   */
+  toggleActualAtNormalized(normX: number, normY: number): void {
+    if (this.actual() || this.asked()) {
+      this.fit();
+      return;
+    }
+    const picture = this.picture();
+    if (!picture || !this.zoomable()) {
+      this.toggleActual();
+      return;
+    }
+    const fit = this.fitting();
+    const zoom = clampZoom(1, fit);
+    if (zoom <= fit * 1.001) {
+      this.fit();
+      return;
+    }
+    const shown = shownSize(picture.size, this.rotation(), zoom, this.dpr());
+    const dx = (0.5 - Math.min(1, Math.max(0, normX))) * shown.width;
+    const dy = (0.5 - Math.min(1, Math.max(0, normY))) * shown.height;
+    this.view.set({ zoom, pan: this.clamped({ x: dx, y: dy }, zoom) });
+  }
+
   step(direction: 1 | -1): void {
     this.zoomTo(zoomStep(this.zoom(), this.fitting(), direction), CENTRE);
   }

@@ -65,6 +65,24 @@
   <p class="save-state">{{ t.saving }}</p>
 }
 
+<!-- Portrait Studio (Shift+P, E45, A78, Design 010 M6) -->
+<section class="group">
+  <button
+    type="button"
+    class="group-head"
+    [attr.aria-expanded]="editor.portraitSectionOpen()"
+    (click)="editor.portraitSectionOpen.set(!editor.portraitSectionOpen())"
+  >
+    <app-icon [name]="editor.portraitSectionOpen() ? 'expanded' : 'collapsed'" [size]="14" />
+    <span>{{ t.sectionPortrait }}</span>
+  </button>
+  @if (editor.portraitSectionOpen()) {
+    <div class="group-body">
+      <app-portrait-panel />
+    </div>
+  }
+</section>
+
 <!-- Spot Heal (E43) -->
 <section class="group">
   <button

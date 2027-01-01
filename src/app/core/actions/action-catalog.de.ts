@@ -110,6 +110,7 @@ export const ACTION_LABELS_DE: Record<string, string> = {
   'viewer.menu': 'Kontextmenü',
   'viewer.close': 'Zurück zum Raster',
   'editor.toggle': 'Foto bearbeiten',
+  'editor.portrait': 'Porträt-Studio',
   'editor.crop': 'Zuschnitt & Begradigen',
   'editor.spotHeal': 'Makel entfernen (Spot Heal)',
   'editor.spotPins': 'Spot-Markierungen umschalten',

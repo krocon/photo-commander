@@ -13,7 +13,8 @@ use pc_lib::listener::Listener;
 use pc_lib::model::{
     BatchOpMode, ColorLabel, ConflictPolicy, DetectMasksRequest, EditOpTemplate, ExportColorSpace,
     ExportDestination, ExportEvent, ExportFormat, ExportRequest, ItemState, MaskSeedPoint,
-    MaskTarget, PhotoEntry, PhotoFormat, PhotoTagsPatch, ScanEvent,
+    MaskTarget, PhotoEntry, PhotoFormat, PhotoTagsPatch, PortraitProfileRequest, PortraitStyle,
+    ScanEvent,
 };
 use pc_lib::sidecar::EditOp;
 use serde::Deserialize;
@@ -144,14 +145,47 @@ pub fn list(writable: bool) -> Value {
         ),
         tool_def(
             "detect_portrait_masks",
-            "Locally detect portrait regions (teeth, eyes, iris, blemishes, skin, underEyes, wrinkles, faceContour) and return calibrated masks or retouch ops. Read-only: never modifies files.",
+            "Locally detect portrait regions (teeth, eyes, iris, blemishes, skin, underEyes, wrinkles, lips, dodgeBurn, faceContour, quickPortrait, beautySuite) and return calibrated masks or retouch ops. Read-only: never modifies files.",
             json!({
                 "type": "object",
                 "required": ["scanId", "photoId", "target"],
                 "properties": {
                     "scanId": { "type": "string" },
                     "photoId": { "type": "string" },
-                    "target": { "type": "string", "enum": ["teeth", "eyes", "iris", "blemishes", "skin", "underEyes", "wrinkles", "faceContour"] },
+                    "target": {
+                        "type": "string",
+                        "enum": [
+                            "teeth",
+                            "eyes",
+                            "iris",
+                            "blemishes",
+                            "skin",
+                            "underEyes",
+                            "wrinkles",
+                            "lips",
+                            "dodgeBurn",
+                            "faceContour",
+                            "quickPortrait",
+                            "beautySuite"
+                        ]
+                    },
+                    "faceIndices": {
+                        "type": "array",
+                        "description": "Optional 0-based face indices for group-photo person filtering (max 16).",
+                        "maxItems": 16,
+                        "items": { "type": "integer", "minimum": 0 }
+                    },
+                    "intensity": {
+                        "type": "number",
+                        "description": "Optional master retouch intensity 0..100 (default 60).",
+                        "minimum": 0,
+                        "maximum": 100
+                    },
+                    "style": {
+                        "type": "string",
+                        "description": "Optional beauty preset style for beautySuite (natural, studio, editorial).",
+                        "enum": ["natural", "studio", "editorial"]
+                    },
                     "seeds": {
                         "type": "array",
                         "description": "Optional normalized [0..1] click seed points on the target region (max 16). Omit for automatic face detection when available.",
@@ -263,7 +297,7 @@ pub fn list(writable: bool) -> Value {
             ),
             tool_def(
                 "batch_apply_ops",
-                "Apply edit operation templates or a saved preset onto one or more photos/variants.",
+                "Apply edit operation templates, a saved preset, or a coordinate-free Smart Portrait Profile onto one or more photos/variants.",
                 json!({
                     "type": "object",
                     "required": ["scanId", "photoIds"],
@@ -272,6 +306,16 @@ pub fn list(writable: bool) -> Value {
                         "photoIds": { "type": "array", "items": { "type": "string" }, "minItems": 1 },
                         "ops": { "type": "array", "items": { "type": "object" } },
                         "preset": { "type": "string", "description": "Saved preset slug to apply instead of raw ops." },
+                        "portraitProfile": {
+                            "type": "object",
+                            "description": "Coordinate-free Smart Portrait Profile applied individually per photo via local face detection (A78).",
+                            "properties": {
+                                "target": { "type": "string", "enum": ["quickPortrait", "beautySuite"], "default": "quickPortrait" },
+                                "style": { "type": "string", "enum": ["natural", "studio", "editorial"], "default": "natural" },
+                                "intensity": { "type": "number", "minimum": 0, "maximum": 100, "default": 60 }
+                            },
+                            "additionalProperties": false
+                        },
                         "mode": { "type": "string", "enum": ["append", "replaceTypes", "replaceAll"], "default": "replaceTypes" }
                     },
                     "additionalProperties": false
@@ -796,6 +840,12 @@ struct DetectMasksArgs {
     target: MaskTarget,
     #[serde(default)]
     seeds: Option<Vec<MaskSeedPoint>>,
+    #[serde(default)]
+    face_indices: Option<Vec<usize>>,
+    #[serde(default)]
+    intensity: Option<f32>,
+    #[serde(default)]
+    style: Option<PortraitStyle>,
 }
 
 fn tool_detect_portrait_masks(core: &AppCore, args: Value) -> Result<Value, ToolRpcError> {
@@ -820,12 +870,22 @@ fn tool_detect_portrait_masks(core: &AppCore, args: Value) -> Result<Value, Tool
             }
         }
     }
+    if let Some(intensity) = input.intensity
+        && (!intensity.is_finite() || !(0.0..=100.0).contains(&intensity))
+    {
+        return Err(ToolRpcError::invalid_params(
+            "intensity must be finite in 0..=100",
+        ));
+    }
     let req = DetectMasksRequest {
         scan_id: input.scan_id,
         photo_id: input.photo_id,
         target: input.target,
         ops_before: None,
         seeds: input.seeds,
+        face_indices: input.face_indices,
+        intensity: input.intensity,
+        style: input.style,
     };
     match core.detect_portrait_masks(req) {
         Ok(resp) => Ok(ok_json(serde_json::to_value(resp).unwrap_or(Value::Null))),
@@ -1092,11 +1152,31 @@ fn tool_delete_variant(core: &AppCore, args: Value) -> Result<Value, ToolRpcErro
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
+struct PortraitProfileArgs {
+    #[serde(default = "default_profile_target")]
+    target: MaskTarget,
+    #[serde(default)]
+    style: PortraitStyle,
+    #[serde(default = "default_profile_intensity")]
+    intensity: f32,
+}
+
+fn default_profile_target() -> MaskTarget {
+    MaskTarget::QuickPortrait
+}
+
+fn default_profile_intensity() -> f32 {
+    60.0
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct BatchApplyArgs {
     scan_id: String,
     photo_ids: Vec<String>,
     ops: Option<Vec<EditOpTemplate>>,
     preset: Option<String>,
+    portrait_profile: Option<PortraitProfileArgs>,
     #[serde(default = "default_batch_mode")]
     mode: BatchOpMode,
 }
@@ -1111,6 +1191,27 @@ fn tool_batch_apply_ops(core: &AppCore, args: Value) -> Result<Value, ToolRpcErr
     if input.photo_ids.is_empty() {
         return Err(ToolRpcError::invalid_params("photoIds must not be empty"));
     }
+    let source_count = usize::from(input.ops.is_some())
+        + usize::from(input.preset.is_some())
+        + usize::from(input.portrait_profile.is_some());
+    if source_count != 1 {
+        return Err(ToolRpcError::invalid_params(
+            "specify exactly one of \"ops\", \"preset\", or \"portraitProfile\"",
+        ));
+    }
+    if let Some(profile) = input.portrait_profile {
+        let req = PortraitProfileRequest {
+            scan_id: input.scan_id,
+            photo_ids: input.photo_ids,
+            target: profile.target,
+            style: profile.style,
+            intensity: profile.intensity,
+        };
+        return match core.apply_portrait_profile(req) {
+            Ok(res) => Ok(ok_json(serde_json::to_value(res).unwrap_or(Value::Null))),
+            Err(e) => Ok(err_fs(e)),
+        };
+    }
     let ops = match (input.ops, input.preset) {
         (Some(ops), None) => ops,
         (None, Some(slug)) => {
@@ -1122,16 +1223,7 @@ fn tool_batch_apply_ops(core: &AppCore, args: Value) -> Result<Value, ToolRpcErr
             };
             found.ops
         }
-        (Some(_), Some(_)) => {
-            return Err(ToolRpcError::invalid_params(
-                "specify either \"ops\" or \"preset\", not both",
-            ));
-        }
-        (None, None) => {
-            return Err(ToolRpcError::invalid_params(
-                "either \"ops\" or \"preset\" is required",
-            ));
-        }
+        _ => unreachable!(),
     };
     match core.batch_apply_ops(&input.scan_id, &input.photo_ids, ops, input.mode) {
         Ok(items) => Ok(ok_json(json!({ "items": items }))),

@@ -63,4 +63,4 @@ flowchart LR
 - [x] M3: Haut glätten & Augenringe reduzieren (`skinSmooth` Frequenztrennung + `underEyes`)
 - [x] M4: Falten reduzieren (`wrinkleReduce` & 5 schaltbare Gesichtszonen)
 - [x] M5: Gesichtskonturen verändern (`faceContour` diffeomorphe Landmark-Verformung)
-- [ ] M6: Schnelle Porträtoptimierung & Professionelle Beauty-Retusche (3D Dodge & Burn, Batch & MCP)
+- [x] M6: Schnelle Porträtoptimierung & Professionelle Beauty-Retusche (3D Dodge & Burn, Batch & MCP)

@@ -187,12 +187,20 @@ pub fn extract_faces(img: &WorkingImage) -> Result<Vec<DetectedFace>, FsError> {
 
 /// Runs zero-click Stage A + Stage B teeth detection across all smiling faces in `img`.
 pub fn detect_teeth_auto(img: &WorkingImage) -> Result<DetectMasksResponse, FsError> {
+    let faces = extract_faces(img)?;
+    Ok(build_teeth_for_faces(img, &faces))
+}
+
+/// Builds teeth whitening masks from pre-extracted [`DetectedFace`] results (`A71`).
+pub(crate) fn build_teeth_for_faces(
+    img: &WorkingImage,
+    faces: &[DetectedFace],
+) -> DetectMasksResponse {
     let w = img.width as usize;
     let h = img.height as usize;
-    let faces = extract_faces(img)?;
 
     let mut regions: Vec<DetectedMaskRegion> = Vec::new();
-    for face in &faces {
+    for face in faces {
         let inner_lips: [[f32; 2]; 20] = INNER_LIPS.map(|idx| face.landmarks[idx]);
         let outer_lips: [[f32; 2]; 20] = OUTER_LIPS.map(|idx| face.landmarks[idx]);
         let Some((seed_px, mouth_box)) =
@@ -218,12 +226,12 @@ pub fn detect_teeth_auto(img: &WorkingImage) -> Result<DetectMasksResponse, FsEr
 
     let suggested_op = build_suggested_teeth_op(&regions);
     let suggested_ops = suggested_op.clone().into_iter().collect();
-    Ok(DetectMasksResponse {
+    DetectMasksResponse {
         method: DetectMasksMethod::AutoFace,
         regions,
         suggested_op,
         suggested_ops,
-    })
+    }
 }
 
 fn run_yunet(

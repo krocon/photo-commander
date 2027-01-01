@@ -431,6 +431,67 @@ async fn handshake_resources_and_read_only_enforcement() {
         "faceContour"
     );
 
+    // Read-only detect_portrait_masks also supports lips, dodgeBurn, quickPortrait, beautySuite (Design 010 M6)
+    let detected_lips = mcp
+        .call_tool(
+            "detect_portrait_masks",
+            json!({
+                "scanId": scan_id,
+                "photoId": photo_id,
+                "target": "lips",
+                "seeds": [{ "x": 0.5, "y": 0.65 }],
+                "intensity": 70
+            }),
+        )
+        .await;
+    assert!(detected_lips.get("isError").is_none(), "{detected_lips}");
+    assert_eq!(
+        detected_lips["structuredContent"]["suggestedOp"]["params"]["retouchRole"],
+        "lips"
+    );
+
+    let detected_db = mcp
+        .call_tool(
+            "detect_portrait_masks",
+            json!({
+                "scanId": scan_id,
+                "photoId": photo_id,
+                "target": "dodgeBurn",
+                "seeds": [{ "x": 0.5, "y": 0.5 }]
+            }),
+        )
+        .await;
+    assert!(detected_db.get("isError").is_none(), "{detected_db}");
+    assert_eq!(
+        detected_db["structuredContent"]["suggestedOps"]
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+
+    let detected_suite = mcp
+        .call_tool(
+            "detect_portrait_masks",
+            json!({
+                "scanId": scan_id,
+                "photoId": photo_id,
+                "target": "beautySuite",
+                "seeds": [{ "x": 0.5, "y": 0.5 }],
+                "intensity": 75,
+                "style": "studio"
+            }),
+        )
+        .await;
+    assert!(detected_suite.get("isError").is_none(), "{detected_suite}");
+    assert!(
+        detected_suite["structuredContent"]["suggestedOps"]
+            .as_array()
+            .unwrap()
+            .len()
+            >= 7
+    );
+
     // Read-only zero-click detect_portrait_masks (without seeds) works automatically when
     // compiled with `face-detect` (M4) and reports `detection_unavailable` otherwise.
     let auto_detected = mcp

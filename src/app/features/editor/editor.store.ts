@@ -2,11 +2,14 @@ import { computed, DestroyRef, effect, inject, Injectable, signal, untracked } f
 import { describeFsError, toFsError } from '../../core/errors/fs-error';
 import { SidecarApi } from '../../core/sidecar/sidecar-api';
 import type {
+  DetectedMaskRegion,
   EditOp,
   FaceContourFace,
   FaceContourSliderKey,
   MaskShape,
+  MaskTarget,
   OklabRange,
+  PortraitStyle,
   SpotHealEntry,
   SpotHealMode,
 } from '../../core/sidecar/sidecar.models';
@@ -14,6 +17,7 @@ import { NoticeService } from '../../shared/notices';
 import type { Bins } from '../inspector/histogram-math';
 import { LibraryStore } from '../library/library.store';
 import { PhotosStore } from '../photos/photos.store';
+import { SelectionStore } from '../photos/selection.store';
 import { LayoutStore } from '../shell/layout.store';
 import { ViewerStore } from '../viewer/viewer.store';
 import {
@@ -30,6 +34,7 @@ import {
   insertCanonicalRetouchOp,
   isNeutralParams,
   KnownOpType,
+  mergePortraitOpsCanonical,
   moveOp,
   nextMaskShapeId,
   nextOpId,
@@ -102,6 +107,7 @@ export const SAVE_DEBOUNCE_MS = 300;
 export class EditorStore {
   private readonly sidecar = inject(SidecarApi);
   private readonly photos = inject(PhotosStore);
+  private readonly selection = inject(SelectionStore);
   private readonly library = inject(LibraryStore);
   private readonly viewer = inject(ViewerStore);
   private readonly layout = inject(LayoutStore);
@@ -154,6 +160,24 @@ export class EditorStore {
   readonly contourSectionOpen = signal(false);
   readonly selectedContourFaceId = signal<string | null>(null);
   readonly contourDetecting = signal(false);
+
+  // Portrait Studio UI state (`Shift+p`, E45, A78, Design 010 M6)
+  readonly portraitSectionOpen = signal(false);
+  readonly portraitMode = signal<'quick' | 'pro'>('quick');
+  readonly portraitIntensity = signal(60);
+  readonly portraitStyle = signal<PortraitStyle>('natural');
+  readonly portraitFaces = signal<readonly DetectedMaskRegion[]>([]);
+  readonly portraitSelectedFaces = signal<readonly number[]>([]);
+  readonly portraitQuickToggles = signal({
+    blemishes: true,
+    skin: true,
+    underEyes: true,
+    eyes: true,
+    teeth: true,
+  });
+  readonly portraitBusy = signal(false);
+  readonly portraitBatchBusy = signal(false);
+  readonly portraitSectionFocusTick = signal(0);
 
   private readonly history = new EditHistory();
   private readonly historyTick = signal(0);
@@ -1329,6 +1353,262 @@ export class EditorStore {
     this.selectedContourFaceId.set(null);
     this.removeStep(op.id);
   }
+
+  // ---- Portrait Studio: Quick & Pro Beauty, 1-click Variant & Smart Batch (`E45`, `A78`) ----
+
+  openPortraitSection(): void {
+    if (!this.viewer.open()) return;
+    if (!this.active() || this.dockTab() !== 'edit') this.openEditor('edit');
+    this.portraitSectionOpen.set(true);
+    this.portraitSectionFocusTick.update((n) => n + 1);
+  }
+
+  setPortraitQuickToggle(
+    key: 'blemishes' | 'skin' | 'underEyes' | 'eyes' | 'teeth',
+    value: boolean,
+  ): void {
+    this.portraitQuickToggles.update((cur) => ({ ...cur, [key]: value }));
+  }
+
+  togglePortraitFaceFilter(faceIndex: number | null): void {
+    if (faceIndex === null) {
+      this.portraitSelectedFaces.set([]);
+      return;
+    }
+    this.portraitSelectedFaces.update((cur) =>
+      cur.includes(faceIndex)
+        ? cur.filter((i) => i !== faceIndex)
+        : [...cur, faceIndex].sort((a, b) => a - b),
+    );
+  }
+
+  zoomToDetectedFace(): void {
+    const faces = this.portraitFaces();
+    if (faces.length === 0) {
+      this.viewer.toggleActual();
+      return;
+    }
+    const sel = this.portraitSelectedFaces();
+    const target = faces[sel[0] ?? 0] ?? faces[0];
+    const cx = target.bounds.x + target.bounds.width * 0.5;
+    const cy = target.bounds.y + target.bounds.height * 0.5;
+    this.viewer.toggleActualAtNormalized(cx, cy);
+  }
+
+  async runQuickPortrait(): Promise<void> {
+    await this.runPortraitOrchestration('quickPortrait');
+  }
+
+  async runBeautySuite(): Promise<void> {
+    await this.runPortraitOrchestration('beautySuite');
+  }
+
+  async runPortraitStage(target: MaskTarget): Promise<void> {
+    if (!this.writable() || this.portraitBusy()) return;
+    const scanId = this.loadedScanId ?? this.photos.opened()?.scanId ?? null;
+    const photoId = this.loadedPhotoId ?? this.viewer.photo()?.id ?? null;
+    if (!scanId || !photoId) return;
+
+    this.portraitBusy.set(true);
+    try {
+      const before = this.ops();
+      const sel = this.portraitSelectedFaces();
+      const resp = await this.sidecar.detectPortraitMasks({
+        scanId,
+        photoId,
+        target,
+        opsBefore: before,
+        ...(sel.length > 0 ? { faceIndices: sel } : {}),
+        intensity: this.portraitIntensity(),
+        style: this.portraitStyle(),
+      });
+      const generated = resp.suggestedOps?.length
+        ? resp.suggestedOps
+        : resp.suggestedOp
+          ? [resp.suggestedOp]
+          : [];
+      if (generated.length === 0) {
+        this.notices.show(EDITOR_TEXTS.portraitNoneFound, 'info');
+        return;
+      }
+      const current = this.ops();
+      const { ops, firstCreatedId } = mergePortraitOpsCanonical(current, generated);
+      this.applyDiscreteMutation(current, ops, firstCreatedId);
+      if (target === 'faceContour') {
+        this.contourSectionOpen.set(true);
+      } else if (target === 'blemishes') {
+        this.spotSectionOpen.set(true);
+      } else if (firstCreatedId) {
+        this.activeMaskId.set(firstCreatedId);
+        this.maskSectionOpen.set(true);
+      }
+    } catch (e) {
+      this.notices.show(describeFsError(toFsError(e)), 'error');
+    } finally {
+      this.portraitBusy.set(false);
+    }
+  }
+
+  private async runPortraitOrchestration(target: 'quickPortrait' | 'beautySuite'): Promise<void> {
+    if (!this.writable() || this.portraitBusy()) return;
+    const scanId = this.loadedScanId ?? this.photos.opened()?.scanId ?? null;
+    const photoId = this.loadedPhotoId ?? this.viewer.photo()?.id ?? null;
+    if (!scanId || !photoId) return;
+
+    this.portraitBusy.set(true);
+    try {
+      const before = this.ops();
+      const sel = this.portraitSelectedFaces();
+      const resp = await this.sidecar.detectPortraitMasks({
+        scanId,
+        photoId,
+        target,
+        opsBefore: before,
+        ...(sel.length > 0 ? { faceIndices: sel } : {}),
+        intensity: this.portraitIntensity(),
+        style: this.portraitStyle(),
+      });
+      this.portraitFaces.set(resp.regions);
+      let generated = resp.suggestedOps?.length
+        ? [...resp.suggestedOps]
+        : resp.suggestedOp
+          ? [resp.suggestedOp]
+          : [];
+      if (target === 'quickPortrait') {
+        const toggles = this.portraitQuickToggles();
+        generated = generated.filter((op) => {
+          if (op.op === 'spotHeal') return toggles.blemishes;
+          if (op.op === 'masked') {
+            const rr = op.params['retouchRole'];
+            const role = op.params['role'];
+            if (rr === 'skin') return toggles.skin;
+            if (rr === 'underEyes') return toggles.underEyes;
+            if (role === 'eyes') return toggles.eyes;
+            if (role === 'teeth') return toggles.teeth;
+          }
+          return true;
+        });
+      }
+      if (generated.length === 0) {
+        this.notices.show(EDITOR_TEXTS.portraitNoneFound, 'info');
+        return;
+      }
+      const current = this.ops();
+      const { ops, firstCreatedId } = mergePortraitOpsCanonical(current, generated);
+      this.applyDiscreteMutation(current, ops, firstCreatedId);
+      this.notices.show(EDITOR_TEXTS.portraitApplied(generated.length), 'info');
+    } catch (e) {
+      this.notices.show(describeFsError(toFsError(e)), 'error');
+    } finally {
+      this.portraitBusy.set(false);
+    }
+  }
+
+  /** Creates a new development variant (`<photo>.<nn>.json`) and applies the current portrait suite onto it (`E45`). */
+  async createRetouchVariant(): Promise<void> {
+    if (!this.writable() || this.portraitBusy()) return;
+    const scanId = this.loadedScanId ?? this.photos.opened()?.scanId ?? null;
+    const photo = this.viewer.photo();
+    if (!scanId || !photo) return;
+
+    this.portraitBusy.set(true);
+    try {
+      await this.flushSave();
+      const mode = this.portraitMode();
+      const styleLabel =
+        mode === 'quick'
+          ? EDITOR_TEXTS.portraitModeQuick
+          : EDITOR_TEXTS.portraitStyleLabels[this.portraitStyle()];
+      const label = EDITOR_TEXTS.portraitVariantLabel(styleLabel);
+      const created = await this.photos.createVariant(photo.sourceId, photo.id, label);
+      if (!created) return;
+
+      const target: 'quickPortrait' | 'beautySuite' =
+        mode === 'quick' ? 'quickPortrait' : 'beautySuite';
+      const sel = this.portraitSelectedFaces();
+      const baseSidecar = await this.sidecar.getSidecar(scanId, created.id);
+      const resp = await this.sidecar.detectPortraitMasks({
+        scanId,
+        photoId: created.id,
+        target,
+        opsBefore: baseSidecar.ops,
+        ...(sel.length > 0 ? { faceIndices: sel } : {}),
+        intensity: this.portraitIntensity(),
+        style: this.portraitStyle(),
+      });
+      this.portraitFaces.set(resp.regions);
+      const generated = resp.suggestedOps?.length
+        ? resp.suggestedOps
+        : resp.suggestedOp
+          ? [resp.suggestedOp]
+          : [];
+      if (generated.length > 0) {
+        const { ops } = mergePortraitOpsCanonical(baseSidecar.ops, generated);
+        const saved = await this.sidecar.saveSidecar(scanId, created.id, ops, label);
+        this.photos.applyEditState(
+          created.id,
+          saved.editHash ?? null,
+          activeKnownOpCount(saved.ops),
+        );
+        if (this.viewer.photo()?.id === created.id) {
+          this.loadSeq += 1;
+          this.loadedScanId = scanId;
+          this.loadedPhotoId = created.id;
+          this.photoId.set(created.id);
+          this.ops.set(cloneOps(saved.ops));
+          this.dirty.set(false);
+          this.history.reset();
+          this.bumpHistory();
+        }
+      }
+      this.notices.show(EDITOR_TEXTS.portraitVariantCreated(label), 'info');
+    } catch (e) {
+      this.notices.show(describeFsError(toFsError(e)), 'error');
+    } finally {
+      this.portraitBusy.set(false);
+    }
+  }
+
+  /** Applies the current coordinate-free Smart Portrait Profile individually onto all selected photos (`A78`). */
+  async applyPortraitProfileToSelection(): Promise<void> {
+    if (!this.writable() || this.portraitBatchBusy()) return;
+    const scanId = this.loadedScanId ?? this.photos.opened()?.scanId ?? null;
+    if (!scanId) return;
+    const selected = [...this.selection.selectedIds()];
+    const curId = this.viewer.photo()?.id;
+    const photoIds = selected.length > 0 ? selected : curId ? [curId] : [];
+    if (photoIds.length === 0) return;
+
+    this.portraitBatchBusy.set(true);
+    try {
+      await this.flushSave();
+      const res = await this.sidecar.applyPortraitProfile({
+        scanId,
+        photoIds,
+        target: this.portraitMode() === 'quick' ? 'quickPortrait' : 'beautySuite',
+        style: this.portraitStyle(),
+        intensity: this.portraitIntensity(),
+      });
+      this.photos.applyItemStates(res.items);
+      if (curId && res.items.some((st) => st.id === curId)) {
+        const refreshed = await this.sidecar.getSidecar(scanId, curId);
+        this.ops.set(cloneOps(refreshed.ops));
+        this.dirty.set(false);
+        this.history.reset();
+        this.bumpHistory();
+      }
+      this.notices.show(EDITOR_TEXTS.portraitBatchDone(res.applied, res.skipped), 'info');
+    } catch (e) {
+      this.notices.show(describeFsError(toFsError(e)), 'error');
+    } finally {
+      this.portraitBatchBusy.set(false);
+    }
+  }
+
+  readonly portraitBatchTargetCount = computed(() => {
+    const count = this.selection.count();
+    return count > 0 ? count : this.viewer.photo() ? 1 : 0;
+  });
 
   selectOp(id: string | null): void {
     this.selectedOpId.set(id);

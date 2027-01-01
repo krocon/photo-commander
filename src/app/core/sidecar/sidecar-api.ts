@@ -14,6 +14,8 @@ import {
   ItemState,
   PhotoSidecar,
   PhotoTagsPatch,
+  PortraitProfileBatchResult,
+  PortraitProfileRequest,
 } from './sidecar.models';
 
 /** Typed facade for sidecar tag, variant, edit, preset and export commands; tests bind `FakeSidecarApi`. */
@@ -46,6 +48,11 @@ export abstract class SidecarApi {
 
   /** Read-only local portrait mask detection (`A65`, `A68`, `A69`). */
   abstract detectPortraitMasks(request: DetectMasksRequest): Promise<DetectMasksResponse>;
+
+  /** Applies a Smart Portrait Profile individually onto a batch of photos (`A78`). */
+  abstract applyPortraitProfile(
+    request: PortraitProfileRequest,
+  ): Promise<PortraitProfileBatchResult>;
 
   abstract batchApplyOps(
     scanId: string,
@@ -122,6 +129,10 @@ export class BackendSidecarApi extends SidecarApi {
 
   detectPortraitMasks(request: DetectMasksRequest): Promise<DetectMasksResponse> {
     return call<DetectMasksResponse>('detect_portrait_masks', { request });
+  }
+
+  applyPortraitProfile(request: PortraitProfileRequest): Promise<PortraitProfileBatchResult> {
+    return call<PortraitProfileBatchResult>('apply_portrait_profile', { request });
   }
 
   batchApplyOps(

@@ -20,6 +20,8 @@ import {
   ItemState,
   PhotoSidecar,
   PhotoTagsPatch,
+  PortraitProfileBatchResult,
+  PortraitProfileRequest,
 } from '../app/core/sidecar/sidecar.models';
 import { isKnownOp } from '../app/features/editor/action-chain.logic';
 import { photo, variantPhoto } from './fixtures';
@@ -124,6 +126,7 @@ export class FakeSidecarApi extends SidecarApi {
   readonly getSidecarCalls: GetSidecarCall[] = [];
   readonly saveSidecarCalls: SaveSidecarCall[] = [];
   readonly detectMaskCalls: DetectMasksRequest[] = [];
+  readonly portraitProfileCalls: PortraitProfileRequest[] = [];
   readonly batchApplyCalls: BatchApplyOpsCall[] = [];
   readonly exportRuns: ExportRun[] = [];
   readonly presets: EditPreset[] = [];
@@ -143,6 +146,7 @@ export class FakeSidecarApi extends SidecarApi {
   failGetSidecar: FsError | null = null;
   failSaveSidecar: FsError | null = null;
   failDetectMasks: FsError | null = null;
+  failPortraitProfile: FsError | null = null;
   failBatchApply: FsError | null = null;
   failSavePreset: FsError | null = null;
   failDeletePreset: FsError | null = null;
@@ -641,6 +645,328 @@ export class FakeSidecarApi extends SidecarApi {
       return Promise.resolve({ method, regions, suggestedOp, suggestedOps: [suggestedOp] });
     }
 
+    if (request.target === 'lips') {
+      const regions = seeds.map((s, idx) => ({
+        id: `lips_${idx + 1}`,
+        label: `Lips ${idx + 1}`,
+        confidence: 0.88,
+        bounds: {
+          x: Math.max(0, s.x - 0.05),
+          y: Math.max(0, s.y - 0.025),
+          width: 0.1,
+          height: 0.05,
+        },
+        shape: {
+          id: `sh_lips_${idx + 1}`,
+          kind: 'radial',
+          mode: 'add',
+          enabled: true,
+          strength: 1,
+          cx: s.x,
+          cy: s.y,
+          rx: 0.05,
+          ry: 0.025,
+          angle: 0,
+          feather: 0.45,
+        },
+        range: {},
+        floorB: 0,
+      }));
+      const suggestedOp: EditOp = {
+        id: 'op_lips_1',
+        op: 'masked',
+        enabled: true,
+        label: 'Lip care',
+        params: {
+          role: 'custom',
+          retouchRole: 'lips',
+          opacity: 80,
+          invert: false,
+          mask: { shapes: regions.map((r) => r.shape) },
+          ops: [
+            { id: 'sub_1', op: 'vibrance', enabled: true, params: { value: 14 } },
+            { id: 'sub_2', op: 'contrast', enabled: true, params: { value: 8 } },
+          ],
+        },
+      };
+      return Promise.resolve({ method, regions, suggestedOp, suggestedOps: [suggestedOp] });
+    }
+
+    if (request.target === 'dodgeBurn') {
+      const s = seeds[0];
+      const dodgeShape = {
+        id: 'sh_dodge_1',
+        kind: 'radial',
+        mode: 'add',
+        enabled: true,
+        strength: 1,
+        cx: s.x,
+        cy: s.y,
+        rx: 0.08,
+        ry: 0.12,
+        angle: 0,
+        feather: 0.78,
+      };
+      const burnShape = {
+        id: 'sh_burn_1',
+        kind: 'radial',
+        mode: 'add',
+        enabled: true,
+        strength: 1,
+        cx: Math.min(1, s.x + 0.1),
+        cy: s.y,
+        rx: 0.07,
+        ry: 0.1,
+        angle: 0,
+        feather: 0.78,
+      };
+      const dodgeOp: EditOp = {
+        id: 'op_dodge_1',
+        op: 'masked',
+        enabled: true,
+        label: '3D Dodge (Highlights)',
+        params: {
+          role: 'custom',
+          retouchRole: 'dodge',
+          opacity: 75,
+          invert: false,
+          mask: { shapes: [dodgeShape] },
+          ops: [{ id: 'sub_1', op: 'exposure', enabled: true, params: { ev: 0.18 } }],
+        },
+      };
+      const burnOp: EditOp = {
+        id: 'op_burn_1',
+        op: 'masked',
+        enabled: true,
+        label: '3D Burn (Contour)',
+        params: {
+          role: 'custom',
+          retouchRole: 'burn',
+          opacity: 75,
+          invert: false,
+          mask: { shapes: [burnShape] },
+          ops: [{ id: 'sub_1', op: 'exposure', enabled: true, params: { ev: -0.18 } }],
+        },
+      };
+      return Promise.resolve({
+        method,
+        regions: [
+          {
+            id: 'dodge_burn_1',
+            label: '3D Dodge & Burn 1',
+            confidence: 0.9,
+            bounds: { x: 0.35, y: 0.3, width: 0.3, height: 0.4 },
+            shape: dodgeShape,
+            range: {},
+            floorB: 0,
+          },
+        ],
+        suggestedOp: dodgeOp,
+        suggestedOps: [dodgeOp, burnOp],
+      });
+    }
+
+    if (request.target === 'quickPortrait' || request.target === 'beautySuite') {
+      const intensity = request.intensity ?? 60;
+      const scale = Math.round((intensity / 60) * 100) / 100;
+      const regions = [
+        {
+          id: 'face_1',
+          label: 'Face 1',
+          confidence: 0.95,
+          bounds: { x: 0.22, y: 0.24, width: 0.24, height: 0.36 },
+          shape: {
+            id: 'sh_face_1',
+            kind: 'radial',
+            cx: 0.34,
+            cy: 0.42,
+            rx: 0.12,
+            ry: 0.18,
+            feather: 0.5,
+          },
+          range: {},
+          floorB: 0,
+        },
+        {
+          id: 'face_2',
+          label: 'Face 2',
+          confidence: 0.92,
+          bounds: { x: 0.56, y: 0.26, width: 0.24, height: 0.36 },
+          shape: {
+            id: 'sh_face_2',
+            kind: 'radial',
+            cx: 0.68,
+            cy: 0.44,
+            rx: 0.12,
+            ry: 0.18,
+            feather: 0.5,
+          },
+          range: {},
+          floorB: 0,
+        },
+      ];
+      const skinOp: EditOp = {
+        id: 'op_skin_1',
+        op: 'masked',
+        enabled: true,
+        label: 'Skin smoothing',
+        params: {
+          role: 'custom',
+          retouchRole: 'skin',
+          opacity: 100,
+          invert: false,
+          mask: { shapes: [regions[0].shape] },
+          ops: [
+            {
+              id: 'sub_1',
+              op: 'skinSmooth',
+              enabled: true,
+              params: {
+                smoothness: Math.min(100, Math.round(32 * scale)),
+                texturePreserve: 72,
+                colorEvenness: Math.min(100, Math.round(25 * scale)),
+                shineReduce: Math.min(100, Math.round(18 * scale)),
+                radius: 1.5,
+                edgeProtect: 65,
+              },
+            },
+          ],
+        },
+      };
+      const ueOp: EditOp = {
+        id: 'op_under_eyes_1',
+        op: 'masked',
+        enabled: true,
+        label: 'Under-eye reduction',
+        params: {
+          role: 'custom',
+          retouchRole: 'underEyes',
+          opacity: 100,
+          invert: false,
+          mask: { shapes: [regions[0].shape] },
+          ops: [
+            {
+              id: 'sub_1',
+              op: 'shadows',
+              enabled: true,
+              params: { value: Math.min(60, Math.round(22 * scale)) },
+            },
+          ],
+        },
+      };
+      const eyesOp: EditOp = {
+        id: 'op_eyes_1',
+        op: 'masked',
+        enabled: true,
+        label: 'Eye brightening',
+        params: {
+          role: 'eyes',
+          opacity: 100,
+          invert: false,
+          mask: { shapes: [regions[0].shape] },
+          ops: [
+            {
+              id: 'sub_1',
+              op: 'neutralize',
+              enabled: true,
+              params: {
+                yellowReduce: Math.min(100, Math.round(20 * scale)),
+                redReduce: Math.min(100, Math.round(35 * scale)),
+                floorB: 0.025,
+                warmthPreserve: 45,
+                lift: Math.min(100, Math.round(15 * scale)),
+              },
+            },
+          ],
+        },
+      };
+      const teethOp: EditOp = {
+        id: 'op_teeth_1',
+        op: 'masked',
+        enabled: true,
+        label: 'Teeth whitening',
+        params: {
+          role: 'teeth',
+          opacity: 100,
+          invert: false,
+          mask: { shapes: [regions[0].shape] },
+          ops: [
+            {
+              id: 'sub_1',
+              op: 'neutralize',
+              enabled: true,
+              params: {
+                yellowReduce: Math.min(100, Math.round(35 * scale)),
+                redReduce: 0,
+                floorB: 0.035,
+                warmthPreserve: 40,
+                lift: Math.min(100, Math.round(15 * scale)),
+              },
+            },
+          ],
+        },
+      };
+      const spotOp: EditOp = {
+        id: 'op_spot_heal_1',
+        op: 'spotHeal',
+        enabled: true,
+        label: 'Spot heal',
+        params: {
+          spots: [
+            {
+              id: 'sp_1',
+              enabled: true,
+              mode: 'heal',
+              target: [0.35, 0.4],
+              source: [0.31, 0.4],
+              radius: 0.015,
+              feather: 0.35,
+              opacity: 100,
+            },
+          ],
+        },
+      };
+      const ops: EditOp[] = [spotOp, skinOp, ueOp, eyesOp, teethOp];
+      if (request.target === 'beautySuite') {
+        ops.push(
+          {
+            id: 'op_dodge_1',
+            op: 'masked',
+            enabled: true,
+            label: '3D Dodge (Highlights)',
+            params: {
+              role: 'custom',
+              retouchRole: 'dodge',
+              opacity: 75,
+              invert: false,
+              mask: { shapes: [regions[0].shape] },
+              ops: [{ id: 'sub_1', op: 'exposure', enabled: true, params: { ev: 0.18 } }],
+            },
+          },
+          {
+            id: 'op_burn_1',
+            op: 'masked',
+            enabled: true,
+            label: '3D Burn (Contour)',
+            params: {
+              role: 'custom',
+              retouchRole: 'burn',
+              opacity: 75,
+              invert: false,
+              mask: { shapes: [regions[0].shape] },
+              ops: [{ id: 'sub_1', op: 'exposure', enabled: true, params: { ev: -0.18 } }],
+            },
+          },
+        );
+      }
+      return Promise.resolve({
+        method,
+        regions,
+        suggestedOp: ops[0] ?? null,
+        suggestedOps: ops,
+      });
+    }
+
     if (request.target === 'eyes' || request.target === 'iris') {
       const isIris = request.target === 'iris';
       const regions = seeds.map((s, idx) => {
@@ -819,6 +1145,38 @@ export class FakeSidecarApi extends SidecarApi {
       },
     };
     return Promise.resolve({ method, regions, suggestedOp, suggestedOps: [suggestedOp] });
+  }
+
+  async applyPortraitProfile(request: PortraitProfileRequest): Promise<PortraitProfileBatchResult> {
+    this.portraitProfileCalls.push(structuredClone(request));
+    if (this.failPortraitProfile) throw this.failPortraitProfile;
+    if (this.readOnly) throw READ_ONLY_ERROR;
+    const items: ItemState[] = [];
+    let applied = 0;
+    let skipped = 0;
+    for (const id of request.photoIds) {
+      const resp = await this.detectPortraitMasks({
+        scanId: request.scanId,
+        photoId: id,
+        target: request.target,
+        intensity: request.intensity,
+        style: request.style,
+      });
+      const generated = resp.suggestedOps?.length
+        ? resp.suggestedOps
+        : resp.suggestedOp
+          ? [resp.suggestedOp]
+          : [];
+      if (generated.length === 0) {
+        skipped += 1;
+        continue;
+      }
+      const existing = (await this.getSidecar(request.scanId, id)).ops;
+      await this.saveSidecar(request.scanId, id, [...existing, ...generated.map(cloneOp)]);
+      items.push(this.currentState(id));
+      applied += 1;
+    }
+    return { items, applied, skipped };
   }
 
   async batchApplyOps(

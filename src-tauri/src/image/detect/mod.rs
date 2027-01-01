@@ -5,6 +5,7 @@
 //! `floorB` values that live inside the sidecar JSON. Thumbnails, WebGL2 preview and 61 MP
 //! exports never invoke any detector.
 
+pub mod beauty;
 pub mod blemish;
 pub mod contour;
 pub mod eyes;
@@ -43,10 +44,37 @@ pub fn detect_portrait_masks(
     target: MaskTarget,
     seeds: Option<&[MaskSeedPoint]>,
 ) -> Result<DetectMasksResponse, FsError> {
+    detect_portrait_masks_with_options(img, target, seeds, beauty::DetectOptions::default())
+}
+
+/// Runs portrait mask detection on `img` (`<= 1600 px`, after any `opsBefore`) with optional
+/// face filtering, master intensity scaling and beauty style (`A71`, `A77`, `A78`).
+pub fn detect_portrait_masks_with_options(
+    img: &WorkingImage,
+    target: MaskTarget,
+    seeds: Option<&[MaskSeedPoint]>,
+    opts: beauty::DetectOptions<'_>,
+) -> Result<DetectMasksResponse, FsError> {
     if img.width == 0 || img.height == 0 || img.data.is_empty() {
         return Err(FsError::new(
             FsErrorCode::UnsupportedImage,
             "cannot detect masks on an empty image",
+            None,
+        ));
+    }
+    if !opts.intensity.is_finite() || !(0.0..=100.0).contains(&opts.intensity) {
+        return Err(FsError::new(
+            FsErrorCode::InvalidSidecar,
+            "intensity must be finite in 0..=100",
+            None,
+        ));
+    }
+    if let Some(indices) = opts.face_indices
+        && indices.len() > MAX_SEED_POINTS
+    {
+        return Err(FsError::new(
+            FsErrorCode::InvalidSidecar,
+            format!("faceIndices may contain at most {MAX_SEED_POINTS} entries"),
             None,
         ));
     }
@@ -55,7 +83,8 @@ pub fn detect_portrait_masks(
         && !pts.is_empty()
     {
         validate_seeds(pts)?;
-        let (regions, suggested_op) = match target {
+        let scale = opts.intensity / beauty::DEFAULT_PORTRAIT_INTENSITY;
+        let (regions, suggested_ops) = match target {
             MaskTarget::Teeth => {
                 let mut regions = Vec::with_capacity(pts.len());
                 for (idx, seed) in pts.iter().enumerate() {
@@ -65,8 +94,8 @@ pub fn detect_portrait_masks(
                         regions.push(region);
                     }
                 }
-                let op = build_suggested_teeth_op(&regions);
-                (regions, op)
+                let ops = build_suggested_teeth_op(&regions).into_iter().collect();
+                (regions, ops)
             }
             MaskTarget::Eyes => {
                 let mut regions = Vec::with_capacity(pts.len());
@@ -75,8 +104,10 @@ pub fn detect_portrait_masks(
                         regions.push(region);
                     }
                 }
-                let op = eyes::build_suggested_eyes_op(&regions);
-                (regions, op)
+                let ops = eyes::build_suggested_eyes_op(&regions)
+                    .into_iter()
+                    .collect();
+                (regions, ops)
             }
             MaskTarget::Iris => {
                 let mut regions = Vec::with_capacity(pts.len());
@@ -85,8 +116,10 @@ pub fn detect_portrait_masks(
                         regions.push(region);
                     }
                 }
-                let op = eyes::build_suggested_iris_op(&regions);
-                (regions, op)
+                let ops = eyes::build_suggested_iris_op(&regions)
+                    .into_iter()
+                    .collect();
+                (regions, ops)
             }
             MaskTarget::Blemishes => {
                 let mut regions = Vec::with_capacity(pts.len());
@@ -97,8 +130,10 @@ pub fn detect_portrait_masks(
                         regions.push(region);
                     }
                 }
-                let op = blemish::build_suggested_spot_heal_op(&regions);
-                (regions, op)
+                let ops = blemish::build_suggested_spot_heal_op(&regions)
+                    .into_iter()
+                    .collect();
+                (regions, ops)
             }
             MaskTarget::Skin => {
                 let mut regions = Vec::with_capacity(pts.len());
@@ -107,8 +142,10 @@ pub fn detect_portrait_masks(
                         regions.push(region);
                     }
                 }
-                let op = skin::build_suggested_skin_op(&regions);
-                (regions, op)
+                let ops = skin::build_suggested_skin_op(&regions)
+                    .into_iter()
+                    .collect();
+                (regions, ops)
             }
             MaskTarget::UnderEyes => {
                 let mut regions = Vec::with_capacity(pts.len());
@@ -119,9 +156,11 @@ pub fn detect_portrait_masks(
                         regions.push(region);
                     }
                 }
-                let op =
-                    skin::build_suggested_under_eyes_op(&regions, skin::DEFAULT_UNDER_EYE_SHADOWS);
-                (regions, op)
+                let ops =
+                    skin::build_suggested_under_eyes_op(&regions, skin::DEFAULT_UNDER_EYE_SHADOWS)
+                        .into_iter()
+                        .collect();
+                (regions, ops)
             }
             MaskTarget::Wrinkles => {
                 let mut regions = Vec::with_capacity(pts.len());
@@ -132,8 +171,10 @@ pub fn detect_portrait_masks(
                         regions.push(region);
                     }
                 }
-                let op = wrinkles::build_suggested_wrinkles_op(&regions);
-                (regions, op)
+                let ops = wrinkles::build_suggested_wrinkles_op(&regions)
+                    .into_iter()
+                    .collect();
+                (regions, ops)
             }
             MaskTarget::FaceContour => {
                 let mut regions = Vec::with_capacity(pts.len());
@@ -144,11 +185,37 @@ pub fn detect_portrait_masks(
                         regions.push(region);
                     }
                 }
-                let op = contour::build_suggested_face_contour_op(&regions);
-                (regions, op)
+                let ops = contour::build_suggested_face_contour_op(&regions)
+                    .into_iter()
+                    .collect();
+                (regions, ops)
             }
+            MaskTarget::Lips => {
+                let mut regions = Vec::with_capacity(pts.len());
+                for (idx, seed) in pts.iter().enumerate() {
+                    if let Some(region) = beauty::detect_lips_from_seed(img, (seed.x, seed.y), idx)
+                    {
+                        regions.push(region);
+                    }
+                }
+                let ops: Vec<EditOp> = beauty::build_suggested_lips_op(&regions)
+                    .into_iter()
+                    .map(|o| beauty::scale_op_intensity(&o, scale))
+                    .collect();
+                (regions, ops)
+            }
+            MaskTarget::DodgeBurn => {
+                let (regions, ops) = beauty::detect_dodge_burn_from_seed(img, pts);
+                let ops = ops
+                    .into_iter()
+                    .map(|o| beauty::scale_op_intensity(&o, scale))
+                    .collect();
+                (regions, ops)
+            }
+            MaskTarget::QuickPortrait => beauty::detect_quick_portrait_from_seed(img, pts, opts),
+            MaskTarget::BeautySuite => beauty::detect_beauty_suite_from_seed(img, pts, opts),
         };
-        let suggested_ops = suggested_op.clone().into_iter().collect();
+        let suggested_op = suggested_ops.first().cloned();
         return Ok(DetectMasksResponse {
             method: DetectMasksMethod::Seed,
             regions,
@@ -168,11 +235,15 @@ pub fn detect_portrait_masks(
             MaskTarget::UnderEyes => skin::detect_under_eyes_auto(img),
             MaskTarget::Wrinkles => wrinkles::detect_wrinkles_auto(img),
             MaskTarget::FaceContour => contour::detect_face_contour_auto(img),
+            MaskTarget::Lips => beauty::detect_lips_auto(img, opts),
+            MaskTarget::DodgeBurn => beauty::detect_dodge_burn_auto(img, opts),
+            MaskTarget::QuickPortrait => beauty::detect_quick_portrait_auto(img, opts),
+            MaskTarget::BeautySuite => beauty::detect_beauty_suite_auto(img, opts),
         }
     }
     #[cfg(not(feature = "face-detect"))]
     {
-        let _ = target;
+        let _ = (target, opts);
         Err(FsError::new(
             FsErrorCode::DetectionUnavailable,
             "automatic face detection requires the face-detect feature; provide seed points",

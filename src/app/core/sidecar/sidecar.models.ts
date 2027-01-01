@@ -215,8 +215,20 @@ export interface FaceContourOpParams {
 }
 
 export type MaskTarget =
-  'teeth' | 'eyes' | 'iris' | 'blemishes' | 'skin' | 'underEyes' | 'wrinkles' | 'faceContour';
+  | 'teeth'
+  | 'eyes'
+  | 'iris'
+  | 'blemishes'
+  | 'skin'
+  | 'underEyes'
+  | 'wrinkles'
+  | 'faceContour'
+  | 'lips'
+  | 'dodgeBurn'
+  | 'quickPortrait'
+  | 'beautySuite';
 export type DetectMasksMethod = 'seed' | 'autoFace';
+export type PortraitStyle = 'natural' | 'studio' | 'editorial';
 
 export interface MaskSeedPoint {
   readonly x: number;
@@ -229,6 +241,23 @@ export interface DetectMasksRequest {
   readonly target: MaskTarget;
   readonly opsBefore?: readonly EditOp[];
   readonly seeds?: readonly MaskSeedPoint[];
+  readonly faceIndices?: readonly number[];
+  readonly intensity?: number;
+  readonly style?: PortraitStyle;
+}
+
+export interface PortraitProfileRequest {
+  readonly scanId: string;
+  readonly photoIds: readonly string[];
+  readonly target: 'quickPortrait' | 'beautySuite';
+  readonly style: PortraitStyle;
+  readonly intensity: number;
+}
+
+export interface PortraitProfileBatchResult {
+  readonly items: readonly ItemState[];
+  readonly applied: number;
+  readonly skipped: number;
 }
 
 export interface DetectedMaskBounds {

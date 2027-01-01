@@ -116,6 +116,7 @@
     "Shift+t": "viewer.filmstrip",
     "Space": "viewer.space",
     "p": "viewer.slideshow",
+    "Shift+p": "editor.portrait",
     "e": "editor.toggle",
     "c": "editor.crop",
     "q": "editor.spotHeal",

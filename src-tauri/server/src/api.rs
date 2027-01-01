@@ -23,6 +23,7 @@ use pc_lib::error::{FsError, FsErrorCode};
 use pc_lib::listener::Listener;
 use pc_lib::model::{
     BatchOpMode, CacheKind, DetectMasksRequest, EditOpTemplate, ExportRequest, PhotoTagsPatch,
+    PortraitProfileRequest,
 };
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -242,6 +243,11 @@ struct DetectPortraitMasks {
 }
 
 #[derive(Deserialize)]
+struct ApplyPortraitProfile {
+    request: PortraitProfileRequest,
+}
+
+#[derive(Deserialize)]
 struct SaveSettings {
     settings: serde_json::Map<String, serde_json::Value>,
 }
@@ -374,6 +380,10 @@ pub async fn command(
         "detect_portrait_masks" => {
             let a = args!(DetectPortraitMasks);
             run(move || core.detect_portrait_masks(a.request)).await
+        }
+        "apply_portrait_profile" => {
+            let a = args!(ApplyPortraitProfile);
+            run(move || core.apply_portrait_profile(a.request)).await
         }
         "batch_apply_ops" => {
             let a = args!(BatchApplyOps);
@@ -1582,6 +1592,72 @@ mod tests {
         assert_eq!(
             (status, body["code"].as_str()),
             (StatusCode::NOT_IMPLEMENTED, Some("detection_unavailable"))
+        );
+
+        // Smart Portrait Profile batch endpoint respects PC_WRITABLE (A47, A78).
+        let (status, ro_err) = ro
+            .call(
+                "apply_portrait_profile",
+                json!({
+                    "request": {
+                        "scanId": scan_id,
+                        "photoIds": [photo_id],
+                        "target": "quickPortrait",
+                        "style": "natural",
+                        "intensity": 60
+                    }
+                }),
+            )
+            .await;
+        assert_eq!(
+            (status, ro_err["code"].as_str()),
+            (StatusCode::FORBIDDEN, Some("read_only"))
+        );
+
+        let rw = server_with(|c| c.writable = true);
+        let original = jpeg(64, 48, 5);
+        std::fs::write(rw.lib.join("portrait.jpg"), &original).unwrap();
+        let rw_scan = frames(
+            rw.send(post(
+                "open_folder",
+                json!({ "path": rw.lib, "recursive": false }),
+            ))
+            .await,
+        )
+        .await;
+        let rw_scan_id = rw_scan[0].1["scanId"].as_str().unwrap().to_owned();
+        let rw_photo_id = rw_scan[2].1["photos"][0]["id"].as_str().unwrap().to_owned();
+        let (status, rw_body) = rw
+            .call(
+                "apply_portrait_profile",
+                json!({
+                    "request": {
+                        "scanId": rw_scan_id,
+                        "photoIds": [rw_photo_id],
+                        "target": "beautySuite",
+                        "style": "studio",
+                        "intensity": 65
+                    }
+                }),
+            )
+            .await;
+        #[cfg(feature = "face-detect")]
+        {
+            assert_eq!(status, StatusCode::OK, "{rw_body}");
+            assert_eq!(
+                rw_body["applied"].as_u64().unwrap() + rw_body["skipped"].as_u64().unwrap(),
+                1
+            );
+        }
+        #[cfg(not(feature = "face-detect"))]
+        assert_eq!(
+            (status, rw_body["code"].as_str()),
+            (StatusCode::NOT_IMPLEMENTED, Some("detection_unavailable"))
+        );
+        // Original stays byte-for-byte untouched (A46).
+        assert_eq!(
+            std::fs::read(rw.lib.join("portrait.jpg")).unwrap(),
+            original
         );
     }
 }

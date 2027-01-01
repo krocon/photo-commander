@@ -118,6 +118,26 @@ describe('BackendSidecarApi', () => {
       },
     });
 
+    await api.applyPortraitProfile({
+      scanId: 'scan-1',
+      photoIds: ['id-a.jpg'],
+      target: 'beautySuite',
+      style: 'studio',
+      intensity: 65,
+    });
+    expect(calls[9]).toEqual({
+      url: 'api/apply_portrait_profile',
+      body: {
+        request: {
+          scanId: 'scan-1',
+          photoIds: ['id-a.jpg'],
+          target: 'beautySuite',
+          style: 'studio',
+          intensity: 65,
+        },
+      },
+    });
+
     expect(api.exportDownloadUrl('abc123')).toBe('export/abc123');
   });
 });
