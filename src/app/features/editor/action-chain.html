@@ -1,0 +1,104 @@
+@if (!editor.writable()) {
+  <p class="ro-banner" role="note">{{ t.readOnlyNotice }}</p>
+}
+
+@if (editor.ops().length === 0) {
+  <p class="empty">{{ t.chainEmpty }}</p>
+} @else {
+  <ol class="chain" [attr.aria-label]="t.chainLabel">
+    @for (op of editor.ops(); track op.id; let i = $index; let last = $last) {
+      <li
+        class="step"
+        [class.selected]="editor.selectedOpId() === op.id"
+        [class.disabled-op]="!op.enabled"
+        [class.drop-target]="dropIndex() === i"
+        [draggable]="editor.writable()"
+        (dragstart)="onDragStart($event, op.id)"
+        (dragover)="onDragOver($event, i)"
+        (drop)="onDrop($event, i)"
+        (dragend)="onDragEnd()"
+      >
+        <span class="index" aria-hidden="true">{{ i + 1 }}</span>
+        <button type="button" class="step-main" (click)="select(op)" (dblclick)="editSelected(op)">
+          <span class="step-name">{{ opTitle(op) }}</span>
+          <span class="step-summary">{{ opSummary(op) }}</span>
+        </button>
+        <div class="step-tools">
+          <button
+            type="button"
+            class="btn quiet icon-btn"
+            [disabled]="!editor.writable()"
+            [attr.aria-pressed]="op.enabled"
+            [attr.aria-label]="op.enabled ? t.disableStep : t.enableStep"
+            [title]="op.enabled ? t.disableStep : t.enableStep"
+            (click)="editor.toggleStep(op.id)"
+          >
+            <app-icon [name]="op.enabled ? 'eye' : 'eyeOff'" [size]="14" />
+          </button>
+          <button
+            type="button"
+            class="btn quiet icon-btn"
+            [disabled]="!editor.writable() || i === 0"
+            [attr.aria-label]="t.moveUp"
+            [title]="t.moveUp"
+            (click)="editor.moveStep(op.id, i - 1)"
+          >
+            <app-icon name="chevronUp" [size]="14" />
+          </button>
+          <button
+            type="button"
+            class="btn quiet icon-btn"
+            [disabled]="!editor.writable() || last"
+            [attr.aria-label]="t.moveDown"
+            [title]="t.moveDown"
+            (click)="editor.moveStep(op.id, i + 1)"
+          >
+            <app-icon name="chevronDown" [size]="14" />
+          </button>
+          <button
+            type="button"
+            class="btn quiet icon-btn danger"
+            [disabled]="!editor.writable()"
+            [attr.aria-label]="t.deleteStep"
+            [title]="t.deleteStep"
+            (click)="editor.removeStep(op.id)"
+          >
+            <app-icon name="trash" [size]="14" />
+          </button>
+        </div>
+      </li>
+    }
+  </ol>
+}
+
+@if (editor.writable()) {
+  <div class="footer">
+    <div class="add-wrap">
+      <button
+        type="button"
+        class="btn add-btn"
+        [attr.aria-expanded]="addMenuOpen()"
+        [attr.aria-label]="t.addStepLabel"
+        (click)="addMenuOpen.set(!addMenuOpen())"
+      >
+        <app-icon name="plus" [size]="15" />
+        <span>{{ t.addStep }}</span>
+      </button>
+      @if (addMenuOpen()) {
+        <div class="add-menu" role="menu" [attr.aria-label]="t.addStepLabel">
+          @for (kind of addable; track kind) {
+            <button type="button" class="add-item" role="menuitem" (click)="add(kind)">
+              {{ t.opNames[kind] }}
+            </button>
+          }
+        </div>
+      }
+    </div>
+    @if (editor.hasAnyOps()) {
+      <button type="button" class="btn reset-btn" (click)="editor.resetAll()">
+        <app-icon name="reset" [size]="15" />
+        <span>{{ t.resetAll }}</span>
+      </button>
+    }
+  </div>
+}

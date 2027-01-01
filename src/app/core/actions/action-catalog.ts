@@ -20,6 +20,7 @@ export const ACTION_GROUPS = [
   'photo',
   'tree',
   'viewer',
+  'editor',
   'app',
 ] as const;
 export type ActionGroup = (typeof ACTION_GROUPS)[number];
@@ -70,6 +71,7 @@ const photo = make('global', 'photo');
 const grid = make('grid', 'photos');
 const tree = make('tree', 'tree');
 const viewer = make('viewer', 'viewer');
+const editor = make('viewer', 'editor');
 const quiet = { palette: false };
 const move = { repeat: true, palette: false };
 
@@ -187,6 +189,14 @@ export const ACTIONS: readonly ActionDef[] = [
   viewer('viewer.slideshow', 'Slide show'),
   viewer('viewer.menu', 'Context menu', quiet),
   viewer('viewer.close', 'Back to the grid'),
+  // editor (E28–E31)
+  editor('editor.toggle', 'Edit photo'),
+  editor('editor.crop', 'Crop & straighten'),
+  editor('editor.compare', 'Compare before / after'),
+  editor('editor.compareSplit', 'Split before / after comparison'),
+  editor('editor.undo', 'Undo edit'),
+  editor('editor.redo', 'Redo edit'),
+  editor('editor.reset', 'Reset all edits'),
   // app
   app('app.palette', 'Command palette…', quiet),
   app('app.shortcuts', 'Keyboard shortcuts…'),

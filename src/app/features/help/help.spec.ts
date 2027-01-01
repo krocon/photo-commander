@@ -72,6 +72,7 @@ describe('ShortcutsDialog', () => {
       'Selected photo',
       'Folder tree',
       'Large view',
+      'Editor',
       'App',
     ]);
   });

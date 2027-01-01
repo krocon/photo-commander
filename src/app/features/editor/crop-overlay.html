@@ -1,0 +1,114 @@
+<div
+  #field
+  class="field"
+  (pointermove)="onFieldPointerMove($event)"
+  (pointerup)="onFieldPointerUp($event)"
+  (pointercancel)="onFieldPointerUp($event)"
+  (lostpointercapture)="onFieldLostPointerCapture($event)"
+>
+  <div
+    class="frame"
+    role="group"
+    [attr.aria-label]="t.cropFrame"
+    [style.left.%]="draft().x * 100"
+    [style.top.%]="draft().y * 100"
+    [style.width.%]="draft().width * 100"
+    [style.height.%]="draft().height * 100"
+  >
+    <div class="thirds" aria-hidden="true">
+      <span class="thirds-v thirds-v-1"></span>
+      <span class="thirds-v thirds-v-2"></span>
+      <span class="thirds-h thirds-h-1"></span>
+      <span class="thirds-h thirds-h-2"></span>
+    </div>
+
+    <button
+      type="button"
+      class="move-area"
+      [disabled]="disabled()"
+      [attr.aria-label]="t.cropFrame"
+      (pointerdown)="onMovePointerDown($event)"
+      (keydown)="onMoveKeyDown($event)"
+    ></button>
+
+    @for (h of handles; track h.id) {
+      <button
+        type="button"
+        [class]="'handle handle-' + h.id"
+        [disabled]="disabled()"
+        [attr.data-handle]="h.id"
+        [attr.aria-label]="t[h.labelKey]"
+        [title]="t[h.labelKey]"
+        (pointerdown)="onHandlePointerDown(h.id, $event)"
+        (keydown)="onHandleKeyDown(h.id, $event)"
+      ></button>
+    }
+  </div>
+</div>
+
+<div class="toolbar" role="group" [attr.aria-label]="t.cropRegion">
+  <div class="presets" role="group" [attr.aria-label]="t.cropAspect">
+    @for (preset of presets; track preset) {
+      <button
+        type="button"
+        class="tool-btn preset-btn"
+        [disabled]="disabled()"
+        [attr.data-aspect]="preset"
+        [attr.aria-pressed]="activeAspect() === preset"
+        (click)="selectAspect(preset)"
+      >
+        {{ presetLabel(preset) }}
+      </button>
+    }
+  </div>
+
+  <span class="divider" role="separator" aria-orientation="vertical"></span>
+
+  <div class="straighten">
+    <label [for]="angleId" [title]="t.doubleClickReset" (dblclick)="resetAngle()">
+      {{ t.straighten }}
+    </label>
+    <input
+      type="range"
+      [id]="angleId"
+      [min]="minAngle"
+      [max]="maxAngle"
+      step="0.5"
+      [value]="draft().angle"
+      [disabled]="disabled()"
+      [attr.aria-valuetext]="t.degValue(draft().angle)"
+      [title]="t.doubleClickReset"
+      (input)="onAngleInput($event)"
+      (dblclick)="resetAngle()"
+    />
+    <span class="angle-val" [title]="t.doubleClickReset" (dblclick)="resetAngle()">
+      {{ t.degValue(draft().angle) }}
+    </span>
+  </div>
+
+  <span class="divider" role="separator" aria-orientation="vertical"></span>
+
+  <div class="actions">
+    <button
+      type="button"
+      class="tool-btn"
+      data-crop-action="reset"
+      [disabled]="disabled() || isDefaultCrop()"
+      (click)="onReset()"
+    >
+      {{ t.cropReset }}
+    </button>
+    <button type="button" class="tool-btn" data-crop-action="cancel" (click)="onCancel()">
+      {{ t.cropCancel }}
+    </button>
+    <button
+      type="button"
+      class="tool-btn primary"
+      data-crop-action="apply"
+      [disabled]="disabled()"
+      (click)="onApply()"
+    >
+      {{ t.cropApply }}
+    </button>
+  </div>
+</div>

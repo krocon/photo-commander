@@ -1,0 +1,110 @@
+<div class="header">
+  <div #tabList class="segmented channels" role="tablist" [attr.aria-label]="t.curvesChannelLabel">
+    @for (ch of channels; track ch.id; let i = $index) {
+      <button
+        type="button"
+        role="tab"
+        [id]="uid + '-tab-' + ch.id"
+        class="btn ch-btn"
+        [attr.data-channel]="ch.id"
+        [class.modified]="channelModified(ch.id)"
+        [attr.aria-selected]="activeChannel() === ch.id"
+        [attr.aria-controls]="uid + '-panel'"
+        [attr.tabindex]="activeChannel() === ch.id ? 0 : -1"
+        [attr.aria-label]="t[ch.ariaKey]"
+        [title]="t[ch.ariaKey]"
+        (click)="selectChannel(ch.id)"
+        (keydown)="onTabKeyDown(i, $event)"
+      >
+        <span>{{ t[ch.labelKey] }}</span>
+      </button>
+    }
+  </div>
+  <button
+    type="button"
+    class="btn quiet reset-btn"
+    [disabled]="disabled() || activeIsIdentity()"
+    [attr.aria-label]="t.resetChannel"
+    [title]="t.resetChannel"
+    (click)="resetActiveChannel()"
+  >
+    <app-icon name="refresh" [size]="14" />
+  </button>
+</div>
+
+<div
+  class="plot-wrap"
+  role="tabpanel"
+  [id]="uid + '-panel'"
+  [attr.aria-labelledby]="uid + '-tab-' + activeChannel()"
+  [attr.data-channel]="activeChannel()"
+  [class.is-disabled]="disabled()"
+>
+  <svg
+    #plot
+    class="plot"
+    [attr.viewBox]="'0 0 ' + size + ' ' + size"
+    role="group"
+    [attr.aria-label]="t.curvesLabel"
+    [attr.aria-describedby]="uid + '-hint'"
+    (pointerdown)="onSvgPointerDown($event)"
+    (pointermove)="onSvgPointerMove($event)"
+    (pointerup)="onSvgPointerUp($event)"
+    (pointercancel)="onSvgPointerUp($event)"
+    (lostpointercapture)="onSvgLostPointerCapture($event)"
+  >
+    <!-- 4×4 background grid -->
+    <g class="grid" aria-hidden="true">
+      @for (tick of gridTicks; track tick) {
+        <line [attr.x1]="tick" y1="0" [attr.x2]="tick" [attr.y2]="size" />
+        <line x1="0" [attr.y1]="tick" [attr.x2]="size" [attr.y2]="tick" />
+      }
+      <line class="identity" x1="0" [attr.y1]="size" [attr.x2]="size" y2="0" />
+    </g>
+
+    <!-- Background histogram -->
+    @if (histPaths(); as hist) {
+      <g class="histogram" aria-hidden="true">
+        @if (activeChannel() === 'master' || activeChannel() === 'red') {
+          <path class="hist-red" [attr.d]="hist.red" />
+        }
+        @if (activeChannel() === 'master' || activeChannel() === 'green') {
+          <path class="hist-green" [attr.d]="hist.green" />
+        }
+        @if (activeChannel() === 'master' || activeChannel() === 'blue') {
+          <path class="hist-blue" [attr.d]="hist.blue" />
+        }
+      </g>
+    }
+
+    <!-- Evaluated smooth curve -->
+    <path class="curve-line" [attr.d]="curvePath()" />
+
+    <!-- Draggable / keyboard-focusable control points -->
+    @for (pt of activePoints(); track $index; let i = $index) {
+      <g
+        class="point"
+        [class.active]="activePointIndex() === i"
+        [class.endpoint]="i === 0 || i === activePoints().length - 1"
+        role="slider"
+        [attr.tabindex]="disabled() ? -1 : 0"
+        [attr.aria-label]="pointAriaLabel(i, pt)"
+        [attr.aria-valuemin]="0"
+        [attr.aria-valuemax]="100"
+        [attr.aria-valuenow]="pointPercent(pt[1])"
+        [attr.aria-valuetext]="pointAriaLabel(i, pt)"
+        [attr.aria-disabled]="disabled() ? 'true' : null"
+        [attr.transform]="'translate(' + pointSvgX(pt) + ',' + pointSvgY(pt) + ')'"
+        (pointerdown)="onPointPointerDown(i, $event)"
+        (dblclick)="onPointDblClick(i, $event)"
+        (contextmenu)="onPointContextMenu(i, $event)"
+        (keydown)="onPointKeyDown(i, $event)"
+      >
+        <circle class="point-hit" r="12" cx="0" cy="0" />
+        <circle class="point-dot" r="5" cx="0" cy="0" />
+      </g>
+    }
+  </svg>
+</div>
+
+<p class="hint" [id]="uid + '-hint'">{{ t.curveHint }}</p>

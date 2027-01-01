@@ -1,0 +1,381 @@
+@if (!editor.writable()) {
+  <p class="ro-banner" role="note">{{ t.readOnlyNotice }}</p>
+}
+
+<div class="bar">
+  <div class="bar-group">
+    <button
+      type="button"
+      class="btn quiet"
+      [attr.aria-pressed]="editor.compareMode() === 'original'"
+      [attr.aria-label]="t.beforeAfter"
+      [title]="t.beforeAfter"
+      (click)="editor.toggleCompare()"
+    >
+      <app-icon name="compare" [size]="16" />
+    </button>
+    <button
+      type="button"
+      class="btn quiet"
+      [attr.aria-pressed]="editor.compareMode() === 'split'"
+      [attr.aria-label]="t.splitCompare"
+      [title]="t.splitCompare"
+      (click)="editor.toggleSplitCompare()"
+    >
+      <app-icon name="split" [size]="16" />
+    </button>
+  </div>
+  <div class="bar-group">
+    <button
+      type="button"
+      class="btn quiet"
+      [disabled]="!editor.canUndo()"
+      [attr.aria-label]="t.undo"
+      [title]="t.undo"
+      (click)="editor.undo()"
+    >
+      <app-icon name="undo" [size]="16" />
+    </button>
+    <button
+      type="button"
+      class="btn quiet"
+      [disabled]="!editor.canRedo()"
+      [attr.aria-label]="t.redo"
+      [title]="t.redo"
+      (click)="editor.redo()"
+    >
+      <app-icon name="redo" [size]="16" />
+    </button>
+    <button
+      type="button"
+      class="btn quiet reset-btn"
+      [disabled]="!editor.writable() || !editor.hasAnyOps()"
+      [attr.aria-label]="t.resetAll"
+      [title]="t.resetAll"
+      (click)="editor.resetAll()"
+    >
+      <app-icon name="reset" [size]="16" />
+    </button>
+  </div>
+</div>
+
+@if (editor.saveError(); as err) {
+  <p class="save-error" role="alert">{{ err }}</p>
+} @else if (editor.saving()) {
+  <p class="save-state">{{ t.saving }}</p>
+}
+
+<!-- Light -->
+<section class="group">
+  <button
+    type="button"
+    class="group-head"
+    [attr.aria-expanded]="openLight()"
+    (click)="openLight.set(!openLight())"
+  >
+    <app-icon [name]="openLight() ? 'expanded' : 'collapsed'" [size]="14" />
+    <span>{{ t.sectionLight }}</span>
+  </button>
+  @if (openLight()) {
+    <div class="group-body">
+      @for (s of lightSliders; track s.op + s.paramKey) {
+        @let val = sliderValue(s);
+        <div class="slider-row">
+          <div class="slider-meta">
+            <label
+              [for]="'pc-ed-' + s.op + '-' + s.paramKey"
+              [title]="t.doubleClickReset"
+              (dblclick)="resetSlider(s)"
+            >
+              {{ t[s.labelKey] }}
+            </label>
+            <span class="val" (dblclick)="resetSlider(s)">{{ formatSlider(s, val) }}</span>
+          </div>
+          <input
+            type="range"
+            [id]="'pc-ed-' + s.op + '-' + s.paramKey"
+            [min]="s.min"
+            [max]="s.max"
+            [step]="s.step"
+            [value]="val"
+            [disabled]="!editor.writable()"
+            (pointerdown)="editor.beginGesture()"
+            (pointerup)="editor.commitGesture()"
+            (pointercancel)="editor.commitGesture()"
+            (input)="onSliderInput(s, $event)"
+            (dblclick)="resetSlider(s)"
+          />
+        </div>
+      }
+    </div>
+  }
+</section>
+
+<!-- Color -->
+<section class="group">
+  <button
+    type="button"
+    class="group-head"
+    [attr.aria-expanded]="openColor()"
+    (click)="openColor.set(!openColor())"
+  >
+    <app-icon [name]="openColor() ? 'expanded' : 'collapsed'" [size]="14" />
+    <span>{{ t.sectionColor }}</span>
+  </button>
+  @if (openColor()) {
+    <div class="group-body">
+      @for (s of colorSliders; track s.op + s.paramKey) {
+        @let val = sliderValue(s);
+        <div class="slider-row">
+          <div class="slider-meta">
+            <label
+              [for]="'pc-ed-' + s.op + '-' + s.paramKey"
+              [title]="t.doubleClickReset"
+              (dblclick)="resetSlider(s)"
+            >
+              {{ t[s.labelKey] }}
+            </label>
+            <span class="val" (dblclick)="resetSlider(s)">{{ formatSlider(s, val) }}</span>
+          </div>
+          <input
+            type="range"
+            [id]="'pc-ed-' + s.op + '-' + s.paramKey"
+            [min]="s.min"
+            [max]="s.max"
+            [step]="s.step"
+            [value]="val"
+            [disabled]="!editor.writable()"
+            (pointerdown)="editor.beginGesture()"
+            (pointerup)="editor.commitGesture()"
+            (pointercancel)="editor.commitGesture()"
+            (input)="onSliderInput(s, $event)"
+            (dblclick)="resetSlider(s)"
+          />
+        </div>
+      }
+      <label class="toggle-row">
+        <input
+          type="checkbox"
+          [checked]="monochromeActive()"
+          [disabled]="!editor.writable()"
+          (change)="editor.toggleMonochrome()"
+        />
+        <span>{{ t.monochrome }}</span>
+      </label>
+      @if (monochromeActive()) {
+        <div class="mono-mixer">
+          <div class="slider-row">
+            <div class="slider-meta">
+              <label for="pc-ed-mono-r" [title]="t.doubleClickReset" (dblclick)="resetMono('red')">
+                {{ t.monoRed }}
+              </label>
+              <span class="val">{{ t.signedInt(monoParams().red * 100) }}</span>
+            </div>
+            <input
+              id="pc-ed-mono-r"
+              type="range"
+              min="-50"
+              max="150"
+              step="1"
+              [value]="monoParams().red * 100"
+              [disabled]="!editor.writable()"
+              (pointerdown)="editor.beginGesture()"
+              (pointerup)="editor.commitGesture()"
+              (pointercancel)="editor.commitGesture()"
+              (input)="onMonoInput('red', $event)"
+              (dblclick)="resetMono('red')"
+            />
+          </div>
+          <div class="slider-row">
+            <div class="slider-meta">
+              <label
+                for="pc-ed-mono-g"
+                [title]="t.doubleClickReset"
+                (dblclick)="resetMono('green')"
+              >
+                {{ t.monoGreen }}
+              </label>
+              <span class="val">{{ t.signedInt(monoParams().green * 100) }}</span>
+            </div>
+            <input
+              id="pc-ed-mono-g"
+              type="range"
+              min="-50"
+              max="150"
+              step="1"
+              [value]="monoParams().green * 100"
+              [disabled]="!editor.writable()"
+              (pointerdown)="editor.beginGesture()"
+              (pointerup)="editor.commitGesture()"
+              (pointercancel)="editor.commitGesture()"
+              (input)="onMonoInput('green', $event)"
+              (dblclick)="resetMono('green')"
+            />
+          </div>
+          <div class="slider-row">
+            <div class="slider-meta">
+              <label for="pc-ed-mono-b" [title]="t.doubleClickReset" (dblclick)="resetMono('blue')">
+                {{ t.monoBlue }}
+              </label>
+              <span class="val">{{ t.signedInt(monoParams().blue * 100) }}</span>
+            </div>
+            <input
+              id="pc-ed-mono-b"
+              type="range"
+              min="-50"
+              max="150"
+              step="1"
+              [value]="monoParams().blue * 100"
+              [disabled]="!editor.writable()"
+              (pointerdown)="editor.beginGesture()"
+              (pointerup)="editor.commitGesture()"
+              (pointercancel)="editor.commitGesture()"
+              (input)="onMonoInput('blue', $event)"
+              (dblclick)="resetMono('blue')"
+            />
+          </div>
+        </div>
+      }
+    </div>
+  }
+</section>
+
+<!-- Tone Curve -->
+<section class="group">
+  <button
+    type="button"
+    class="group-head"
+    [attr.aria-expanded]="openCurves()"
+    (click)="openCurves.set(!openCurves())"
+  >
+    <app-icon [name]="openCurves() ? 'expanded' : 'collapsed'" [size]="14" />
+    <span>{{ t.sectionCurves }}</span>
+  </button>
+  @if (openCurves()) {
+    <div class="group-body">
+      <app-curves-editor
+        [params]="curveParams()"
+        [histogram]="editor.liveHistogramBins()"
+        [disabled]="!editor.writable()"
+        (gestureStart)="editor.beginGesture()"
+        (paramsChange)="onCurvesChange($event)"
+        (gestureEnd)="editor.commitGesture()"
+      />
+    </div>
+  }
+</section>
+
+<!-- Geometry -->
+<section class="group">
+  <button
+    type="button"
+    class="group-head"
+    [attr.aria-expanded]="openGeometry()"
+    (click)="openGeometry.set(!openGeometry())"
+  >
+    <app-icon [name]="openGeometry() ? 'expanded' : 'collapsed'" [size]="14" />
+    <span>{{ t.sectionGeometry }}</span>
+  </button>
+  @if (openGeometry()) {
+    <div class="group-body">
+      <div class="geo-row">
+        <button
+          type="button"
+          class="btn"
+          [disabled]="!editor.writable()"
+          [attr.aria-label]="t.rotateLeft"
+          [title]="t.rotateLeft"
+          (click)="editor.rotate(270)"
+        >
+          <app-icon name="rotateLeft" [size]="16" />
+        </button>
+        <button
+          type="button"
+          class="btn"
+          [disabled]="!editor.writable()"
+          [attr.aria-label]="t.rotateRight"
+          [title]="t.rotateRight"
+          (click)="editor.rotate(90)"
+        >
+          <app-icon name="rotateRight" [size]="16" />
+        </button>
+        <button
+          type="button"
+          class="btn"
+          [disabled]="!editor.writable()"
+          [attr.aria-label]="t.flipHorizontal"
+          [title]="t.flipHorizontal"
+          (click)="editor.flip('horizontal')"
+        >
+          <app-icon name="flipH" [size]="16" />
+        </button>
+        <button
+          type="button"
+          class="btn"
+          [disabled]="!editor.writable()"
+          [attr.aria-label]="t.flipVertical"
+          [title]="t.flipVertical"
+          (click)="editor.flip('vertical')"
+        >
+          <app-icon name="flipV" [size]="16" />
+        </button>
+      </div>
+      <button
+        type="button"
+        class="btn crop-btn"
+        [class.primary]="editor.cropMode()"
+        [disabled]="!editor.writable()"
+        (click)="editor.cropMode() ? editor.cancelCrop() : editor.openCrop()"
+      >
+        <app-icon name="crop" [size]="16" />
+        <span>{{ t.openCrop }}</span>
+      </button>
+    </div>
+  }
+</section>
+
+<!-- Details -->
+<section class="group">
+  <button
+    type="button"
+    class="group-head"
+    [attr.aria-expanded]="openDetails()"
+    (click)="openDetails.set(!openDetails())"
+  >
+    <app-icon [name]="openDetails() ? 'expanded' : 'collapsed'" [size]="14" />
+    <span>{{ t.sectionDetails }}</span>
+  </button>
+  @if (openDetails()) {
+    <div class="group-body">
+      @for (s of sharpenSliders; track s.op + s.paramKey) {
+        @let val = sliderValue(s);
+        <div class="slider-row">
+          <div class="slider-meta">
+            <label
+              [for]="'pc-ed-' + s.op + '-' + s.paramKey"
+              [title]="t.doubleClickReset"
+              (dblclick)="resetSlider(s)"
+            >
+              {{ t[s.labelKey] }}
+            </label>
+            <span class="val" (dblclick)="resetSlider(s)">{{ formatSlider(s, val) }}</span>
+          </div>
+          <input
+            type="range"
+            [id]="'pc-ed-' + s.op + '-' + s.paramKey"
+            [min]="s.min"
+            [max]="s.max"
+            [step]="s.step"
+            [value]="val"
+            [disabled]="!editor.writable()"
+            (pointerdown)="editor.beginGesture()"
+            (pointerup)="editor.commitGesture()"
+            (pointercancel)="editor.commitGesture()"
+            (input)="onSliderInput(s, $event)"
+            (dblclick)="resetSlider(s)"
+          />
+        </div>
+      }
+    </div>
+  }
+</section>

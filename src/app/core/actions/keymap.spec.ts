@@ -10,6 +10,7 @@ const WITHOUT_KEY = [
   /^view\.(fit|names|badges|folders)$/,
   /^photos\.(sort|format)\./,
   /^photo\.(duplicateVariant|renameVariant|deleteVariant)$/,
+  /^editor\.reset$/,
   /^app\.(about|exportSettings|importSettings)$/,
   /^app\.focusMenu$/,
 ];
@@ -137,6 +138,21 @@ describe('keymap', () => {
       expect(k.byContext.grid.get('Mod+a')).toBe('photos.selectAll');
       expect(k.byContext.grid.get('Mod+d')).toBe('photos.clearSelection');
       expect(k.byContext.grid.get('Mod+Space')).toBe('photos.toggleSelect');
+    }
+  });
+
+  it('binds editor shortcuts in viewer context without conflicting with global keys (E28–E31)', () => {
+    for (const os of SYSTEMS) {
+      const k = buildKeymap(os);
+      expect(k.byContext.viewer.get('e')).toBe('editor.toggle');
+      expect(k.byContext.viewer.get('c')).toBe('editor.crop');
+      expect(k.byContext.viewer.get('\\')).toBe('editor.compare');
+      expect(k.byContext.viewer.get('Shift+v')).toBe('editor.compare');
+      expect(k.byContext.viewer.get('|')).toBe('editor.compareSplit');
+      expect(k.byContext.viewer.get('y')).toBe('editor.compareSplit');
+      expect(k.byContext.viewer.get('Mod+z')).toBe('editor.undo');
+      expect(k.byContext.viewer.get('Mod+Shift+z')).toBe('editor.redo');
+      expect(k.byContext.viewer.get('Mod+y')).toBe('editor.redo');
     }
   });
 });

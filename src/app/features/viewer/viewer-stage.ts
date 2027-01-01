@@ -6,13 +6,21 @@ import {
   Component,
   computed,
   DestroyRef,
+  effect,
   ElementRef,
   inject,
   output,
   signal,
+  untracked,
   viewChild,
   ViewEncapsulation,
 } from '@angular/core';
+import { ImagesApi } from '../../core/photos/images-api';
+import { createLiveEditPipeline, LiveEditPipeline } from '../editor/canvas-pipeline';
+import { CropOverlay } from '../editor/crop-overlay';
+import { EDITOR_TEXTS } from '../editor/editor-texts';
+import { EditorStore } from '../editor/editor.store';
+import { countPixels } from '../inspector/histogram-math';
 import { anchorAt, MenuAnchor } from '../menus/context-menu.service';
 import { PhotosStore } from '../photos/photos.store';
 import { DOUBLE_MS, SLOP, swipe } from './gestures';
@@ -20,6 +28,9 @@ import { ViewerImages } from './viewer-images';
 import { VIEWER_TEXTS } from './viewer-texts';
 import { ViewerStore } from './viewer.store';
 import { Point, wheelFactor } from './zoom-math';
+
+/** Minimum interval between live histogram readbacks (~15 fps, `A54`). */
+const HISTOGRAM_THROTTLE_MS = 66;
 
 /** A pointer that is down on the photo. */
 interface Press {
@@ -35,10 +46,12 @@ interface Press {
 /**
  * The photo itself: lays the images over each other, moves them with one transform (A32) and
  * understands pointers: the wheel zooms at the pointer, a click switches between fit and 100 %,
- * dragging moves a zoomed photo; fingers as in E15.
+ * dragging moves a zoomed photo; fingers as in E15. In editor mode (`A54`) it renders the live
+ * WebGL2 / Canvas2D non-destructive preview seamlessly inside the same transform box.
  */
 @Component({
   selector: 'app-viewer-stage',
+  imports: [CropOverlay],
   template: `
     <div
       #box
@@ -46,13 +59,61 @@ interface Press {
       [style.width.px]="viewer.placement()?.width"
       [style.height.px]="viewer.placement()?.height"
       [style.transform]="viewer.placement()?.transform"
-    ></div>
+    >
+      <div #imgLayers class="img-layers" [class.hidden-layers]="showLiveCanvas()"></div>
+      @if (editor.active()) {
+        <canvas #liveCanvas class="live-canvas" [class.ready]="liveReady()"></canvas>
+        @if (editor.compareMode() === 'split') {
+          <canvas
+            #origCanvas
+            class="orig-canvas"
+            [class.ready]="liveReady()"
+            [style.clip-path]="splitClip()"
+          ></canvas>
+          <div
+            class="split-divider"
+            role="slider"
+            tabindex="0"
+            [attr.aria-label]="et.splitSlider"
+            aria-valuemin="10"
+            aria-valuemax="90"
+            [attr.aria-valuenow]="splitPercent()"
+            [style.left.%]="splitPercent()"
+            (pointerdown)="startSplitDrag($event)"
+            (pointermove)="moveSplitDrag($event)"
+            (pointerup)="endSplitDrag($event)"
+            (pointercancel)="endSplitDrag($event)"
+            (keydown)="onSplitKey($event)"
+          >
+            <span class="split-knob" aria-hidden="true"></span>
+          </div>
+        }
+        @if (editor.cropMode()) {
+          <div class="crop-host" [style]="cropBoxStyle()">
+            <app-crop-overlay
+              [initial]="editor.initialCropParams()"
+              [imageSize]="cropImageSize()"
+              [disabled]="!editor.writable()"
+              (previewChange)="editor.updateCropPreview($event)"
+              (apply)="editor.applyCrop($event)"
+              (cancel)="editor.cancelCrop()"
+            />
+          </div>
+        }
+      }
+    </div>
+    @if (editor.active() && editor.compareMode() === 'original') {
+      <span class="compare-badge left" aria-live="polite">{{ et.originalBadge }}</span>
+    } @else if (editor.active() && editor.compareMode() === 'split') {
+      <span class="compare-badge left">{{ et.originalBadge }}</span>
+      <span class="compare-badge right">{{ et.editedBadge }}</span>
+    }
     @if (message(); as m) {
       <div class="problem" [class.below]="images.layers().length > 0">
         <p class="what">{{ m.what }}</p>
         <p>{{ m.why }}</p>
       </div>
-    } @else if (images.layers().length === 0) {
+    } @else if (images.layers().length === 0 && !liveReady()) {
       <p class="waiting">{{ t.loading }}</p>
     }
   `,
@@ -68,6 +129,7 @@ interface Press {
     // a small photo is at 100 % already
     '[class.whole]': 'viewer.actual() && !viewer.zoomed()',
     '[class.dragging]': 'dragging()',
+    '[class.cropping]': 'editor.cropMode()',
     '(pointerdown)': 'down($event)',
     '(pointermove)': 'move($event)',
     '(pointerup)': 'up($event)',
@@ -79,22 +141,81 @@ interface Press {
 })
 export class ViewerStage {
   protected readonly viewer = inject(ViewerStore);
+  protected readonly editor = inject(EditorStore);
   protected readonly images = inject(ViewerImages);
+  private readonly urls = inject(ImagesApi);
   private readonly photos = inject(PhotosStore);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
-  private readonly window = inject(DOCUMENT).defaultView;
+  private readonly doc = inject(DOCUMENT);
+  private readonly window = this.doc.defaultView;
   protected readonly t = VIEWER_TEXTS;
+  protected readonly et = EDITOR_TEXTS;
 
   /** One tap of a finger. */
   readonly tapped = output<void>();
 
   private readonly box = viewChild.required<ElementRef<HTMLElement>>('box');
+  private readonly imgLayers = viewChild.required<ElementRef<HTMLElement>>('imgLayers');
+  private readonly liveCanvas = viewChild<ElementRef<HTMLCanvasElement>>('liveCanvas');
+  private readonly origCanvas = viewChild<ElementRef<HTMLCanvasElement>>('origCanvas');
+
   protected readonly dragging = signal(false);
+  protected readonly liveReady = signal(false);
+  protected readonly showLiveCanvas = computed(() => this.editor.active() && this.liveReady());
+  protected readonly splitPercent = computed(() => Math.round(this.editor.splitPos() * 100));
+  protected readonly splitClip = computed(
+    () => `inset(0 ${(100 - this.editor.splitPos() * 100).toFixed(2)}% 0 0)`,
+  );
+  private readonly liveRenderedSize = signal<{ width: number; height: number } | null>(null);
+  protected readonly cropImageSize = computed(() => {
+    const rendered = this.liveRenderedSize();
+    if (rendered) return rendered;
+    const pic = this.viewer.picture()?.size;
+    return pic ?? { width: 1600, height: 1067 };
+  });
+  protected readonly cropBoxStyle = computed(() => {
+    const placement = this.viewer.placement();
+    const img = this.liveRenderedSize();
+    if (!placement || !img || img.width <= 0 || img.height <= 0) {
+      return { left: '0px', top: '0px', width: '100%', height: '100%' };
+    }
+    const boxRatio = placement.width / placement.height;
+    const imgRatio = img.width / img.height;
+    if (Math.abs(boxRatio - imgRatio) < 0.01) {
+      return { left: '0px', top: '0px', width: '100%', height: '100%' };
+    }
+    if (imgRatio > boxRatio) {
+      const h = placement.width / imgRatio;
+      return {
+        left: '0px',
+        top: `${(placement.height - h) / 2}px`,
+        width: `${placement.width}px`,
+        height: `${h}px`,
+      };
+    }
+    const w = placement.height * imgRatio;
+    return {
+      left: `${(placement.width - w) / 2}px`,
+      top: '0px',
+      width: `${w}px`,
+      height: `${placement.height}px`,
+    };
+  });
+
   private press: Press | null = null;
   private readonly fingers = new Set<number>();
   private clickedAt = -Infinity;
   private tapTimer: ReturnType<typeof setTimeout> | undefined;
   private pinched = 1;
+  private splitPointerId: number | null = null;
+
+  // Live edit pipeline state
+  private pipeline: LiveEditPipeline | null = null;
+  private pipelineCanvas: HTMLCanvasElement | null = null;
+  private loadedSourceImg: HTMLImageElement | null = null;
+  private loadedSourceKey: string | null = null;
+  private histTimer: ReturnType<typeof setTimeout> | undefined;
+  private lastHistAt = 0;
 
   protected readonly message = computed(() => {
     const problem = this.images.problem();
@@ -103,7 +224,11 @@ export class ViewerStage {
 
   constructor() {
     const destroyRef = inject(DestroyRef);
-    destroyRef.onDestroy(() => clearTimeout(this.tapTimer));
+    destroyRef.onDestroy(() => {
+      clearTimeout(this.tapTimer);
+      clearTimeout(this.histTimer);
+      this.disposePipeline();
+    });
     afterNextRender(() => {
       this.measure(this.host.getBoundingClientRect());
       const observer = new ResizeObserver((entries) => {
@@ -117,7 +242,72 @@ export class ViewerStage {
     destroyRef.onDestroy(this.watchDpr());
     afterRenderEffect(() => {
       const name = this.viewer.photo()?.name ?? '';
-      this.lay(this.box().nativeElement, this.images.layers(), name);
+      this.lay(this.imgLayers().nativeElement, this.images.layers(), name);
+    });
+
+    // Load unedited working image when editor mode is active or photo changes.
+    effect((onCleanup) => {
+      const active = this.editor.active();
+      const photo = this.viewer.photo();
+      const scanId = this.photos.opened()?.scanId ?? null;
+      const canvas = this.liveCanvas()?.nativeElement ?? null;
+      const stage = this.viewer.stage();
+      const dpr = this.viewer.dpr();
+
+      if (!active || !photo || !scanId || !canvas) {
+        untracked(() => {
+          this.liveReady.set(false);
+          this.liveRenderedSize.set(null);
+          if (!active) this.disposePipeline();
+        });
+        return;
+      }
+
+      const longPx = Math.max(stage.width, stage.height) * dpr;
+      const width: 1600 | 2560 = longPx > 1600 ? 2560 : 1600;
+      const key = `${scanId}:${photo.id}:${width}`;
+      if (this.loadedSourceKey === key && this.loadedSourceImg && this.pipelineCanvas === canvas) {
+        return;
+      }
+
+      let cancelled = false;
+      const img = this.doc.createElement('img');
+      img.crossOrigin = 'anonymous';
+      const url = this.urls.uneditedUrl(scanId, photo, width);
+      img.onload = () => {
+        if (cancelled) return;
+        this.loadedSourceKey = key;
+        this.loadedSourceImg = img;
+        this.attachAndRenderSource(canvas, img);
+      };
+      img.onerror = () => {
+        if (cancelled) return;
+        this.liveReady.set(false);
+      };
+      img.src = url;
+      onCleanup(() => {
+        cancelled = true;
+        img.onload = img.onerror = null;
+      });
+    });
+
+    // Re-render live pipeline whenever ops / compareMode / cropPreview change.
+    effect(() => {
+      const active = this.editor.active();
+      const ready = this.liveReady();
+      const ops = this.editor.renderOps();
+      const compare = this.editor.compareMode();
+      const origEl = this.origCanvas()?.nativeElement ?? null;
+
+      if (!active || !ready || !this.pipeline) return;
+      untracked(() => {
+        const rendered = this.pipeline!.render(ops);
+        if (rendered) this.liveRenderedSize.set(rendered);
+        if (compare === 'split' && origEl && this.loadedSourceImg) {
+          this.drawOriginalCanvas(origEl, this.loadedSourceImg);
+        }
+        this.scheduleHistogramSample();
+      });
     });
   }
 
@@ -129,6 +319,108 @@ export class ViewerStage {
   centre(): MenuAnchor {
     return anchorAt(this.host, true);
   }
+
+  private attachAndRenderSource(canvas: HTMLCanvasElement, img: HTMLImageElement): void {
+    if (this.pipelineCanvas !== canvas || !this.pipeline) {
+      this.disposePipeline();
+      this.pipelineCanvas = canvas;
+      this.pipeline = createLiveEditPipeline(canvas, this.doc, () => {
+        // On WebGL context loss fall back cleanly on next render
+        if (this.loadedSourceImg && this.pipelineCanvas) {
+          this.disposePipeline();
+          this.attachAndRenderSource(this.pipelineCanvas, this.loadedSourceImg);
+        }
+      });
+    }
+    this.pipeline.setSource(img);
+    const rendered = this.pipeline.render(this.editor.renderOps());
+    if (rendered) this.liveRenderedSize.set(rendered);
+    const origEl = this.origCanvas()?.nativeElement;
+    if (origEl) this.drawOriginalCanvas(origEl, img);
+    this.liveReady.set(true);
+    this.scheduleHistogramSample(true);
+  }
+
+  private drawOriginalCanvas(canvas: HTMLCanvasElement, img: HTMLImageElement): void {
+    const w = img.naturalWidth || img.width;
+    const h = img.naturalHeight || img.height;
+    if (w <= 0 || h <= 0) return;
+    if (canvas.width !== w || canvas.height !== h) {
+      canvas.width = w;
+      canvas.height = h;
+    }
+    const ctx = canvas.getContext('2d');
+    ctx?.drawImage(img, 0, 0, w, h);
+  }
+
+  private scheduleHistogramSample(immediate = false): void {
+    const sample = () => {
+      this.lastHistAt = Date.now();
+      const rgba = this.pipeline?.sampleHistogramRgba();
+      if (rgba) this.editor.liveHistogramBins.set(countPixels(rgba));
+    };
+    const elapsed = Date.now() - this.lastHistAt;
+    if (immediate || elapsed >= HISTOGRAM_THROTTLE_MS) {
+      clearTimeout(this.histTimer);
+      this.histTimer = undefined;
+      sample();
+      return;
+    }
+    if (this.histTimer !== undefined) return;
+    this.histTimer = setTimeout(() => {
+      this.histTimer = undefined;
+      sample();
+    }, HISTOGRAM_THROTTLE_MS - elapsed);
+  }
+
+  private disposePipeline(): void {
+    this.pipeline?.dispose();
+    this.pipeline = null;
+    this.pipelineCanvas = null;
+    this.loadedSourceImg = null;
+    this.loadedSourceKey = null;
+  }
+
+  // ---- split compare divider ---------------------------------------------------------------
+
+  protected startSplitDrag(e: PointerEvent): void {
+    e.stopPropagation();
+    e.preventDefault();
+    this.splitPointerId = e.pointerId;
+    (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
+    this.updateSplitFromClientX(e.clientX);
+  }
+
+  protected moveSplitDrag(e: PointerEvent): void {
+    if (this.splitPointerId !== e.pointerId) return;
+    e.stopPropagation();
+    this.updateSplitFromClientX(e.clientX);
+  }
+
+  protected endSplitDrag(e: PointerEvent): void {
+    if (this.splitPointerId !== e.pointerId) return;
+    e.stopPropagation();
+    this.splitPointerId = null;
+  }
+
+  protected onSplitKey(e: KeyboardEvent): void {
+    const step = e.shiftKey ? 0.1 : 0.02;
+    if (e.key === 'ArrowLeft') {
+      e.preventDefault();
+      this.editor.setSplitPos(this.editor.splitPos() - step);
+    } else if (e.key === 'ArrowRight') {
+      e.preventDefault();
+      this.editor.setSplitPos(this.editor.splitPos() + step);
+    }
+  }
+
+  private updateSplitFromClientX(clientX: number): void {
+    const rect = this.box().nativeElement.getBoundingClientRect();
+    if (rect.width <= 0) return;
+    this.editor.setSplitPos((clientX - rect.left) / rect.width);
+  }
+
+  // ---- stage sizing & image layers ---------------------------------------------------------
 
   private measure({ width, height }: DOMRectReadOnly): void {
     this.viewer.stage.set({ width, height });
@@ -165,6 +457,7 @@ export class ViewerStage {
   // ---- pointers ---------------------------------------------------------------------------
 
   protected down(e: PointerEvent): void {
+    if (this.editor.cropMode()) return;
     if (e.isPrimary) this.fingers.clear();
     this.fingers.add(e.pointerId);
     // a second finger: neither a tap nor a swipe any more
@@ -246,6 +539,7 @@ export class ViewerStage {
   }
 
   protected wheel(e: WheelEvent): void {
+    if (this.editor.cropMode()) return;
     // the browser would zoom the whole page
     e.preventDefault();
     this.viewer.zoomBy(wheelFactor(e.deltaY, e.deltaMode, e.ctrlKey), this.point(e));
@@ -253,6 +547,7 @@ export class ViewerStage {
 
   /** WebKit on a Mac has its own events for a pinch on the trackpad instead of a wheel. */
   protected pinch(e: Event): void {
+    if (this.editor.cropMode()) return;
     e.preventDefault();
     // on a tablet these come with two fingers on the glass (no pinch there yet, E15)
     if (this.fingers.size > 0) return;

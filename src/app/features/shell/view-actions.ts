@@ -19,6 +19,7 @@ import { FormatFilter } from '../photos/photo-filter';
 import { PhotosStore } from '../photos/photos.store';
 import { SelectionStore } from '../photos/selection.store';
 import { SettingsTransfer } from '../settings/settings-transfer';
+import { EditorStore } from '../editor/editor.store';
 import { ViewerStore } from '../viewer/viewer.store';
 import { copyAndTell } from './copy-path';
 import { escStep } from './esc-step';
@@ -44,6 +45,7 @@ export class ViewActions {
   private readonly photos = inject(PhotosStore);
   private readonly selection = inject(SelectionStore);
   private readonly viewer = inject(ViewerStore);
+  private readonly editor = inject(EditorStore);
   private readonly layout = inject(LayoutStore);
   private readonly fullscreen = inject(FullscreenService);
   private readonly dialogs = inject(DialogService);
@@ -305,6 +307,7 @@ export class ViewActions {
     return escStep({
       host: this.actions.host,
       viewer: this.viewer.open(),
+      crop: this.editor.cropMode(),
       zoomed: this.viewer.zoomed(),
       fullscreen: this.fullscreen.active(),
       overlay: this.layout.overlay() !== null,
@@ -316,6 +319,8 @@ export class ViewActions {
 
   private escape(): void {
     switch (this.nextStep()) {
+      case 'crop':
+        return this.editor.cancelCrop();
       case 'overlay':
         this.layout.closeOverlay();
         return this.viewer.open() ? undefined : this.layout.focusGrid();

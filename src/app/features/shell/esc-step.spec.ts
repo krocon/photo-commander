@@ -3,6 +3,7 @@ import { EscState, escStep } from './esc-step';
 const NOTHING: EscState = {
   host: 'desktop',
   viewer: false,
+  crop: false,
   zoomed: false,
   fullscreen: false,
   overlay: false,
@@ -28,17 +29,19 @@ function steps(state: Partial<EscState>): string[] {
 }
 
 describe('escStep', () => {
-  it('goes back one step per press: zoom, full screen, large view, selection, filter', () => {
+  it('goes back one step per press: crop, zoom, full screen, large view, selection, filter', () => {
     const all = {
       viewer: true,
+      crop: true,
       zoomed: true,
       fullscreen: true,
       hasSelection: true,
       filtered: true,
     };
-    expect(steps(all)).toEqual(['fit', 'fullscreen', 'viewer', 'clearSelection', 'filter']);
-    // a browser leaves its full screen first (E8)
+    expect(steps(all)).toEqual(['crop', 'fit', 'fullscreen', 'viewer', 'clearSelection', 'filter']);
+    // a browser leaves its full screen first (E8), except crop cancels first inside the page
     expect(steps({ ...all, host: 'web' })).toEqual([
+      'crop',
       'fullscreen',
       'fit',
       'viewer',

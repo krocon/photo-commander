@@ -47,6 +47,20 @@ export class LayoutStore {
     else this.settings.set(`layout.${panel}`, show);
   }
 
+  show(panel: Panel): void {
+    this.focusMode.set(false);
+    if (this.narrow()) this.overlay.set(panel);
+    else this.settings.set(`layout.${panel}`, true);
+  }
+
+  hide(panel: Panel): void {
+    if (this.narrow()) {
+      if (this.overlay() === panel) this.overlay.set(null);
+    } else {
+      this.settings.set(`layout.${panel}`, false);
+    }
+  }
+
   toggleFocusMode(): void {
     this.focusMode.update((on) => !on);
     this.overlay.set(null);

@@ -1,0 +1,262 @@
+import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import { Icon } from '../../shared/icon';
+import { KnownOpType } from './action-chain.logic';
+import { CurvesEditor } from './curves-editor';
+import { DEFAULT_MONO_BLUE, DEFAULT_MONO_GREEN, DEFAULT_MONO_RED } from './edit-math';
+import { EDITOR_TEXTS } from './editor-texts';
+import { EditorStore } from './editor.store';
+
+interface SliderDef {
+  readonly op: KnownOpType;
+  readonly paramKey: string;
+  readonly labelKey:
+    | 'exposure'
+    | 'brightness'
+    | 'contrast'
+    | 'highlights'
+    | 'shadows'
+    | 'whites'
+    | 'blacks'
+    | 'temperature'
+    | 'tint'
+    | 'vibrance'
+    | 'saturation'
+    | 'sharpenAmount'
+    | 'sharpenRadius';
+  readonly min: number;
+  readonly max: number;
+  readonly step: number;
+  readonly neutral: number;
+  readonly format: 'ev' | 'int' | 'px';
+}
+
+const LIGHT_SLIDERS: readonly SliderDef[] = [
+  {
+    op: 'exposure',
+    paramKey: 'ev',
+    labelKey: 'exposure',
+    min: -5,
+    max: 5,
+    step: 0.05,
+    neutral: 0,
+    format: 'ev',
+  },
+  {
+    op: 'brightness',
+    paramKey: 'value',
+    labelKey: 'brightness',
+    min: -100,
+    max: 100,
+    step: 1,
+    neutral: 0,
+    format: 'int',
+  },
+  {
+    op: 'contrast',
+    paramKey: 'value',
+    labelKey: 'contrast',
+    min: -100,
+    max: 100,
+    step: 1,
+    neutral: 0,
+    format: 'int',
+  },
+  {
+    op: 'highlights',
+    paramKey: 'value',
+    labelKey: 'highlights',
+    min: -100,
+    max: 100,
+    step: 1,
+    neutral: 0,
+    format: 'int',
+  },
+  {
+    op: 'shadows',
+    paramKey: 'value',
+    labelKey: 'shadows',
+    min: -100,
+    max: 100,
+    step: 1,
+    neutral: 0,
+    format: 'int',
+  },
+  {
+    op: 'whites',
+    paramKey: 'value',
+    labelKey: 'whites',
+    min: -100,
+    max: 100,
+    step: 1,
+    neutral: 0,
+    format: 'int',
+  },
+  {
+    op: 'blacks',
+    paramKey: 'value',
+    labelKey: 'blacks',
+    min: -100,
+    max: 100,
+    step: 1,
+    neutral: 0,
+    format: 'int',
+  },
+];
+
+const COLOR_SLIDERS: readonly SliderDef[] = [
+  {
+    op: 'whiteBalance',
+    paramKey: 'temperature',
+    labelKey: 'temperature',
+    min: -100,
+    max: 100,
+    step: 1,
+    neutral: 0,
+    format: 'int',
+  },
+  {
+    op: 'whiteBalance',
+    paramKey: 'tint',
+    labelKey: 'tint',
+    min: -100,
+    max: 100,
+    step: 1,
+    neutral: 0,
+    format: 'int',
+  },
+  {
+    op: 'vibrance',
+    paramKey: 'value',
+    labelKey: 'vibrance',
+    min: -100,
+    max: 100,
+    step: 1,
+    neutral: 0,
+    format: 'int',
+  },
+  {
+    op: 'saturation',
+    paramKey: 'value',
+    labelKey: 'saturation',
+    min: -100,
+    max: 100,
+    step: 1,
+    neutral: 0,
+    format: 'int',
+  },
+];
+
+const SHARPEN_SLIDERS: readonly SliderDef[] = [
+  {
+    op: 'sharpen',
+    paramKey: 'amount',
+    labelKey: 'sharpenAmount',
+    min: 0,
+    max: 100,
+    step: 1,
+    neutral: 0,
+    format: 'int',
+  },
+  {
+    op: 'sharpen',
+    paramKey: 'radius',
+    labelKey: 'sharpenRadius',
+    min: 0.5,
+    max: 3,
+    step: 0.1,
+    neutral: 1,
+    format: 'px',
+  },
+];
+
+/**
+ * The Edit tab inside the right dock panel (`E28`): grouped collapsible controls for Light,
+ * Color (+ Monochrome B&W mixer), Tone Curve, Geometry and Details.
+ */
+@Component({
+  selector: 'app-editor-panel',
+  imports: [CurvesEditor, Icon],
+  templateUrl: './editor-panel.html',
+  styleUrl: './editor-panel.css',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+})
+export class EditorPanel {
+  protected readonly editor = inject(EditorStore);
+  protected readonly t = EDITOR_TEXTS;
+  protected readonly lightSliders = LIGHT_SLIDERS;
+  protected readonly colorSliders = COLOR_SLIDERS;
+  protected readonly sharpenSliders = SHARPEN_SLIDERS;
+
+  protected readonly openLight = signal(true);
+  protected readonly openColor = signal(true);
+  protected readonly openCurves = signal(false);
+  protected readonly openGeometry = signal(true);
+  protected readonly openDetails = signal(false);
+
+  protected readonly monochromeActive = computed(() =>
+    this.editor.ops().some((o) => o.op === 'monochrome' && o.enabled),
+  );
+
+  protected readonly monoParams = computed(() => {
+    const p = this.editor.sliderParams('monochrome');
+    return {
+      red: typeof p['red'] === 'number' ? p['red'] : DEFAULT_MONO_RED,
+      green: typeof p['green'] === 'number' ? p['green'] : DEFAULT_MONO_GREEN,
+      blue: typeof p['blue'] === 'number' ? p['blue'] : DEFAULT_MONO_BLUE,
+    };
+  });
+
+  protected readonly curveParams = computed(() => this.editor.sliderParams('curves'));
+
+  protected sliderValue(def: SliderDef): number {
+    const params = this.editor.sliderParams(def.op);
+    const val = params[def.paramKey];
+    return typeof val === 'number' ? val : def.neutral;
+  }
+
+  protected formatSlider(def: SliderDef, value: number): string {
+    switch (def.format) {
+      case 'ev':
+        return this.t.evValue(value);
+      case 'px':
+        return this.t.radiusPx(value);
+      case 'int':
+        return this.t.signedInt(value);
+    }
+  }
+
+  protected onSliderInput(def: SliderDef, event: Event): void {
+    const raw = Number((event.target as HTMLInputElement).value);
+    if (!Number.isFinite(raw)) return;
+    const current = { ...this.editor.sliderParams(def.op), [def.paramKey]: raw };
+    this.editor.updateSlider(def.op, current);
+  }
+
+  protected resetSlider(def: SliderDef): void {
+    if (!this.editor.writable()) return;
+    const current = { ...this.editor.sliderParams(def.op), [def.paramKey]: def.neutral };
+    this.editor.updateSlider(def.op, current);
+  }
+
+  protected onMonoInput(channel: 'red' | 'green' | 'blue', event: Event): void {
+    const raw = Number((event.target as HTMLInputElement).value);
+    if (!Number.isFinite(raw)) return;
+    const cur = this.monoParams();
+    this.editor.updateSlider('monochrome', { ...cur, [channel]: raw / 100 });
+  }
+
+  protected resetMono(channel: 'red' | 'green' | 'blue'): void {
+    if (!this.editor.writable()) return;
+    const defaults = {
+      red: DEFAULT_MONO_RED,
+      green: DEFAULT_MONO_GREEN,
+      blue: DEFAULT_MONO_BLUE,
+    };
+    const cur = this.monoParams();
+    this.editor.updateSlider('monochrome', { ...cur, [channel]: defaults[channel] });
+  }
+
+  protected onCurvesChange(params: Record<string, unknown>): void {
+    this.editor.updateSlider('curves', params);
+  }
+}

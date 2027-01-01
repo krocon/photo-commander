@@ -42,6 +42,8 @@ const HEIGHT = 176;
 export class Histogram {
   /** Address of the thumbnail; `null` = nothing to show. */
   readonly src = input.required<string | null>();
+  /** Live RGB histogram bins from the active editor canvas (takes precedence over `src`). */
+  readonly liveBins = input<Bins | null>(null);
 
   protected readonly t = INSPECTOR_TEXTS;
   protected readonly width = WIDTH;
@@ -52,6 +54,16 @@ export class Histogram {
 
   constructor() {
     effect((onCleanup) => {
+      const live = this.liveBins();
+      if (live) {
+        try {
+          this.draw(live);
+          this.state.set('shown');
+        } catch {
+          // jsdom / missing 2d context
+        }
+        return;
+      }
       const src = this.src();
       if (src === null) {
         this.state.set('empty');

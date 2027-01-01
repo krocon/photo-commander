@@ -17,6 +17,7 @@ export const HELP_TEXTS_DE: Translation<HelpTextsEn> = {
     photo: 'Ausgewähltes Foto',
     tree: 'Ordnerbaum',
     viewer: 'Großansicht',
+    editor: 'Editor',
     app: 'App',
   },
   noShortcut: 'keins',

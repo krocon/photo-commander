@@ -20,6 +20,7 @@ import { DialogService } from '../../shared/dialog/dialog.service';
 import { Icon } from '../../shared/icon';
 import { NoticeService } from '../../shared/notices';
 import { GRID_TEXTS } from '../grid/grid-texts';
+import { EditorStore } from '../editor/editor.store';
 import { LibraryStore } from '../library/library.store';
 import { byKeyboard, ContextMenuService, pointOf } from '../menus/context-menu.service';
 import { PhotosStore } from '../photos/photos.store';
@@ -60,6 +61,7 @@ const SAY_MS = 350;
 })
 export class Viewer {
   protected readonly viewer = inject(ViewerStore);
+  protected readonly editor = inject(EditorStore);
   protected readonly photos = inject(PhotosStore);
   protected readonly library = inject(LibraryStore);
   protected readonly layout = inject(LayoutStore);
@@ -113,7 +115,7 @@ export class Viewer {
       this.photoId();
       const seconds = Number(this.settings.values()['viewer.interval']);
       if (!this.viewer.playing() || !this.images.settled()) return;
-      if (this.viewer.zoomed() || this.dialogs.open() !== null) return;
+      if (this.viewer.zoomed() || this.editor.active() || this.dialogs.open() !== null) return;
       // the menu is about the photo it was opened for
       if (this.menus.open() !== null) return;
       const timer = setTimeout(() => this.advance(), seconds * 1000);
@@ -137,7 +139,7 @@ export class Viewer {
   // ---- actions ----------------------------------------------------------------------------
 
   private handlers(): Record<string, ActionHandler> {
-    const { viewer, photos, settings } = this;
+    const { viewer, editor, layout, photos, settings } = this;
     const forward = () => photos.photoIndex() < this.count() - 1;
     const back = () => photos.photoIndex() > 0;
     const next = { run: () => void photos.step(1), enabled: forward };
@@ -177,8 +179,12 @@ export class Viewer {
       'viewer.fit': { run: () => viewer.fit(), checked: () => !viewer.zoomed() },
       'viewer.zoomIn': { run: () => viewer.step(1), enabled: viewer.zoomable },
       'viewer.zoomOut': { run: () => viewer.step(-1), enabled: viewer.zoomed },
-      'viewer.rotateLeft': { run: () => viewer.rotate(-1) },
-      'viewer.rotateRight': { run: () => viewer.rotate(1) },
+      'viewer.rotateLeft': {
+        run: () => (editor.active() && editor.writable() ? editor.rotate(270) : viewer.rotate(-1)),
+      },
+      'viewer.rotateRight': {
+        run: () => (editor.active() && editor.writable() ? editor.rotate(90) : viewer.rotate(1)),
+      },
       'viewer.toolbar': this.panel('viewer.pinToolbar'),
       'viewer.filmstrip': this.panel('viewer.filmstrip'),
       'viewer.space': {
@@ -188,6 +194,35 @@ export class Viewer {
       'viewer.slideshow': slideshow,
       'viewer.menu': { run: () => this.menuAtCentre() },
       'viewer.close': { run: () => viewer.close() },
+      'editor.toggle': {
+        run: () => editor.toggleEditor(),
+        checked: () => editor.active() && layout.inspector(),
+      },
+      'editor.crop': {
+        run: () => (editor.cropMode() ? editor.cancelCrop() : editor.openCrop()),
+        enabled: () => editor.writable(),
+        checked: editor.cropMode,
+      },
+      'editor.compare': {
+        run: () => editor.toggleCompare(),
+        checked: () => editor.compareMode() === 'original',
+      },
+      'editor.compareSplit': {
+        run: () => editor.toggleSplitCompare(),
+        checked: () => editor.compareMode() === 'split',
+      },
+      'editor.undo': {
+        run: () => editor.undo(),
+        enabled: editor.canUndo,
+      },
+      'editor.redo': {
+        run: () => editor.redo(),
+        enabled: editor.canRedo,
+      },
+      'editor.reset': {
+        run: () => editor.resetAll(),
+        enabled: () => editor.writable() && editor.hasAnyOps(),
+      },
     };
   }
 

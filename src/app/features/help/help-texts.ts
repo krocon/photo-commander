@@ -20,6 +20,7 @@ const EN = {
     photo: 'Selected photo',
     tree: 'Folder tree',
     viewer: 'Large view',
+    editor: 'Editor',
     app: 'App',
   } satisfies Record<ActionGroup, string>,
   noShortcut: 'none',

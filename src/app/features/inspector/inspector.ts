@@ -12,12 +12,16 @@ import { ImagesApi } from '../../core/photos/images-api';
 import { PhotoEntry, PhotoInfo } from '../../core/photos/photos.models';
 import { COLOR_LABELS, ColorLabel, EMPTY_TAGS, Rating } from '../../core/sidecar/sidecar.models';
 import { SIDECAR_TEXTS } from '../../core/sidecar/sidecar-texts';
+import { ActionButton } from '../../shared/action-button';
 import { Icon, IconName } from '../../shared/icon';
 import { NoticeService } from '../../shared/notices';
+import { ActionChain } from '../editor/action-chain';
+import { EditorPanel } from '../editor/editor-panel';
+import { EDITOR_TEXTS } from '../editor/editor-texts';
+import { DockTab, EditorStore } from '../editor/editor.store';
 import { LibraryStore } from '../library/library.store';
 import { PhotosStore } from '../photos/photos.store';
 import { SelectionStore } from '../photos/selection.store';
-import { ActionButton } from '../../shared/action-button';
 import { LayoutStore } from '../shell/layout.store';
 import { ViewerStore } from '../viewer/viewer.store';
 import { Histogram } from './histogram';
@@ -33,12 +37,12 @@ const ACTIONS: readonly { id: string; icon: IconName }[] = [
 ];
 
 /**
- * What is known of the photo with the cursor: histogram, exposure and a list. Docked beside the
- * grid and beside the large view alike (A31).
+ * Right dock panel (`A31`, `E28`): shows photo info beside the grid, and compact `Info | Edit |
+ * Actions` tabs when the large view is open.
  */
 @Component({
   selector: 'app-inspector',
-  imports: [ActionButton, Histogram, Icon],
+  imports: [ActionButton, ActionChain, EditorPanel, Histogram, Icon],
   templateUrl: './inspector.html',
   styleUrl: './inspector.css',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -53,14 +57,24 @@ export class Inspector {
   private readonly store = inject(PhotoInfoStore);
   private readonly actions = inject(ActionService);
   private readonly layout = inject(LayoutStore);
-  private readonly viewer = inject(ViewerStore);
+  protected readonly viewer = inject(ViewerStore);
+  protected readonly editor = inject(EditorStore);
   protected readonly t = INSPECTOR_TEXTS;
+  protected readonly et = EDITOR_TEXTS;
   protected readonly st = SIDECAR_TEXTS;
   protected readonly stars = [1, 2, 3, 4, 5] as const;
   protected readonly colorLabels = COLOR_LABELS;
   protected readonly writable = this.library.writable;
 
   protected readonly photo = this.photos.currentPhoto;
+  protected readonly activeTab = computed<DockTab>(() =>
+    this.viewer.open() ? this.editor.dockTab() : 'info',
+  );
+  protected readonly actionsTabLabel = computed(() => {
+    const count = this.editor.ops().length;
+    return count > 0 ? this.et.tabActionsCount(count) : this.et.tabActions;
+  });
+
   protected readonly variantBanner = computed(() => {
     const photo = this.photo();
     if (!photo || photo.variant === null) return null;
@@ -116,6 +130,10 @@ export class Inspector {
     })),
   );
 
+  protected selectTab(tab: DockTab): void {
+    this.editor.setDockTab(tab);
+  }
+
   protected rate(n: Exclude<Rating, 0>): void {
     const photo = this.photo();
     if (!photo || !this.writable()) return;
@@ -169,7 +187,11 @@ export class Inspector {
   }
 
   protected close(): void {
-    this.actions.run('view.inspector');
+    if (this.editor.active()) {
+      void this.editor.closeEditor(true);
+    } else {
+      this.actions.run('view.inspector');
+    }
     if (!untracked(this.viewer.open)) this.layout.focusGrid();
   }
 }

@@ -51,6 +51,22 @@ const PATHS = {
   stack: 'M6 7h12v11H6zM9 4h11v11M3 10v10h11',
   more: 'M5 12h.1M12 12h.1M19 12h.1',
   dots: 'M5 11.4a.6.6 0 1 0 0 1.2.6.6 0 0 0 0-1.2zM12 11.4a.6.6 0 1 0 0 1.2.6.6 0 0 0 0-1.2zM19 11.4a.6.6 0 1 0 0 1.2.6.6 0 0 0 0-1.2z',
+  develop: 'M4 6h5M13 6h7M9 4v4M4 12h11M19 12h1M15 10v4M4 18h3M11 18h9M7 16v4',
+  crop: 'M6 2v14a2 2 0 0 0 2 2h14M18 22V8a2 2 0 0 0-2-2H2',
+  compare: 'M12 3v18M4 6h5v12H4zM15 6h5v12h-5z',
+  split: 'M12 3v18M4 5h16v14H4zM9 10l-2 2 2 2M15 10l2 2-2 2',
+  undo: 'M9 14L4 9l5-5M4 9h10.5a5.5 5.5 0 1 1 0 11H11',
+  redo: 'M15 14l5-5-5-5M20 9H9.5a5.5 5.5 0 1 0 0 11H13',
+  reset: 'M4 12a8 8 0 1 0 2.3-5.6L4 8.7M4 4v4.7h4.7',
+  eye: 'M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z',
+  eyeOff:
+    'M3 3l18 18M10.6 10.6a3 3 0 0 0 4.2 4.2M6.2 6.2C3.7 8 2 12 2 12s3.5 6 10 6c1.9 0 3.6-.5 5-1.3M9.9 5.2A10.7 10.7 0 0 1 12 5c6.5 0 10 7 10 7a16.8 16.8 0 0 1-3.2 4.1',
+  trash: 'M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3',
+  chevronUp: 'M6 15l6-6 6 6',
+  chevronDown: 'M6 9l6 6 6-6',
+  flipH: 'M12 3v18M8 7l-5 5 5 5zM16 7l5 5-5 5z',
+  flipV: 'M3 12h18M7 8l5-5 5 5zM7 16l5 5 5-5z',
+  plus: 'M12 5v14M5 12h14',
 } as const;
 
 export type IconName = keyof typeof PATHS;
