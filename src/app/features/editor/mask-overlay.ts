@@ -167,11 +167,17 @@ export class MaskOverlay {
     };
   });
 
-  protected readonly hoveredShape = computed<MaskShape | null>(() => {
+  protected readonly hoveredShapes = computed<readonly MaskShape[]>(() => {
     const hid = this.editor.hoveredShapeId();
     const m = this.editor.activeMask();
-    if (!hid || !m) return null;
-    return readMaskShapes(m).find((s) => s.id === hid) ?? null;
+    if (!hid || !m) return [];
+    const shapes = readMaskShapes(m);
+    if (hid.startsWith('zone:')) {
+      const prefix = hid.slice(5);
+      return shapes.filter((s) => s.id.startsWith(prefix));
+    }
+    const found = shapes.find((s) => s.id === hid);
+    return found ? [found] : [];
   });
 
   protected readonly hintText = computed(() => {

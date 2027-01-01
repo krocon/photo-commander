@@ -37,6 +37,15 @@
     <app-icon name="eye" [size]="14" />
     <span>{{ t.maskAutoUnderEyes }}</span>
   </button>
+  <button
+    type="button"
+    class="btn primary auto-btn auto-wrinkles-btn"
+    [disabled]="!editor.writable() || editor.maskDetecting()"
+    (click)="editor.detectWrinklesAuto()"
+  >
+    <app-icon name="sparkle" [size]="14" />
+    <span>{{ t.maskAutoWrinkles }}</span>
+  </button>
 </div>
 
 <!-- Quick-start creation buttons (E35, E42) -->
@@ -819,6 +828,181 @@
               (pointercancel)="editor.commitGesture()"
               (input)="onSkinSmoothInput('texturePreserve', $event)"
               (dblclick)="resetSkinSmooth('texturePreserve', 75)"
+            />
+          </div>
+        </div>
+      }
+
+      <!-- Specialized Wrinkle Reduction UX with 5 toggleable zones (Design 010 M4, E44) -->
+      @if (isWrinklesMask()) {
+        @let wp = wrinkleReduceParams();
+        <div class="teeth-sliders">
+          @if (wrinkleZones().length > 0) {
+            <div class="zone-group" role="group" [attr.aria-label]="t.maskWrinkleZonesHeading">
+              <span class="zone-heading">{{ t.maskWrinkleZonesHeading }}</span>
+              <div class="zone-chips">
+                @for (zone of wrinkleZones(); track zone.key) {
+                  <button
+                    type="button"
+                    class="btn quiet zone-chip"
+                    [class.active]="zone.enabled"
+                    [attr.aria-pressed]="zone.enabled"
+                    [disabled]="!editor.writable()"
+                    (click)="toggleWrinkleZone(zone.prefix, zone.enabled)"
+                    (mouseenter)="editor.hoveredShapeId.set('zone:' + zone.prefix)"
+                    (mouseleave)="editor.hoveredShapeId.set(null)"
+                    (focus)="editor.hoveredShapeId.set('zone:' + zone.prefix)"
+                    (blur)="editor.hoveredShapeId.set(null)"
+                  >
+                    {{ zone.label }}
+                  </button>
+                }
+              </div>
+            </div>
+          }
+
+          <div class="slider-row">
+            <div class="slider-meta">
+              <label
+                for="pc-mask-wr-strength"
+                [title]="t.doubleClickReset"
+                (dblclick)="resetWrinkleReduce('strength', 38)"
+              >
+                {{ t.maskWrinkleStrength }}
+              </label>
+              <span class="val" (dblclick)="resetWrinkleReduce('strength', 38)">
+                {{ t.percentInt(wp.strength) }}
+              </span>
+            </div>
+            <input
+              id="pc-mask-wr-strength"
+              type="range"
+              min="0"
+              max="100"
+              step="1"
+              [value]="wp.strength"
+              [disabled]="!editor.writable()"
+              (pointerdown)="editor.beginGesture()"
+              (pointerup)="editor.commitGesture()"
+              (pointercancel)="editor.commitGesture()"
+              (input)="onWrinkleReduceInput('strength', $event)"
+              (dblclick)="resetWrinkleReduce('strength', 38)"
+            />
+          </div>
+
+          <div class="slider-row">
+            <div class="slider-meta">
+              <label
+                for="pc-mask-wr-depth"
+                [title]="t.doubleClickReset"
+                (dblclick)="resetWrinkleReduce('depthProtect', 65)"
+              >
+                {{ t.maskWrinkleDepthProtect }}
+              </label>
+              <span class="val" (dblclick)="resetWrinkleReduce('depthProtect', 65)">
+                {{ t.percentInt(wp.depthProtect) }}
+              </span>
+            </div>
+            <input
+              id="pc-mask-wr-depth"
+              type="range"
+              min="0"
+              max="100"
+              step="1"
+              [value]="wp.depthProtect"
+              [disabled]="!editor.writable()"
+              (pointerdown)="editor.beginGesture()"
+              (pointerup)="editor.commitGesture()"
+              (pointercancel)="editor.commitGesture()"
+              (input)="onWrinkleReduceInput('depthProtect', $event)"
+              (dblclick)="resetWrinkleReduce('depthProtect', 65)"
+            />
+          </div>
+
+          <div class="slider-row">
+            <div class="slider-meta">
+              <label
+                for="pc-mask-wr-tex"
+                [title]="t.doubleClickReset"
+                (dblclick)="resetWrinkleReduce('texturePreserve', 75)"
+              >
+                {{ t.maskWrinkleTexture }}
+              </label>
+              <span class="val" (dblclick)="resetWrinkleReduce('texturePreserve', 75)">
+                {{ t.percentInt(wp.texturePreserve) }}
+              </span>
+            </div>
+            <input
+              id="pc-mask-wr-tex"
+              type="range"
+              min="0"
+              max="100"
+              step="1"
+              [value]="wp.texturePreserve"
+              [disabled]="!editor.writable()"
+              (pointerdown)="editor.beginGesture()"
+              (pointerup)="editor.commitGesture()"
+              (pointercancel)="editor.commitGesture()"
+              (input)="onWrinkleReduceInput('texturePreserve', $event)"
+              (dblclick)="resetWrinkleReduce('texturePreserve', 75)"
+            />
+          </div>
+
+          <div class="slider-row">
+            <div class="slider-meta">
+              <label
+                for="pc-mask-wr-color"
+                [title]="t.doubleClickReset"
+                (dblclick)="resetWrinkleReduce('colorEven', 25)"
+              >
+                {{ t.maskWrinkleColorEven }}
+              </label>
+              <span class="val" (dblclick)="resetWrinkleReduce('colorEven', 25)">
+                {{ t.percentInt(wp.colorEven) }}
+              </span>
+            </div>
+            <input
+              id="pc-mask-wr-color"
+              type="range"
+              min="0"
+              max="100"
+              step="1"
+              [value]="wp.colorEven"
+              [disabled]="!editor.writable()"
+              (pointerdown)="editor.beginGesture()"
+              (pointerup)="editor.commitGesture()"
+              (pointercancel)="editor.commitGesture()"
+              (input)="onWrinkleReduceInput('colorEven', $event)"
+              (dblclick)="resetWrinkleReduce('colorEven', 25)"
+            />
+          </div>
+
+          <div class="slider-row">
+            <div class="slider-meta">
+              <label
+                for="pc-mask-wr-radius"
+                [title]="t.doubleClickReset"
+                (dblclick)="resetWrinkleReduce('radius', 1.8)"
+              >
+                {{ t.maskWrinkleRadius }}
+              </label>
+              <span class="val" (dblclick)="resetWrinkleReduce('radius', 1.8)">
+                {{ t.radiusPx(wp.radius) }}
+              </span>
+            </div>
+            <input
+              id="pc-mask-wr-radius"
+              type="range"
+              min="0.8"
+              max="3.5"
+              step="0.1"
+              [value]="wp.radius"
+              [disabled]="!editor.writable()"
+              (pointerdown)="editor.beginGesture()"
+              (pointerup)="editor.commitGesture()"
+              (pointercancel)="editor.commitGesture()"
+              (input)="onWrinkleReduceInput('radius', $event)"
+              (dblclick)="resetWrinkleReduce('radius', 1.8)"
             />
           </div>
         </div>

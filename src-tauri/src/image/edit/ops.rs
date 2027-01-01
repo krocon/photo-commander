@@ -8,6 +8,10 @@ use super::oklab::DEFAULT_NEUTRALIZE_WARMTH_PRESERVE;
 use super::smooth::{
     DEFAULT_SKIN_EDGE_PROTECT, DEFAULT_SKIN_RADIUS, DEFAULT_SKIN_TEXTURE_PRESERVE,
 };
+use super::wrinkle::{
+    DEFAULT_WRINKLE_COLOR_EVEN, DEFAULT_WRINKLE_DEPTH_PROTECT, DEFAULT_WRINKLE_RADIUS,
+    DEFAULT_WRINKLE_TEXTURE_PRESERVE,
+};
 use crate::error::{FsError, FsErrorCode};
 use crate::sidecar;
 use serde::{Deserialize, Serialize};
@@ -359,6 +363,13 @@ pub enum TypedOp {
         radius: f32,
         edge_protect: f32,
     },
+    WrinkleReduce {
+        strength: f32,
+        radius: f32,
+        depth_protect: f32,
+        texture_preserve: f32,
+        color_even: f32,
+    },
     Masked {
         role: Option<MaskRole>,
         retouch_role: Option<String>,
@@ -408,6 +419,7 @@ impl TypedOp {
             Self::Sharpen { .. } => "sharpen",
             Self::SpotHeal { .. } => "spotHeal",
             Self::SkinSmooth { .. } => "skinSmooth",
+            Self::WrinkleReduce { .. } => "wrinkleReduce",
             Self::Masked { .. } => "masked",
             Self::Unknown(raw) => &raw.op,
         }
@@ -548,6 +560,24 @@ impl TypedOp {
                 check_range("skinSmooth.shineReduce", *shine_reduce, 0.0, 100.0)?;
                 check_range("skinSmooth.radius", *radius, 0.5, 4.0)?;
                 check_range("skinSmooth.edgeProtect", *edge_protect, 0.0, 100.0)?;
+            }
+            Self::WrinkleReduce {
+                strength,
+                radius,
+                depth_protect,
+                texture_preserve,
+                color_even,
+            } => {
+                check_range("wrinkleReduce.strength", *strength, 0.0, 100.0)?;
+                check_range("wrinkleReduce.radius", *radius, 0.8, 3.5)?;
+                check_range("wrinkleReduce.depthProtect", *depth_protect, 0.0, 100.0)?;
+                check_range(
+                    "wrinkleReduce.texturePreserve",
+                    *texture_preserve,
+                    0.0,
+                    100.0,
+                )?;
+                check_range("wrinkleReduce.colorEven", *color_even, 0.0, 100.0)?;
             }
             Self::Masked {
                 retouch_role,
@@ -762,6 +792,27 @@ impl TypedOp {
                     }
                 })
             }
+            Self::WrinkleReduce {
+                strength,
+                radius,
+                depth_protect,
+                texture_preserve,
+                color_even,
+            } => {
+                if *strength == 0.0 {
+                    return None;
+                }
+                serde_json::json!({
+                    "op": "wrinkleReduce",
+                    "params": {
+                        "strength": z(*strength),
+                        "radius": z(*radius),
+                        "depthProtect": z(*depth_protect),
+                        "texturePreserve": z(*texture_preserve),
+                        "colorEven": z(*color_even),
+                    }
+                })
+            }
             Self::Masked {
                 opacity,
                 invert,
@@ -833,6 +884,7 @@ pub fn is_known_op(name: &str) -> bool {
             | "sharpen"
             | "spotHeal"
             | "skinSmooth"
+            | "wrinkleReduce"
             | "masked"
     )
 }
@@ -948,6 +1000,28 @@ pub fn parse_op(raw: &sidecar::EditOp) -> Result<ParsedOp, FsError> {
             shine_reduce: opt_f32(obj, "skinSmooth", "shineReduce", 0.0)?,
             radius: opt_f32(obj, "skinSmooth", "radius", DEFAULT_SKIN_RADIUS)?,
             edge_protect: opt_f32(obj, "skinSmooth", "edgeProtect", DEFAULT_SKIN_EDGE_PROTECT)?,
+        },
+        "wrinkleReduce" => TypedOp::WrinkleReduce {
+            strength: opt_f32(obj, "wrinkleReduce", "strength", 0.0)?,
+            radius: opt_f32(obj, "wrinkleReduce", "radius", DEFAULT_WRINKLE_RADIUS)?,
+            depth_protect: opt_f32(
+                obj,
+                "wrinkleReduce",
+                "depthProtect",
+                DEFAULT_WRINKLE_DEPTH_PROTECT,
+            )?,
+            texture_preserve: opt_f32(
+                obj,
+                "wrinkleReduce",
+                "texturePreserve",
+                DEFAULT_WRINKLE_TEXTURE_PRESERVE,
+            )?,
+            color_even: opt_f32(
+                obj,
+                "wrinkleReduce",
+                "colorEven",
+                DEFAULT_WRINKLE_COLOR_EVEN,
+            )?,
         },
         "masked" => parse_masked_params(obj)?,
         _ => unreachable!("is_known_op matched all known operations"),
@@ -2248,6 +2322,60 @@ mod tests {
         ] {
             assert_eq!(
                 parse_op(&raw_op("bad", "skinSmooth", true, bad))
+                    .unwrap_err()
+                    .code,
+                FsErrorCode::InvalidSidecar
+            );
+        }
+    }
+
+    #[test]
+    fn parses_validates_and_hashes_wrinkle_reduce_ops() {
+        let raw = raw_op(
+            "op_wr",
+            "wrinkleReduce",
+            true,
+            json!({
+                "strength": 42,
+                "radius": 2.0,
+                "depthProtect": 65,
+                "texturePreserve": 80,
+                "colorEven": 30
+            }),
+        );
+        let parsed = parse_op(&raw).expect("valid wrinkleReduce op");
+        assert!(parsed.kind.is_known());
+        assert!(parsed.kind.is_allowed_in_mask());
+        assert!(known_edit_hash(std::slice::from_ref(&raw)).is_some());
+
+        let neutral = raw_op("op_wr_n", "wrinkleReduce", true, json!({}));
+        assert!(parse_op(&neutral).is_ok());
+        assert_eq!(known_edit_hash(&[neutral]), None);
+
+        let masked_wr = raw_op(
+            "m_wr",
+            "masked",
+            true,
+            json!({
+                "role": "custom",
+                "retouchRole": "wrinkles",
+                "mask": { "shapes": [{ "id": "sh_wr_forehead_1", "kind": "radial", "cx": 0.5, "cy": 0.25, "rx": 0.2, "ry": 0.08 }] },
+                "ops": [{ "id": "sub_1", "op": "wrinkleReduce", "enabled": true, "params": { "strength": 38 } }]
+            }),
+        );
+        assert!(parse_op(&masked_wr).is_ok());
+
+        for bad in [
+            json!({ "strength": -1 }),
+            json!({ "strength": 101 }),
+            json!({ "radius": 0.5 }),
+            json!({ "radius": 3.8 }),
+            json!({ "depthProtect": 120 }),
+            json!({ "texturePreserve": -2 }),
+            json!({ "colorEven": 110 }),
+        ] {
+            assert_eq!(
+                parse_op(&raw_op("bad_wr", "wrinkleReduce", true, bad))
                     .unwrap_err()
                     .code,
                 FsErrorCode::InvalidSidecar

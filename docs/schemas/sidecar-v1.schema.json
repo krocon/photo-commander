@@ -295,6 +295,17 @@
         "radius": { "type": "number", "minimum": 0.5, "maximum": 4.0, "default": 1.5 },
         "edgeProtect": { "type": "number", "minimum": 0, "maximum": 100, "default": 60 }
       }
+    },
+    "wrinkleReduceParams": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "strength": { "type": "number", "minimum": 0, "maximum": 100, "default": 0 },
+        "radius": { "type": "number", "minimum": 0.8, "maximum": 3.5, "default": 1.8 },
+        "depthProtect": { "type": "number", "minimum": 0, "maximum": 100, "default": 65 },
+        "texturePreserve": { "type": "number", "minimum": 0, "maximum": 100, "default": 75 },
+        "colorEven": { "type": "number", "minimum": 0, "maximum": 100, "default": 25 }
+      }
     }
   }
 }

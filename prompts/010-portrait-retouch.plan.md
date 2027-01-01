@@ -61,6 +61,6 @@ flowchart LR
 - [x] M1: Gemeinsames FaceMesh-Fundament & Augen aufhellen (`eyes` + `iris`)
 - [x] M2: Einzelne Pickel entfernen (`spotHeal`, Auto-Quelle, Pickel-Scan & Bühnen-Overlay)
 - [x] M3: Haut glätten & Augenringe reduzieren (`skinSmooth` Frequenztrennung + `underEyes`)
-- [ ] M4: Falten reduzieren (`wrinkleReduce` & 5 schaltbare Gesichtszonen)
+- [x] M4: Falten reduzieren (`wrinkleReduce` & 5 schaltbare Gesichtszonen)
 - [ ] M5: Gesichtskonturen verändern (`faceContour` diffeomorphe Landmark-Verformung)
 - [ ] M6: Schnelle Porträtoptimierung & Professionelle Beauty-Retusche (3D Dodge & Burn, Batch & MCP)

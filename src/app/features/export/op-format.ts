@@ -90,6 +90,8 @@ export function opDisplaySummary(op: Pick<EditOpTemplate, 'op' | 'params'>): str
     }
     case 'skinSmooth':
       return `${EDITOR_TEXTS.percentInt(num('smoothness'))} · ${EDITOR_TEXTS.percentInt(num('texturePreserve', 65))}`;
+    case 'wrinkleReduce':
+      return `${EDITOR_TEXTS.percentInt(num('strength'))} · ${EDITOR_TEXTS.percentInt(num('depthProtect', 65))}`;
     case 'masked': {
       const shapes = (p['mask'] as { shapes?: unknown[] } | undefined)?.shapes;
       const count = Array.isArray(shapes) ? shapes.length : 0;

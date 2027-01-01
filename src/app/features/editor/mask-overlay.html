@@ -1,6 +1,6 @@
 <svg #svg class="mask-svg" [attr.viewBox]="viewBox()" preserveAspectRatio="none" aria-hidden="true">
-  <!-- Passive hover preview outline for any region in the Masks list (E39) -->
-  @if (hoveredShape(); as hs) {
+  <!-- Passive hover preview outline for any region or wrinkle zone in the Masks list (E39, E44) -->
+  @for (hs of hoveredShapes(); track hs.id) {
     @if (hs.kind === 'polygon') {
       <polygon class="hover-outline" [attr.points]="svgPoints(hs.points)" />
     } @else if (hs.kind === 'brush') {

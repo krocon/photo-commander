@@ -521,6 +521,74 @@ export class FakeSidecarApi extends SidecarApi {
       return Promise.resolve({ method, regions, suggestedOp, suggestedOps: [suggestedOp] });
     }
 
+    if (request.target === 'wrinkles') {
+      const range = {
+        l: { min: 0.16, max: 0.92, feather: 0.08 },
+        a: { min: -0.02, max: 0.18, feather: 0.035 },
+        b: { min: -0.02, max: 0.2, feather: 0.04 },
+      };
+      const mkPoly = (id: string, label: string, cx: number, cy: number, rx = 0.06, ry = 0.03) => ({
+        id,
+        label,
+        confidence: 0.88,
+        bounds: { x: cx - rx, y: cy - ry, width: rx * 2, height: ry * 2 },
+        shape: {
+          id,
+          kind: 'polygon',
+          mode: 'add',
+          enabled: true,
+          strength: 1,
+          feather: 0.008,
+          points: [
+            [cx - rx, cy - ry],
+            [cx + rx, cy - ry],
+            [cx + rx, cy + ry],
+            [cx - rx, cy + ry],
+          ],
+        },
+        range,
+        floorB: 0,
+      });
+      const regions = [
+        mkPoly('sh_wr_forehead_1', 'Forehead (1)', 0.5, 0.24, 0.14, 0.04),
+        mkPoly('sh_wr_frown_1', 'Frown (1)', 0.5, 0.34, 0.04, 0.03),
+        mkPoly('sh_wr_crows_r_1', "Crow's feet R (1)", 0.33, 0.4, 0.04, 0.03),
+        mkPoly('sh_wr_crows_l_1', "Crow's feet L (1)", 0.67, 0.4, 0.04, 0.03),
+        mkPoly('sh_wr_nasolabial_r_1', 'Nasolabial R (1)', 0.4, 0.56, 0.04, 0.05),
+        mkPoly('sh_wr_nasolabial_l_1', 'Nasolabial L (1)', 0.6, 0.56, 0.04, 0.05),
+        mkPoly('sh_wr_marionette_r_1', 'Marionette R (1)', 0.41, 0.68, 0.03, 0.04),
+        mkPoly('sh_wr_marionette_l_1', 'Marionette L (1)', 0.59, 0.68, 0.03, 0.04),
+      ];
+      const suggestedOp: EditOp = {
+        id: 'op_wrinkles_1',
+        op: 'masked',
+        enabled: true,
+        label: 'Wrinkles',
+        params: {
+          role: 'custom',
+          retouchRole: 'wrinkles',
+          opacity: 85,
+          invert: false,
+          mask: { shapes: regions.map((r) => r.shape), range },
+          ops: [
+            {
+              id: 'sub_1',
+              op: 'wrinkleReduce',
+              enabled: true,
+              params: {
+                strength: 38,
+                radius: 1.8,
+                depthProtect: 65,
+                texturePreserve: 75,
+                colorEven: 25,
+              },
+            },
+          ],
+        },
+      };
+      return Promise.resolve({ method, regions, suggestedOp, suggestedOps: [suggestedOp] });
+    }
+
     if (request.target === 'eyes' || request.target === 'iris') {
       const isIris = request.target === 'iris';
       const regions = seeds.map((s, idx) => {

@@ -16,6 +16,7 @@ pub mod oklab;
 pub mod ops;
 pub mod sharpen;
 pub mod smooth;
+pub mod wrinkle;
 
 use crate::error::FsError;
 use crate::image::decode::Picture;
@@ -291,6 +292,22 @@ pub fn apply_ops(mut img: WorkingImage, ops: &[TypedOp], quality: RenderQuality)
                     shine_reduce: *shine_reduce,
                     radius: *radius,
                     edge_protect: *edge_protect,
+                },
+            ),
+            TypedOp::WrinkleReduce {
+                strength,
+                radius,
+                depth_protect,
+                texture_preserve,
+                color_even,
+            } => wrinkle::wrinkle_reduce(
+                img,
+                wrinkle::WrinkleReduceParams {
+                    strength: *strength,
+                    radius: *radius,
+                    depth_protect: *depth_protect,
+                    texture_preserve: *texture_preserve,
+                    color_even: *color_even,
                 },
             ),
             TypedOp::Masked {

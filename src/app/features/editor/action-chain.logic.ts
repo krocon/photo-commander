@@ -22,6 +22,10 @@ import {
   DEFAULT_SKIN_EDGE_PROTECT,
   DEFAULT_SKIN_RADIUS,
   DEFAULT_SKIN_TEXTURE_PRESERVE,
+  DEFAULT_WRINKLE_COLOR_EVEN,
+  DEFAULT_WRINKLE_DEPTH_PROTECT,
+  DEFAULT_WRINKLE_RADIUS,
+  DEFAULT_WRINKLE_TEXTURE_PRESERVE,
   isIdentityCurve,
   parseCurveChannel,
 } from './edit-math';
@@ -46,6 +50,7 @@ export const KNOWN_OPS = [
   'sharpen',
   'spotHeal',
   'skinSmooth',
+  'wrinkleReduce',
   'masked',
 ] as const;
 
@@ -125,6 +130,14 @@ export function defaultParams(op: KnownOpType): Record<string, unknown> {
         radius: DEFAULT_SKIN_RADIUS,
         edgeProtect: DEFAULT_SKIN_EDGE_PROTECT,
       };
+    case 'wrinkleReduce':
+      return {
+        strength: 0,
+        radius: DEFAULT_WRINKLE_RADIUS,
+        depthProtect: DEFAULT_WRINKLE_DEPTH_PROTECT,
+        texturePreserve: DEFAULT_WRINKLE_TEXTURE_PRESERVE,
+        colorEven: DEFAULT_WRINKLE_COLOR_EVEN,
+      };
     case 'masked':
       return {
         role: 'custom',
@@ -178,6 +191,8 @@ export function isNeutralParams(op: string, params: Record<string, unknown>): bo
       return !Array.isArray(params['spots']) || params['spots'].length === 0;
     case 'skinSmooth':
       return n('smoothness') === 0 && n('colorEvenness') === 0 && n('shineReduce') === 0;
+    case 'wrinkleReduce':
+      return n('strength') === 0;
     case 'monochrome':
     case 'rotate':
     case 'masked':
@@ -576,6 +591,29 @@ export function toggleMaskShape(ops: readonly EditOp[], opId: string, shapeId: s
   });
 }
 
+/** Toggles all mask shapes whose `id` begins with `prefix` (e.g. a wrinkle zone across L/R). */
+export function setMaskShapesEnabledByPrefix(
+  ops: readonly EditOp[],
+  opId: string,
+  prefix: string,
+  enabled: boolean,
+): EditOp[] {
+  return updateMaskedOp(ops, opId, (op) => {
+    const shapes = readMaskShapes(op);
+    const maskObj = (op.params['mask'] as Record<string, unknown>) ?? {};
+    return {
+      ...op,
+      params: {
+        ...op.params,
+        mask: {
+          ...maskObj,
+          shapes: shapes.map((s) => (s.id.startsWith(prefix) ? { ...s, enabled } : s)),
+        },
+      },
+    };
+  });
+}
+
 export function removeMaskShape(ops: readonly EditOp[], opId: string, shapeId: string): EditOp[] {
   return updateMaskedOp(ops, opId, (op) => {
     const shapes = readMaskShapes(op);
@@ -611,6 +649,7 @@ export function upsertMaskSubOp(
     const keepNeutralTeeth =
       (op.params['role'] === 'teeth' && subOpType === 'neutralize') ||
       (op.params['retouchRole'] === 'skin' && subOpType === 'skinSmooth') ||
+      (op.params['retouchRole'] === 'wrinkles' && subOpType === 'wrinkleReduce') ||
       (op.params['retouchRole'] === 'underEyes' &&
         (subOpType === 'skinSmooth' || subOpType === 'neutralize'));
 

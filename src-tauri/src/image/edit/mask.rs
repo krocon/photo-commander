@@ -12,6 +12,7 @@ use super::ops::{
 };
 use super::sharpen;
 use super::smooth::{self, SkinSmoothParams};
+use super::wrinkle::{self, WrinkleReduceParams};
 use super::{MAX_THREADS, PARALLEL_THRESHOLD, WorkingImage};
 use std::sync::Mutex;
 
@@ -567,6 +568,7 @@ pub fn apply_masked(
             shine_reduce,
             ..
         } => *smoothness > 0.0 || *color_evenness > 0.0 || *shine_reduce > 0.0,
+        TypedOp::WrinkleReduce { strength, .. } => *strength > 0.0,
         _ => false,
     });
 
@@ -667,6 +669,11 @@ fn apply_masked_with_spatial(img: &mut WorkingImage, mask: &PreparedMask, active
             } if *smoothness > 0.0 || *color_evenness > 0.0 || *shine_reduce > 0.0 => {
                 pad = pad.saturating_add(smooth::bilateral_padding(*radius, full_w, full_h));
             }
+            TypedOp::WrinkleReduce {
+                strength, radius, ..
+            } if *strength > 0.0 => {
+                pad = pad.saturating_add(smooth::bilateral_padding(*radius, full_w, full_h));
+            }
             _ => {}
         }
     }
@@ -725,6 +732,26 @@ fn apply_masked_with_spatial(img: &mut WorkingImage, mask: &PreparedMask, active
                         shine_reduce: *shine_reduce,
                         radius: *radius,
                         edge_protect: *edge_protect,
+                    },
+                    full_w,
+                    full_h,
+                );
+            }
+            TypedOp::WrinkleReduce {
+                strength,
+                radius,
+                depth_protect,
+                texture_preserve,
+                color_even,
+            } => {
+                roi = wrinkle::wrinkle_reduce_ref_dims(
+                    roi,
+                    WrinkleReduceParams {
+                        strength: *strength,
+                        radius: *radius,
+                        depth_protect: *depth_protect,
+                        texture_preserve: *texture_preserve,
+                        color_even: *color_even,
                     },
                     full_w,
                     full_h,
@@ -970,6 +997,80 @@ mod tests {
                     assert!(
                         (masked.data[idx][c] - expected).abs() < 1e-5,
                         "skinSmooth ROI mismatch at ({x},{y}) ch {c}: got {} expected {}",
+                        masked.data[idx][c],
+                        expected
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn padded_roi_wrinkle_reduce_matches_full_image_blend() {
+        let (w, h) = (32u32, 24u32);
+        let mut data = vec![[0.52f32, 0.35, 0.25]; (w * h) as usize];
+        for x in 6..26 {
+            data[11 * w as usize + x] = [0.38, 0.25, 0.17];
+            data[12 * w as usize + x] = [0.36, 0.24, 0.16];
+        }
+        let src = WorkingImage {
+            width: w,
+            height: h,
+            data,
+            icc: None,
+            was_gray: false,
+        };
+        let mask_def = MaskDefinition {
+            shapes: vec![MaskShape {
+                id: "sh_wr_forehead_1".into(),
+                enabled: true,
+                mode: MaskCombineMode::Add,
+                strength: 1.0,
+                kind: MaskShapeKind::Radial {
+                    cx: 0.5,
+                    cy: 0.5,
+                    rx: 0.24,
+                    ry: 0.2,
+                    angle: 0.0,
+                    feather: 0.4,
+                },
+            }],
+            range: None,
+        };
+        let sub = vec![ParsedOp {
+            id: "sub1".into(),
+            enabled: true,
+            label: None,
+            kind: TypedOp::WrinkleReduce {
+                strength: 55.0,
+                radius: 1.8,
+                depth_protect: 65.0,
+                texture_preserve: 75.0,
+                color_even: 25.0,
+            },
+        }];
+
+        let masked = apply_masked(src.clone(), 85.0, false, &mask_def, &sub);
+        let full = wrinkle::wrinkle_reduce(
+            src.clone(),
+            WrinkleReduceParams {
+                strength: 55.0,
+                radius: 1.8,
+                depth_protect: 65.0,
+                texture_preserve: 75.0,
+                color_even: 25.0,
+            },
+        );
+        let prep = PreparedMask::prepare(&mask_def, 85.0, false, w, h).unwrap();
+        for y in 0..h as usize {
+            for x in 0..w as usize {
+                let idx = y * w as usize + x;
+                let w_eff = prep.eval_weight(x, y, src.data[idx]);
+                for c in 0..3 {
+                    let expected = src.data[idx][c] * (1.0 - w_eff) + full.data[idx][c] * w_eff;
+                    assert!(
+                        (masked.data[idx][c] - expected).abs() < 1e-5,
+                        "wrinkleReduce ROI mismatch at ({x},{y}) ch {c}: got {} expected {}",
                         masked.data[idx][c],
                         expected
                     );

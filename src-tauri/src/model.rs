@@ -591,6 +591,7 @@ pub enum MaskTarget {
     Blemishes,
     Skin,
     UnderEyes,
+    Wrinkles,
 }
 
 /// Normalized seed click coordinate `[0, 1]²` for Smart-Seed detection (Design 009 §5.1, §6.1).

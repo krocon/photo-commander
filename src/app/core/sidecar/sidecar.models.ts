@@ -155,7 +155,16 @@ export interface SkinSmoothOpParams {
   readonly edgeProtect?: number;
 }
 
-export type MaskTarget = 'teeth' | 'eyes' | 'iris' | 'blemishes' | 'skin' | 'underEyes';
+export interface WrinkleReduceOpParams {
+  readonly strength?: number;
+  readonly radius?: number;
+  readonly depthProtect?: number;
+  readonly texturePreserve?: number;
+  readonly colorEven?: number;
+}
+
+export type MaskTarget =
+  'teeth' | 'eyes' | 'iris' | 'blemishes' | 'skin' | 'underEyes' | 'wrinkles';
 export type DetectMasksMethod = 'seed' | 'autoFace';
 
 export interface MaskSeedPoint {

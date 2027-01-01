@@ -11,6 +11,7 @@ pub mod eyes;
 pub mod faces;
 pub mod skin;
 pub mod teeth_seed;
+pub mod wrinkles;
 
 use crate::error::{FsError, FsErrorCode};
 use crate::image::edit::WorkingImage;
@@ -121,6 +122,18 @@ pub fn detect_portrait_masks(
                     skin::build_suggested_under_eyes_op(&regions, skin::DEFAULT_UNDER_EYE_SHADOWS);
                 (regions, op)
             }
+            MaskTarget::Wrinkles => {
+                let mut regions = Vec::with_capacity(pts.len());
+                for (idx, seed) in pts.iter().enumerate() {
+                    if let Some(region) =
+                        wrinkles::detect_wrinkles_from_seed(img, (seed.x, seed.y), idx)
+                    {
+                        regions.push(region);
+                    }
+                }
+                let op = wrinkles::build_suggested_wrinkles_op(&regions);
+                (regions, op)
+            }
         };
         let suggested_ops = suggested_op.clone().into_iter().collect();
         return Ok(DetectMasksResponse {
@@ -140,6 +153,7 @@ pub fn detect_portrait_masks(
             MaskTarget::Blemishes => blemish::detect_blemishes_auto(img),
             MaskTarget::Skin => skin::detect_skin_auto(img),
             MaskTarget::UnderEyes => skin::detect_under_eyes_auto(img),
+            MaskTarget::Wrinkles => wrinkles::detect_wrinkles_auto(img),
         }
     }
     #[cfg(not(feature = "face-detect"))]

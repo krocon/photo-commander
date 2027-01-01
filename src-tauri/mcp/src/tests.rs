@@ -391,6 +391,28 @@ async fn handshake_resources_and_read_only_enforcement() {
         "underEyes"
     );
 
+    // Read-only detect_portrait_masks also supports wrinkles (Design 010 M4)
+    let detected_wr = mcp
+        .call_tool(
+            "detect_portrait_masks",
+            json!({
+                "scanId": scan_id,
+                "photoId": photo_id,
+                "target": "wrinkles",
+                "seeds": [{ "x": 0.5, "y": 0.35 }]
+            }),
+        )
+        .await;
+    assert!(detected_wr.get("isError").is_none(), "{detected_wr}");
+    assert_eq!(
+        detected_wr["structuredContent"]["suggestedOp"]["params"]["retouchRole"],
+        "wrinkles"
+    );
+    assert_eq!(
+        detected_wr["structuredContent"]["suggestedOp"]["params"]["ops"][0]["op"],
+        "wrinkleReduce"
+    );
+
     // Read-only zero-click detect_portrait_masks (without seeds) works automatically when
     // compiled with `face-detect` (M4) and reports `detection_unavailable` otherwise.
     let auto_detected = mcp

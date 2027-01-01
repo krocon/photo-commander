@@ -29,6 +29,10 @@ import {
   DEFAULT_SKIN_EDGE_PROTECT,
   DEFAULT_SKIN_RADIUS,
   DEFAULT_SKIN_TEXTURE_PRESERVE,
+  DEFAULT_WRINKLE_COLOR_EVEN,
+  DEFAULT_WRINKLE_DEPTH_PROTECT,
+  DEFAULT_WRINKLE_RADIUS,
+  DEFAULT_WRINKLE_TEXTURE_PRESERVE,
   effectiveSharpenSigma,
   gaussianHalfKernel,
   HIGHLIGHTS_EV_PER_UNIT,
@@ -66,6 +70,11 @@ import {
   WHITES_EV_PER_UNIT,
   WHITES_HI,
   WHITES_LO,
+  WRINKLE_DEPTH_HI,
+  WRINKLE_DEPTH_LO,
+  WRINKLE_EDGE_PROTECT,
+  WRINKLE_LIFT_MAX,
+  WRINKLE_VALLEY_SCALE,
 } from './edit-math';
 
 export interface RenderedSize {
@@ -599,9 +608,10 @@ void main() {
 }
 `;
 
-// Separable 2-band cross-bilateral filter in Oklab (`skinSmooth`, A73, A76).
+// Separable 2-band cross-bilateral filter in Oklab (`skinSmooth` & `wrinkleReduce`, A73, A74, A76).
 // uMode == 0: horizontal pass packing (L_coarse, a_coarse, b_coarse, L_fine).
 // uMode == 1: vertical pass + skinSmooth recombination.
+// uMode == 2: vertical pass + wrinkleReduce valley lifting recombination.
 const BILATERAL_FRAG_SRC = `#version 300 es
 precision highp float;
 in vec2 vUv;
@@ -615,7 +625,7 @@ uniform int uMode;
 uniform vec2 uTexel;
 uniform ivec2 uHalf;
 uniform vec3 uSigmas; // (inv2SigmaC2, inv2SigmaF2, inv2SigmaR2)
-uniform vec4 uParams; // skinSmooth: (smoothT, texT, shineT, chromaT)
+uniform vec4 uParams; // skinSmooth: (smoothT, texT, shineT, chromaT); wrinkleReduce: (strengthT, depthT, texT, colorT)
 ${COMMON_GLSL}
 
 vec3 sampleGuideLab(vec2 uv) {
@@ -713,13 +723,32 @@ void main() {
   vec3 coarse = sc / wsumC;
   float fineL = sfL / wsumF;
 
-  float hL = g0.x - fineL;
-  float lSmooth = coarse.x + uParams.y * hL;
-  float l1 = mix(g0.x, lSmooth, uParams.x);
-  float wShine = smoothstep(${glslFloat(SKIN_SHINE_LO)}, ${glslFloat(SKIN_SHINE_HI)}, g0.x) * uParams.z;
-  float lOut = max(mix(l1, min(l1, coarse.x), wShine), 0.0);
-  vec2 abOut = mix(g0.yz, coarse.yz, uParams.w);
-  vec3 res = oklabToLinearRgb(vec3(lOut, abOut.x, abOut.y));
+  vec3 res;
+  if (uMode == 1) {
+    float hL = g0.x - fineL;
+    float lSmooth = coarse.x + uParams.y * hL;
+    float l1 = mix(g0.x, lSmooth, uParams.x);
+    float wShine = smoothstep(${glslFloat(SKIN_SHINE_LO)}, ${glslFloat(SKIN_SHINE_HI)}, g0.x) * uParams.z;
+    float lOut = max(mix(l1, min(l1, coarse.x), wShine), 0.0);
+    vec2 abOut = mix(g0.yz, coarse.yz, uParams.w);
+    res = oklabToLinearRgb(vec3(lOut, abOut.x, abOut.y));
+  } else {
+    float v = max(coarse.x - fineL, 0.0);
+    if (v <= 0.0) {
+      res = oklabToLinearRgb(g0);
+    } else {
+      float tHi = mix(${glslFloat(WRINKLE_DEPTH_LO)}, ${glslFloat(WRINKLE_DEPTH_HI)}, uParams.y);
+      float wStruct = 1.0 - smoothstep(0.5 * tHi, tHi, v);
+      float lLift = v * wStruct * uParams.x * ${glslFloat(WRINKLE_LIFT_MAX)};
+      float wValley = clamp(v / ${glslFloat(WRINKLE_VALLEY_SCALE)}, 0.0, 1.0) * wStruct;
+      float hL = g0.x - fineL;
+      float texDamp = (1.0 - uParams.z) * wValley * uParams.x;
+      float lOut = max(g0.x + lLift - texDamp * hL, 0.0);
+      float wC = wValley * uParams.w;
+      vec2 abOut = mix(g0.yz, coarse.yz, wC);
+      res = oklabToLinearRgb(vec3(lOut, abOut.x, abOut.y));
+    }
+  }
   if (uOutputSrgb == 1) res = linearToSrgb(res);
   outColor = vec4(max(res, vec3(0.0)), 1.0);
 }
@@ -1042,6 +1071,28 @@ export class GlEditPipeline {
             innerSlot = dst.idx;
             innerIsSrgb = targetIsSrgb;
             anyInnerApplied = true;
+            continue;
+          }
+          if (sub.op === 'wrinkleReduce') {
+            const sp = sub.params ?? {};
+            const strength = clamp(numParam(sp, 'strength', 0), 0, 100);
+            if (strength <= 0) continue;
+            const horiz = pickSlotExcluding(origSlot, innerSlot, curW, curH);
+            const dst = pickSlotExcluding(origSlot, innerSlot, curW, curH, horiz.idx);
+            this.drawWrinkleReduce(
+              innerTex,
+              horiz.slot,
+              dst.slot.fbo,
+              curW,
+              curH,
+              innerIsSrgb,
+              targetIsSrgb,
+              sp,
+            );
+            innerTex = dst.slot.tex;
+            innerSlot = dst.idx;
+            innerIsSrgb = targetIsSrgb;
+            anyInnerApplied = true;
           }
         }
 
@@ -1231,6 +1282,27 @@ export class GlEditPipeline {
         const horiz = pickSlotExcluding(curSlot, -1, curW, curH);
         const dst = pickSlotExcluding(curSlot, horiz.idx, curW, curH);
         this.drawSkinSmooth(
+          curTex,
+          horiz.slot,
+          dst.slot.fbo,
+          curW,
+          curH,
+          curIsSrgb,
+          targetIsSrgb,
+          p,
+        );
+        curTex = dst.slot.tex;
+        curSlot = dst.idx;
+        curIsSrgb = targetIsSrgb;
+        continue;
+      }
+
+      if (op.op === 'wrinkleReduce') {
+        const strength = clamp(numParam(p, 'strength', 0), 0, 100);
+        if (strength <= 0) continue;
+        const horiz = pickSlotExcluding(curSlot, -1, curW, curH);
+        const dst = pickSlotExcluding(curSlot, horiz.idx, curW, curH);
+        this.drawWrinkleReduce(
           curTex,
           horiz.slot,
           dst.slot.fbo,
@@ -1829,6 +1901,77 @@ export class GlEditPipeline {
     gl.bindTexture(gl.TEXTURE_2D, horizSlot.tex);
     gl.uniform1i(gl.getUniformLocation(this.bilateralProg, 'uOutputSrgb'), outputSrgb ? 1 : 0);
     gl.uniform1i(gl.getUniformLocation(this.bilateralProg, 'uMode'), 1);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+  }
+
+  private drawWrinkleReduce(
+    guideTex: WebGLTexture,
+    horizSlot: FboSlot,
+    dstFbo: WebGLFramebuffer,
+    w: number,
+    h: number,
+    inputSrgb: boolean,
+    outputSrgb: boolean,
+    params: Record<string, unknown>,
+  ): void {
+    const gl = this.gl;
+    const strength = clamp(numParam(params, 'strength', 0), 0, 100);
+    const radius = clamp(numParam(params, 'radius', DEFAULT_WRINKLE_RADIUS), 0.8, 3.5);
+    const depthProtect = clamp(
+      numParam(params, 'depthProtect', DEFAULT_WRINKLE_DEPTH_PROTECT),
+      0,
+      100,
+    );
+    const texturePreserve = clamp(
+      numParam(params, 'texturePreserve', DEFAULT_WRINKLE_TEXTURE_PRESERVE),
+      0,
+      100,
+    );
+    const colorEven = clamp(numParam(params, 'colorEven', DEFAULT_WRINKLE_COLOR_EVEN), 0, 100);
+
+    const [sigmaC, sigmaF] = bilateralSigmas(radius, w, h);
+    const sigmaR = bilateralRangeSigma(WRINKLE_EDGE_PROTECT);
+    const halfC = bilateralHalfWidth(sigmaC);
+    const halfF = bilateralHalfWidth(sigmaF);
+    const inv2C = 1 / (2 * sigmaC * sigmaC);
+    const inv2F = 1 / (2 * sigmaF * sigmaF);
+    const inv2R = 1 / (2 * sigmaR * sigmaR);
+    const encodeOklab = this.floatTargets ? 0 : 1;
+
+    gl.useProgram(this.bilateralProg);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, guideTex);
+    gl.uniform1i(gl.getUniformLocation(this.bilateralProg, 'uGuideTex'), 0);
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, this.dummyMaskTex);
+    gl.uniform1i(gl.getUniformLocation(this.bilateralProg, 'uHorizTex'), 1);
+    gl.uniform1i(gl.getUniformLocation(this.bilateralProg, 'uInputSrgb'), inputSrgb ? 1 : 0);
+    gl.uniform1i(gl.getUniformLocation(this.bilateralProg, 'uOutputSrgb'), 0);
+    gl.uniform1i(gl.getUniformLocation(this.bilateralProg, 'uEncodeOklab'), encodeOklab);
+    gl.uniform1i(gl.getUniformLocation(this.bilateralProg, 'uMode'), 0);
+    gl.uniform2f(gl.getUniformLocation(this.bilateralProg, 'uTexel'), 1 / w, 1 / h);
+    gl.uniform2i(gl.getUniformLocation(this.bilateralProg, 'uHalf'), halfC, halfF);
+    gl.uniform3f(gl.getUniformLocation(this.bilateralProg, 'uSigmas'), inv2C, inv2F, inv2R);
+    gl.uniform4f(
+      gl.getUniformLocation(this.bilateralProg, 'uParams'),
+      strength / 100,
+      depthProtect / 100,
+      texturePreserve / 100,
+      colorEven / 100,
+    );
+
+    // Pass 0: horizontal cross-bilateral -> horizSlot
+    gl.bindFramebuffer(gl.FRAMEBUFFER, horizSlot.fbo);
+    gl.viewport(0, 0, w, h);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+    // Pass 1: vertical cross-bilateral + wrinkleReduce recombine -> dstFbo
+    gl.bindFramebuffer(gl.FRAMEBUFFER, dstFbo);
+    gl.viewport(0, 0, w, h);
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, horizSlot.tex);
+    gl.uniform1i(gl.getUniformLocation(this.bilateralProg, 'uOutputSrgb'), outputSrgb ? 1 : 0);
+    gl.uniform1i(gl.getUniformLocation(this.bilateralProg, 'uMode'), 2);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
 

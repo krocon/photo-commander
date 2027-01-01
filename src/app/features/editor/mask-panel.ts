@@ -23,6 +23,10 @@ import {
   DEFAULT_SKIN_EDGE_PROTECT,
   DEFAULT_SKIN_RADIUS,
   DEFAULT_SKIN_TEXTURE_PRESERVE,
+  DEFAULT_WRINKLE_COLOR_EVEN,
+  DEFAULT_WRINKLE_DEPTH_PROTECT,
+  DEFAULT_WRINKLE_RADIUS,
+  DEFAULT_WRINKLE_TEXTURE_PRESERVE,
 } from './edit-math';
 import { EDITOR_TEXTS } from './editor-texts';
 import { EditorStore } from './editor.store';
@@ -163,9 +167,52 @@ export class MaskPanel {
   );
   protected readonly isSkinMask = computed(() => this.activeRetouchRole() === 'skin');
   protected readonly isUnderEyesMask = computed(() => this.activeRetouchRole() === 'underEyes');
+  protected readonly isWrinklesMask = computed(() => this.activeRetouchRole() === 'wrinkles');
   protected readonly isSpecializedMask = computed(
-    () => this.isTeethMask() || this.isEyesMask() || this.isSkinMask() || this.isUnderEyesMask(),
+    () =>
+      this.isTeethMask() ||
+      this.isEyesMask() ||
+      this.isSkinMask() ||
+      this.isUnderEyesMask() ||
+      this.isWrinklesMask(),
   );
+
+  protected readonly wrinkleReduceParams = computed(() => {
+    const m = this.activeMask();
+    const sub = m ? readMaskSubOps(m).find((s) => s.op === 'wrinkleReduce') : undefined;
+    const p = sub?.params ?? {};
+    const n = (k: string, d: number) =>
+      typeof p[k] === 'number' && Number.isFinite(p[k]) ? p[k] : d;
+    return {
+      strength: n('strength', 0),
+      radius: n('radius', DEFAULT_WRINKLE_RADIUS),
+      depthProtect: n('depthProtect', DEFAULT_WRINKLE_DEPTH_PROTECT),
+      texturePreserve: n('texturePreserve', DEFAULT_WRINKLE_TEXTURE_PRESERVE),
+      colorEven: n('colorEven', DEFAULT_WRINKLE_COLOR_EVEN),
+    };
+  });
+
+  protected readonly wrinkleZones = computed(() => {
+    if (!this.isWrinklesMask()) return [];
+    const shapes = this.activeShapes();
+    const defs = [
+      { key: 'forehead', prefix: 'sh_wr_forehead_', label: this.t.maskWrinkleZoneForehead },
+      { key: 'frown', prefix: 'sh_wr_frown_', label: this.t.maskWrinkleZoneFrown },
+      { key: 'crows', prefix: 'sh_wr_crows_', label: this.t.maskWrinkleZoneCrowsFeet },
+      { key: 'nasolabial', prefix: 'sh_wr_nasolabial_', label: this.t.maskWrinkleZoneNasolabial },
+      { key: 'marionette', prefix: 'sh_wr_marionette_', label: this.t.maskWrinkleZoneMarionette },
+    ];
+    return defs
+      .map((d) => {
+        const matched = shapes.filter((s) => s.id.startsWith(d.prefix));
+        if (matched.length === 0) return null;
+        return {
+          ...d,
+          enabled: matched.some((s) => s.enabled !== false),
+        };
+      })
+      .filter((z): z is NonNullable<typeof z> => z !== null);
+  });
 
   protected readonly skinSmoothParams = computed(() => {
     const m = this.activeMask();
@@ -272,6 +319,7 @@ export class MaskPanel {
     }
     if (op.params['retouchRole'] === 'skin') return this.t.maskDefaultSkinLabel;
     if (op.params['retouchRole'] === 'underEyes') return this.t.maskDefaultUnderEyesLabel;
+    if (op.params['retouchRole'] === 'wrinkles') return this.t.maskDefaultWrinklesLabel;
     return this.t.maskDefaultLabel(index + 1);
   }
 
@@ -426,6 +474,33 @@ export class MaskPanel {
     this.editor.updateMaskSubOp(m.id, 'shadows', { value: 22 });
     const np = this.neutralizeParams();
     this.editor.updateMaskSubOp(m.id, 'neutralize', { ...np, lift: 18 });
+  }
+
+  protected onWrinkleReduceInput(
+    key: 'strength' | 'radius' | 'depthProtect' | 'texturePreserve' | 'colorEven',
+    event: Event,
+  ): void {
+    const m = this.activeMask();
+    const raw = Number((event.target as HTMLInputElement).value);
+    if (!m || !Number.isFinite(raw)) return;
+    const cur = this.wrinkleReduceParams();
+    this.editor.updateMaskSubOp(m.id, 'wrinkleReduce', { ...cur, [key]: raw });
+  }
+
+  protected resetWrinkleReduce(
+    key: 'strength' | 'radius' | 'depthProtect' | 'texturePreserve' | 'colorEven',
+    fallback: number,
+  ): void {
+    const m = this.activeMask();
+    if (!m || !this.editor.writable()) return;
+    const cur = this.wrinkleReduceParams();
+    this.editor.updateMaskSubOp(m.id, 'wrinkleReduce', { ...cur, [key]: fallback });
+  }
+
+  protected toggleWrinkleZone(prefix: string, currentEnabled: boolean): void {
+    const m = this.activeMask();
+    if (!m || !this.editor.writable()) return;
+    this.editor.setMaskZoneEnabled(m.id, prefix, !currentEnabled);
   }
 
   protected localSliderValue(def: LocalSliderDef): number {

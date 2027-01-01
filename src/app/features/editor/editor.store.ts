@@ -39,6 +39,7 @@ import {
   removeOp,
   removeSpotFromOp,
   resetAllKnown,
+  setMaskShapesEnabledByPrefix,
   toggleFlipAxis,
   toggleMaskShape,
   toggleOp,
@@ -712,7 +713,13 @@ export class EditorStore {
     await this.detectTargetAuto('underEyes');
   }
 
-  private async detectTargetAuto(target: 'teeth' | 'eyes' | 'skin' | 'underEyes'): Promise<void> {
+  async detectWrinklesAuto(): Promise<void> {
+    await this.detectTargetAuto('wrinkles');
+  }
+
+  private async detectTargetAuto(
+    target: 'teeth' | 'eyes' | 'skin' | 'underEyes' | 'wrinkles',
+  ): Promise<void> {
     if (!this.writable() || this.maskDetecting()) return;
     const scanId = this.loadedScanId ?? this.photos.opened()?.scanId ?? null;
     const photoId = this.loadedPhotoId ?? this.viewer.photo()?.id ?? null;
@@ -735,7 +742,9 @@ export class EditorStore {
               ? EDITOR_TEXTS.maskAutoEyesNoneFound
               : target === 'skin'
                 ? EDITOR_TEXTS.maskAutoSkinNoneFound
-                : EDITOR_TEXTS.maskAutoUnderEyesNoneFound;
+                : target === 'underEyes'
+                  ? EDITOR_TEXTS.maskAutoUnderEyesNoneFound
+                  : EDITOR_TEXTS.maskAutoWrinklesNoneFound;
         this.notices.show(msg, 'info');
         return;
       }
@@ -747,7 +756,9 @@ export class EditorStore {
             ? EDITOR_TEXTS.maskDefaultEyesLabel
             : target === 'skin'
               ? EDITOR_TEXTS.maskDefaultSkinLabel
-              : EDITOR_TEXTS.maskDefaultUnderEyesLabel;
+              : target === 'underEyes'
+                ? EDITOR_TEXTS.maskDefaultUnderEyesLabel
+                : EDITOR_TEXTS.maskDefaultWrinklesLabel;
       const created: EditOp = {
         ...structuredClone(resp.suggestedOp),
         id: nextOpId(current),
@@ -896,6 +907,13 @@ export class EditorStore {
     if (!this.writable()) return;
     const before = this.ops();
     const next = toggleMaskShape(before, opId, shapeId);
+    this.applyDiscreteMutation(before, next, opId);
+  }
+
+  setMaskZoneEnabled(opId: string, prefix: string, enabled: boolean): void {
+    if (!this.writable()) return;
+    const before = this.ops();
+    const next = setMaskShapesEnabledByPrefix(before, opId, prefix, enabled);
     this.applyDiscreteMutation(before, next, opId);
   }
 

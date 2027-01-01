@@ -83,6 +83,16 @@ export const DEFAULT_SKIN_TEXTURE_PRESERVE = 65;
 export const DEFAULT_SKIN_RADIUS = 1.5;
 export const DEFAULT_SKIN_EDGE_PROTECT = 60;
 
+export const DEFAULT_WRINKLE_RADIUS = 1.8;
+export const DEFAULT_WRINKLE_DEPTH_PROTECT = 65;
+export const DEFAULT_WRINKLE_TEXTURE_PRESERVE = 75;
+export const DEFAULT_WRINKLE_COLOR_EVEN = 25;
+export const WRINKLE_EDGE_PROTECT = 65;
+export const WRINKLE_LIFT_MAX = 0.75;
+export const WRINKLE_DEPTH_LO = 0.28;
+export const WRINKLE_DEPTH_HI = 0.08;
+export const WRINKLE_VALLEY_SCALE = 0.08;
+
 export type RenderQuality = 'fast' | 'high';
 export type MaskOverlayStyle = 'red' | 'cyan' | 'alpha';
 
@@ -709,6 +719,7 @@ function makePointOp(op: EditOp): PointFn | 'spatial' | null {
     case 'sharpen':
     case 'spotHeal':
     case 'skinSmooth':
+    case 'wrinkleReduce':
     case 'masked':
       return 'spatial';
     default:
@@ -1314,6 +1325,8 @@ function applyMasked(
       inner = applySharpen(inner, num(sp, 'amount', 0), num(sp, 'radius', 1), w, h);
     } else if (sub.op === 'skinSmooth') {
       inner = applySkinSmooth(inner, sub.params ?? {}, w, h);
+    } else if (sub.op === 'wrinkleReduce') {
+      inner = applyWrinkleReduce(inner, sub.params ?? {}, w, h);
     }
   }
 
@@ -1868,6 +1881,80 @@ function applySkinSmooth(
   return img;
 }
 
+function applyWrinkleReduce(
+  img: WorkingRgb,
+  params: Record<string, unknown>,
+  refW = img.width,
+  refH = img.height,
+): WorkingRgb {
+  const strength = clamp(num(params, 'strength', 0), 0, 100);
+  const radius = clamp(num(params, 'radius', DEFAULT_WRINKLE_RADIUS), 0.8, 3.5);
+  const depthProtect = clamp(num(params, 'depthProtect', DEFAULT_WRINKLE_DEPTH_PROTECT), 0, 100);
+  const texturePreserve = clamp(
+    num(params, 'texturePreserve', DEFAULT_WRINKLE_TEXTURE_PRESERVE),
+    0,
+    100,
+  );
+  const colorEven = clamp(num(params, 'colorEven', DEFAULT_WRINKLE_COLOR_EVEN), 0, 100);
+
+  if (strength === 0 || img.width === 0 || img.height === 0) return img;
+
+  const { width: w, height: h, data } = img;
+  const n = w * h;
+  const guideLab = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) {
+    const pi = i * 3;
+    const [l, a, b] = linearRgbToOklab(data[pi], data[pi + 1], data[pi + 2]);
+    guideLab[pi] = l;
+    guideLab[pi + 1] = a;
+    guideLab[pi + 2] = b;
+  }
+
+  const [sigmaC, sigmaF] = bilateralSigmas(radius, refW, refH);
+  const sigmaR = bilateralRangeSigma(WRINKLE_EDGE_PROTECT);
+  const filtered = crossBilateralPairOklab(guideLab, w, h, sigmaC, sigmaF, sigmaR);
+
+  const strengthT = strength / 100;
+  const depthT = depthProtect / 100;
+  const texT = texturePreserve / 100;
+  const colorT = colorEven / 100;
+  const tHi = WRINKLE_DEPTH_LO + (WRINKLE_DEPTH_HI - WRINKLE_DEPTH_LO) * depthT;
+  const tLo = 0.5 * tHi;
+
+  for (let i = 0; i < n; i++) {
+    const gi = i * 3;
+    const fi = i * 4;
+    const lIn = guideLab[gi];
+    const aIn = guideLab[gi + 1];
+    const bIn = guideLab[gi + 2];
+
+    const lC = filtered[fi];
+    const aC = filtered[fi + 1];
+    const bC = filtered[fi + 2];
+    const lF = filtered[fi + 3];
+
+    const v = Math.max(lC - lF, 0);
+    if (v <= 0) continue;
+
+    const wStruct = 1 - smoothstep(tLo, tHi, v);
+    const lLift = v * wStruct * strengthT * WRINKLE_LIFT_MAX;
+
+    const wValley = clamp(v / WRINKLE_VALLEY_SCALE, 0, 1) * wStruct;
+    const hL = lIn - lF;
+    const texDamp = (1 - texT) * wValley * strengthT;
+    const lOut = Math.max(lIn + lLift - texDamp * hL, 0);
+
+    const wC = wValley * colorT;
+    const aOut = aIn + (aC - aIn) * wC;
+    const bOut = bIn + (bC - bIn) * wC;
+    const [r, g, b] = oklabToLinearRgb(lOut, aOut, bOut);
+    data[gi] = r;
+    data[gi + 1] = g;
+    data[gi + 2] = b;
+  }
+  return img;
+}
+
 /**
  * Executes active (`enabled: true`) operations in strict array order (`A52`).
  * Unknown ops are safely skipped. When `overlay` is given, composites the selected mask's
@@ -1957,6 +2044,9 @@ export function applyOps(
         break;
       case 'skinSmooth':
         img = applySkinSmooth(img, p);
+        break;
+      case 'wrinkleReduce':
+        img = applyWrinkleReduce(img, p);
         break;
       case 'masked':
         img = applyMasked(img, p, quality);

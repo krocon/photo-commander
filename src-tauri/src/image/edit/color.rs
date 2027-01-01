@@ -222,6 +222,7 @@ impl PreparedPointOp {
             | TypedOp::Sharpen { .. }
             | TypedOp::SpotHeal { .. }
             | TypedOp::SkinSmooth { .. }
+            | TypedOp::WrinkleReduce { .. }
             | TypedOp::Masked { .. }
             | TypedOp::Unknown(_) => None,
         }

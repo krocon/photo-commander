@@ -121,6 +121,8 @@ export class ActionChain {
       }
       case 'skinSmooth':
         return `${this.t.percentInt(num('smoothness'))} · ${this.t.percentInt(num('texturePreserve', 65))}`;
+      case 'wrinkleReduce':
+        return `${this.t.percentInt(num('strength'))} · ${this.t.percentInt(num('depthProtect', 65))}`;
       case 'masked': {
         const shapes = (p['mask'] as { shapes?: unknown[] } | undefined)?.shapes;
         const count = Array.isArray(shapes) ? shapes.length : 0;

@@ -285,4 +285,46 @@ describe('MaskPanel', () => {
     }[];
     expect(ueSubs.find((s) => s.op === 'shadows')?.params['value']).toBe(40);
   });
+
+  it('triggers auto wrinkle detection with 5 toggleable zones and stage hover (Design 010 M4)', async () => {
+    const { fixture, el, editor, api } = await setup();
+
+    el.querySelector<HTMLButtonElement>('.auto-wrinkles-btn')!.click();
+    await Promise.resolve();
+    await Promise.resolve();
+    fixture.detectChanges();
+
+    expect(api.sidecar.detectMaskCalls.at(-1)?.target).toBe('wrinkles');
+    expect(editor.activeMask()?.params['retouchRole']).toBe('wrinkles');
+
+    const chips = Array.from(el.querySelectorAll<HTMLButtonElement>('.zone-chip'));
+    expect(chips).toHaveLength(5);
+
+    // Hovering crow's feet chip sets zone hover prefix on store
+    chips[2].dispatchEvent(new MouseEvent('mouseenter'));
+    expect(editor.hoveredShapeId()).toBe('zone:sh_wr_crows_');
+    chips[2].dispatchEvent(new MouseEvent('mouseleave'));
+    expect(editor.hoveredShapeId()).toBeNull();
+
+    // Clicking crow's feet chip disables both left and right crow's feet shapes
+    chips[2].click();
+    fixture.detectChanges();
+    const shapes = (
+      editor.activeMask()!.params['mask'] as { shapes: { id: string; enabled?: boolean }[] }
+    ).shapes;
+    const crows = shapes.filter((s) => s.id.startsWith('sh_wr_crows_'));
+    expect(crows).toHaveLength(2);
+    expect(crows.every((s) => s.enabled === false)).toBe(true);
+
+    // Strength slider updates wrinkleReduce sub-op
+    const strength = el.querySelector<HTMLInputElement>('#pc-mask-wr-strength')!;
+    strength.value = '55';
+    strength.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    const wrSubs = editor.activeMask()!.params['ops'] as {
+      op: string;
+      params: Record<string, unknown>;
+    }[];
+    expect(wrSubs.find((s) => s.op === 'wrinkleReduce')?.params['strength']).toBe(55);
+  });
 });
