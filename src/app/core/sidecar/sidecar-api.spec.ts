@@ -100,6 +100,24 @@ describe('BackendSidecarApi', () => {
     await api.deletePreset('warm');
     expect(calls[7]).toEqual({ url: 'api/delete_preset', body: { slug: 'warm' } });
 
+    await api.detectPortraitMasks({
+      scanId: 'scan-1',
+      photoId: 'id-a.jpg',
+      target: 'teeth',
+      seeds: [{ x: 0.48, y: 0.42 }],
+    });
+    expect(calls[8]).toEqual({
+      url: 'api/detect_portrait_masks',
+      body: {
+        request: {
+          scanId: 'scan-1',
+          photoId: 'id-a.jpg',
+          target: 'teeth',
+          seeds: [{ x: 0.48, y: 0.42 }],
+        },
+      },
+    });
+
     expect(api.exportDownloadUrl('abc123')).toBe('export/abc123');
   });
 });

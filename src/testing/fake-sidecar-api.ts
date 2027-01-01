@@ -7,6 +7,8 @@ import {
   applyTagsPatch,
   BatchOpMode,
   CreatedVariant,
+  DetectMasksRequest,
+  DetectMasksResponse,
   EditOp,
   EditOpTemplate,
   EditPreset,
@@ -121,6 +123,7 @@ export class FakeSidecarApi extends SidecarApi {
   readonly deleteCalls: DeleteVariantCall[] = [];
   readonly getSidecarCalls: GetSidecarCall[] = [];
   readonly saveSidecarCalls: SaveSidecarCall[] = [];
+  readonly detectMaskCalls: DetectMasksRequest[] = [];
   readonly batchApplyCalls: BatchApplyOpsCall[] = [];
   readonly exportRuns: ExportRun[] = [];
   readonly presets: EditPreset[] = [];
@@ -139,6 +142,7 @@ export class FakeSidecarApi extends SidecarApi {
   failDeleteVariant: FsError | null = null;
   failGetSidecar: FsError | null = null;
   failSaveSidecar: FsError | null = null;
+  failDetectMasks: FsError | null = null;
   failBatchApply: FsError | null = null;
   failSavePreset: FsError | null = null;
   failDeletePreset: FsError | null = null;
@@ -151,6 +155,9 @@ export class FakeSidecarApi extends SidecarApi {
   responder:
     | ((scanId: string, photoIds: readonly string[], patch: PhotoTagsPatch) => Promise<ItemState[]>)
     | null = null;
+
+  /** Optional custom responder for `detectPortraitMasks`. */
+  detectResponder: ((request: DetectMasksRequest) => Promise<DetectMasksResponse>) | null = null;
 
   /** Seeds known photos so `createVariant` clones their metadata and picks the next variant number. */
   seed(photos: readonly PhotoEntry[]): void {
@@ -347,6 +354,80 @@ export class FakeSidecarApi extends SidecarApi {
     };
     this.states.set(photoId, nextState);
     return Promise.resolve({ ...sidecar, ops: clonedOps.map(cloneOp) });
+  }
+
+  detectPortraitMasks(request: DetectMasksRequest): Promise<DetectMasksResponse> {
+    const cloned = structuredClone(request);
+    this.detectMaskCalls.push(cloned);
+    if (this.detectResponder) return this.detectResponder(cloned);
+    if (this.failDetectMasks) return Promise.reject(this.failDetectMasks);
+    const seeds = request.seeds && request.seeds.length > 0 ? request.seeds : [{ x: 0.5, y: 0.5 }];
+    const method = request.seeds && request.seeds.length > 0 ? 'seed' : 'autoFace';
+    const regions = seeds.map((s, idx) => {
+      const rx = 0.05;
+      const ry = 0.02;
+      const points: [number, number][] = [
+        [Math.max(0, s.x - rx), s.y],
+        [s.x, Math.max(0, s.y - ry)],
+        [Math.min(1, s.x + rx), s.y],
+        [s.x, Math.min(1, s.y + ry)],
+      ];
+      return {
+        id: `teeth_${idx + 1}`,
+        label: idx === 0 ? 'Teeth' : `Teeth ${idx + 1}`,
+        confidence: 0.9,
+        bounds: {
+          x: Math.max(0, s.x - rx),
+          y: Math.max(0, s.y - ry),
+          width: rx * 2,
+          height: ry * 2,
+        },
+        shape: {
+          id: `sh_teeth_${idx + 1}`,
+          kind: 'polygon',
+          mode: 'add',
+          enabled: true,
+          strength: 1,
+          feather: 0.004,
+          points,
+        },
+        range: {
+          l: { min: 0.24, max: 0.94, feather: 0.08 },
+          a: { max: 0.072, feather: 0.025 },
+        },
+        floorB: 0.035,
+      };
+    });
+    const suggestedOp: EditOp = {
+      id: 'op_teeth_1',
+      op: 'masked',
+      enabled: true,
+      label: 'Teeth whitening',
+      params: {
+        role: 'teeth',
+        opacity: 100,
+        invert: false,
+        mask: {
+          shapes: regions.map((r) => r.shape),
+          range: regions[0].range,
+        },
+        ops: [
+          {
+            id: 'sub_1',
+            op: 'neutralize',
+            enabled: true,
+            params: {
+              yellowReduce: 35,
+              redReduce: 0,
+              floorB: 0.035,
+              warmthPreserve: 40,
+              lift: 15,
+            },
+          },
+        ],
+      },
+    };
+    return Promise.resolve({ method, regions, suggestedOp });
   }
 
   async batchApplyOps(

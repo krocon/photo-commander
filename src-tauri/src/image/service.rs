@@ -265,6 +265,39 @@ impl ImageService {
         self.inner.shared.budget.clone()
     }
 
+    /// Decodes a read-only linear working preview (`<= max_side` px) with optional `ops` applied,
+    /// respecting the shared memory budget (`A17`, `A65`). Writes nothing to disk or cache.
+    pub fn working_preview(
+        &self,
+        src: &PhotoSource,
+        max_side: u32,
+        ops: &[TypedOp],
+    ) -> Result<WorkingImage, FsError> {
+        let shared = &self.inner.shared;
+        let photo = src.open()?;
+        let source = Source::read(&photo)?;
+        let has_crop = ops.iter().any(|op| matches!(op, TypedOp::Crop { .. }));
+        let decode_side = if has_crop { 0 } else { max_side };
+        let mut work = if source.kind == Kind::Raw {
+            shared.raw_linear(&photo, source, decode_side)?
+        } else {
+            let pic = shared.decode(source.still(None)?, decode_side)?;
+            let need = u64::from(pic.width) * u64::from(pic.height) * 12;
+            let _lease = shared.budget.take(need);
+            WorkingImage::from_picture(&pic)
+        };
+        if !ops.is_empty() {
+            let _lease = shared.budget.take(work.memory_bytes());
+            work = edit::apply_ops(work, ops, RenderQuality::Fast);
+        }
+        if max_side > 0 && work.width.max(work.height) > max_side {
+            let pic = work.to_picture();
+            let scaled = render::scale(&pic, max_side);
+            work = WorkingImage::from_picture(scaled.as_ref());
+        }
+        Ok(work)
+    }
+
     /// Returns what is left.
     pub fn clear(&self, what: CacheKind) -> Result<CacheUsage, FsError> {
         if matches!(what, CacheKind::Thumbs | CacheKind::All) {

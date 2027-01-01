@@ -50,6 +50,8 @@ pub enum FsErrorCode {
     VariantExists,
     /// An export target would overwrite an existing original photo file (A46, E33).
     WouldOverwriteOriginal,
+    /// Automatic face/landmark detection was requested without seeds, but `face-detect` is unavailable (A68).
+    DetectionUnavailable,
 }
 
 /// The one error type every command returns.

@@ -1,5 +1,5 @@
-//! All 12 MCP tools (`A59`, `A60`) built strictly on [`AppCore`]:
-//! - 6 read-only tools (always listed & allowed)
+//! All 13 MCP tools (`A59`, `A60`, `A69`) built strictly on [`AppCore`]:
+//! - 7 read-only tools (always listed & allowed, including `detect_portrait_masks`)
 //! - 6 write tools (hidden in `tools/list` and refused with `read_only` unless `core.is_writable()`)
 //!
 //! Zero direct file-system writes live here (`write_guard.rs` verifies `mcp/src/`).
@@ -11,9 +11,9 @@ use pc_lib::error::{FsError, FsErrorCode};
 use pc_lib::image::edit::ops::parse_op;
 use pc_lib::listener::Listener;
 use pc_lib::model::{
-    BatchOpMode, ColorLabel, ConflictPolicy, EditOpTemplate, ExportColorSpace, ExportDestination,
-    ExportEvent, ExportFormat, ExportRequest, ItemState, PhotoEntry, PhotoFormat, PhotoTagsPatch,
-    ScanEvent,
+    BatchOpMode, ColorLabel, ConflictPolicy, DetectMasksRequest, EditOpTemplate, ExportColorSpace,
+    ExportDestination, ExportEvent, ExportFormat, ExportRequest, ItemState, MaskSeedPoint,
+    MaskTarget, PhotoEntry, PhotoFormat, PhotoTagsPatch, ScanEvent,
 };
 use pc_lib::sidecar::EditOp;
 use serde::Deserialize;
@@ -135,6 +135,37 @@ pub fn list(writable: bool) -> Value {
                 "properties": {
                     "scanId": { "type": "string" },
                     "photoId": { "type": "string" }
+                },
+                "additionalProperties": false
+            }),
+            true,
+            false,
+            true,
+        ),
+        tool_def(
+            "detect_portrait_masks",
+            "Locally detect portrait mask regions (e.g. teeth) and return calibrated polygon masks and a ready-to-apply masked edit op. Read-only: never modifies files.",
+            json!({
+                "type": "object",
+                "required": ["scanId", "photoId", "target"],
+                "properties": {
+                    "scanId": { "type": "string" },
+                    "photoId": { "type": "string" },
+                    "target": { "type": "string", "enum": ["teeth"] },
+                    "seeds": {
+                        "type": "array",
+                        "description": "Optional normalized [0..1] click seed points on teeth (max 16). Omit for automatic face detection when available.",
+                        "maxItems": 16,
+                        "items": {
+                            "type": "object",
+                            "required": ["x", "y"],
+                            "properties": {
+                                "x": { "type": "number", "minimum": 0, "maximum": 1 },
+                                "y": { "type": "number", "minimum": 0, "maximum": 1 }
+                            },
+                            "additionalProperties": false
+                        }
+                    }
                 },
                 "additionalProperties": false
             }),
@@ -351,6 +382,7 @@ pub fn call(core: &AppCore, name: &str, args: Value) -> Result<Value, ToolRpcErr
         "get_photo_info" => tool_get_photo_info(core, args),
         "get_photo_preview" => tool_get_photo_preview(core, args),
         "get_edit_ops" => tool_get_edit_ops(core, args),
+        "detect_portrait_masks" => tool_detect_portrait_masks(core, args),
         "set_photo_tags" => tool_set_photo_tags(core, args),
         "update_edit_ops" => tool_update_edit_ops(core, args),
         "create_variant" => tool_create_variant(core, args),
@@ -752,6 +784,51 @@ fn tool_get_edit_ops(core: &AppCore, args: Value) -> Result<Value, ToolRpcError>
         Ok(sidecar) => Ok(ok_json(
             serde_json::to_value(sidecar).unwrap_or(Value::Null),
         )),
+        Err(e) => Ok(err_fs(e)),
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct DetectMasksArgs {
+    scan_id: String,
+    photo_id: String,
+    target: MaskTarget,
+    #[serde(default)]
+    seeds: Option<Vec<MaskSeedPoint>>,
+}
+
+fn tool_detect_portrait_masks(core: &AppCore, args: Value) -> Result<Value, ToolRpcError> {
+    let input: DetectMasksArgs =
+        serde_json::from_value(args).map_err(|e| ToolRpcError::invalid_params(e.to_string()))?;
+    if let Some(seeds) = &input.seeds {
+        if seeds.len() > pc_lib::image::detect::MAX_SEED_POINTS {
+            return Err(ToolRpcError::invalid_params(format!(
+                "seeds may contain at most {} entries",
+                pc_lib::image::detect::MAX_SEED_POINTS
+            )));
+        }
+        for (i, s) in seeds.iter().enumerate() {
+            if !s.x.is_finite()
+                || !s.y.is_finite()
+                || !(0.0..=1.0).contains(&s.x)
+                || !(0.0..=1.0).contains(&s.y)
+            {
+                return Err(ToolRpcError::invalid_params(format!(
+                    "seeds[{i}] coordinates must be in [0, 1]"
+                )));
+            }
+        }
+    }
+    let req = DetectMasksRequest {
+        scan_id: input.scan_id,
+        photo_id: input.photo_id,
+        target: input.target,
+        ops_before: None,
+        seeds: input.seeds,
+    };
+    match core.detect_portrait_masks(req) {
+        Ok(resp) => Ok(ok_json(serde_json::to_value(resp).unwrap_or(Value::Null))),
         Err(e) => Ok(err_fs(e)),
     }
 }

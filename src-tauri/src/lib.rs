@@ -157,6 +157,7 @@ pub fn run() {
             commands::delete_variant,
             commands::get_sidecar,
             commands::save_sidecar,
+            commands::detect_portrait_masks,
             commands::batch_apply_ops,
             commands::list_presets,
             commands::save_preset,

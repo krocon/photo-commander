@@ -29,6 +29,8 @@ const EN = {
   variant_exists: 'A development variant with this number already exists.',
   would_overwrite_original:
     'Export stopped to protect your original photo. Choose a different folder or filename option.',
+  detection_unavailable:
+    'Automatic face detection is not available in this build. Click directly on the teeth instead.',
   backend_unavailable: 'No connection to Photo Commander.',
   cancelled: 'Cancelled.',
   unknown: 'Something went wrong.',

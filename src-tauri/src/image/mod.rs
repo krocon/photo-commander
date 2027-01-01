@@ -10,6 +10,7 @@
 pub(crate) mod budget;
 mod cache;
 pub(crate) mod decode;
+pub mod detect;
 pub(crate) mod develop;
 pub mod edit;
 mod headers;

@@ -581,6 +581,76 @@ pub enum CacheKind {
     All,
 }
 
+/// Target anatomical/semantic region for local mask detection (Design 009 §6.1).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum MaskTarget {
+    Teeth,
+}
+
+/// Normalized seed click coordinate `[0, 1]²` for Smart-Seed detection (Design 009 §5.1, §6.1).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MaskSeedPoint {
+    pub x: f32,
+    pub y: f32,
+}
+
+/// Request payload for `detect_portrait_masks` (Design 009 §6.1, A69).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DetectMasksRequest {
+    pub scan_id: String,
+    pub photo_id: String,
+    pub target: MaskTarget,
+    /// Optional edit ops preceding the target position in the chain; omitted -> uses saved sidecar.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ops_before: Option<Vec<crate::sidecar::EditOp>>,
+    /// 1..=16 click seeds (Stage B); omitted -> automatic zero-click face detection (Stage A).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub seeds: Option<Vec<MaskSeedPoint>>,
+}
+
+/// Normalized bounding box of a detected mask region in `[0, 1]²`.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DetectedMaskBounds {
+    pub x: f32,
+    pub y: f32,
+    pub width: f32,
+    pub height: f32,
+}
+
+/// One detected semantic region with ready-to-use polygon shape and Oklab calibration.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DetectedMaskRegion {
+    pub id: String,
+    pub label: String,
+    pub confidence: f32,
+    pub bounds: DetectedMaskBounds,
+    pub shape: serde_json::Value,
+    pub range: serde_json::Value,
+    pub floor_b: f32,
+}
+
+/// Detection pipeline method that produced a [`DetectMasksResponse`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum DetectMasksMethod {
+    Seed,
+    AutoFace,
+}
+
+/// Response payload of `detect_portrait_masks` (Design 009 §6.1, A69).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DetectMasksResponse {
+    pub method: DetectMasksMethod,
+    pub regions: Vec<DetectedMaskRegion>,
+    pub suggested_op: Option<crate::sidecar::EditOp>,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

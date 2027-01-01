@@ -152,7 +152,7 @@ async fn handshake_resources_and_read_only_enforcement() {
     let ping = mcp.request("ping", json!({})).await;
     assert_eq!(ping["result"], json!({}));
 
-    // 2. tools/list in read-only mode lists ONLY the 6 read-only tools
+    // 2. tools/list in read-only mode lists ONLY the 7 read-only tools (incl. detect_portrait_masks, A69)
     let listed = mcp.request("tools/list", json!({})).await;
     let names: Vec<&str> = listed["result"]["tools"]
         .as_array()
@@ -169,6 +169,7 @@ async fn handshake_resources_and_read_only_enforcement() {
             "get_photo_info",
             "get_photo_preview",
             "get_edit_ops",
+            "detect_portrait_masks",
         ]
     );
     for tool in listed["result"]["tools"].as_array().unwrap() {
@@ -267,6 +268,29 @@ async fn handshake_resources_and_read_only_enforcement() {
         .unwrap();
     assert_eq!(&raw_jpg[..2], &[0xFF, 0xD8], "valid JPEG SOI header");
 
+    // Read-only detect_portrait_masks succeeds with seeds and returns calibrated masked op (A69)
+    let detected = mcp
+        .call_tool(
+            "detect_portrait_masks",
+            json!({
+                "scanId": scan_id,
+                "photoId": photo_id,
+                "target": "teeth",
+                "seeds": [{ "x": 0.5, "y": 0.5 }]
+            }),
+        )
+        .await;
+    assert!(detected.get("isError").is_none(), "{detected}");
+    assert_eq!(detected["structuredContent"]["method"], "seed");
+    assert_eq!(
+        detected["structuredContent"]["regions"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    assert_eq!(detected["structuredContent"]["suggestedOp"]["op"], "masked");
+
     // 5. Direct calls to all 6 write tools are refused with `read_only`
     for (tool, args) in [
         (
@@ -321,9 +345,9 @@ async fn writable_full_e2e_workflow_mid_chain_delete_export_and_original_protect
 
     let mut mcp = StdioHarness::start(core);
 
-    // Writable tools/list exposes all 12 tools
+    // Writable tools/list exposes all 13 tools
     let listed = mcp.request("tools/list", json!({})).await;
-    assert_eq!(listed["result"]["tools"].as_array().unwrap().len(), 12);
+    assert_eq!(listed["result"]["tools"].as_array().unwrap().len(), 13);
 
     // 1. list_photos
     let photos = mcp
@@ -459,6 +483,37 @@ async fn writable_full_e2e_workflow_mid_chain_delete_export_and_original_protect
         .map(|o| o["op"].as_str().unwrap())
         .collect();
     assert_eq!(ops_after, vec!["exposure", "crop"]);
+
+    // 4b. Agent portrait mask workflow: detect_portrait_masks -> update_edit_ops(append) -> preview
+    let detected_var = mcp
+        .call_tool(
+            "detect_portrait_masks",
+            json!({
+                "scanId": scan_id,
+                "photoId": var_id,
+                "target": "teeth",
+                "seeds": [{ "x": 0.5, "y": 0.5 }]
+            }),
+        )
+        .await;
+    let suggested_params = detected_var["structuredContent"]["suggestedOp"]["params"].clone();
+    let after_mask = mcp
+        .call_tool(
+            "update_edit_ops",
+            json!({
+                "scanId": scan_id,
+                "photoId": var_id,
+                "action": {
+                    "kind": "append",
+                    "op": "masked",
+                    "label": "Teeth",
+                    "params": suggested_params
+                }
+            }),
+        )
+        .await;
+    assert!(after_mask.get("isError").is_none(), "{after_mask}");
+    assert_eq!(after_mask["structuredContent"]["ops"][2]["op"], "masked");
 
     // Preview of edited variant differs from unedited preview
     let edited_prev = mcp

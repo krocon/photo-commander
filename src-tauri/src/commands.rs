@@ -17,9 +17,10 @@ use crate::keymap_file::KeymapOverrides;
 use crate::library::Roots;
 use crate::listener::Listener;
 use crate::model::{
-    AppInfo, BatchOpMode, CacheKind, CacheUsage, CreatedVariant, EditOpTemplate, EditPreset,
-    ExportEvent, ExportRequest, ExportStarted, FolderListing, ItemState, LibraryState, MetaEvent,
-    OpenedFolder, PhotoInfo, PhotoSidecar, PhotoTagsPatch, ScanEvent,
+    AppInfo, BatchOpMode, CacheKind, CacheUsage, CreatedVariant, DetectMasksRequest,
+    DetectMasksResponse, EditOpTemplate, EditPreset, ExportEvent, ExportRequest, ExportStarted,
+    FolderListing, ItemState, LibraryState, MetaEvent, OpenedFolder, PhotoInfo, PhotoSidecar,
+    PhotoTagsPatch, ScanEvent,
 };
 use crate::paths;
 use crate::settings::{LoadedSettings, SettingsWarning};
@@ -279,6 +280,15 @@ pub async fn save_sidecar(
     label: Option<String>,
 ) -> Result<PhotoSidecar, FsError> {
     blocking(move || core(&app)?.save_sidecar(&scan_id, &photo_id, ops, label)).await
+}
+
+/// Runs read-only local portrait mask detection (`A65`, `A68`, `A69`).
+#[tauri::command]
+pub async fn detect_portrait_masks(
+    app: AppHandle,
+    request: DetectMasksRequest,
+) -> Result<DetectMasksResponse, FsError> {
+    blocking(move || core(&app)?.detect_portrait_masks(request)).await
 }
 
 /// Applies edit op templates onto one or more photos/variants (E32).
@@ -548,6 +558,6 @@ mod command_rules {
                 count += 1;
             }
         }
-        assert_eq!(count, 35);
+        assert_eq!(count, 36);
     }
 }

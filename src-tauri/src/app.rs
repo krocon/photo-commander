@@ -15,9 +15,10 @@ use crate::library::{self, Library, Roots};
 use crate::listener::lock;
 use crate::meta_hub::{MetaHub, MetaListener};
 use crate::model::{
-    BatchOpMode, CacheKind, CacheUsage, CreatedVariant, EditOpTemplate, EditPreset,
-    ExportDestination, ExportRequest, ExportStarted, FolderListing, FolderNode, ItemState,
-    LibraryState, OpenedFolder, PhotoEntry, PhotoInfo, PhotoSidecar, PhotoTagsPatch,
+    BatchOpMode, CacheKind, CacheUsage, CreatedVariant, DetectMasksRequest, DetectMasksResponse,
+    EditOpTemplate, EditPreset, ExportDestination, ExportRequest, ExportStarted, FolderListing,
+    FolderNode, ItemState, LibraryState, OpenedFolder, PhotoEntry, PhotoInfo, PhotoSidecar,
+    PhotoTagsPatch,
 };
 use crate::photo_file::PhotoFile;
 use crate::photo_registry::{PhotoRegistry, SiblingEntry};
@@ -512,6 +513,25 @@ impl AppCore {
     /// Consumes a one-time short-lived download token produced by `export_photos` (`Download`).
     pub fn take_export_download(&self, token: &str) -> Result<ExportDownload, FsError> {
         self.exports.take_download(token)
+    }
+
+    /// Runs local portrait mask detection on a `<= 1600 px` working preview (`A65`, `A68`, `A69`).
+    /// Strictly read-only: works even when `writable == false` and writes nothing to disk.
+    pub fn detect_portrait_masks(
+        &self,
+        request: DetectMasksRequest,
+    ) -> Result<DetectMasksResponse, FsError> {
+        let src = self.registry.source(&request.scan_id, &request.photo_id)?;
+        let raw_ops = match request.ops_before {
+            Some(ops) => ops,
+            None => self.get_sidecar(&request.scan_id, &request.photo_id)?.ops,
+        };
+        let parsed = image::edit::ops::parse_ops(&raw_ops)?;
+        let active_ops = image::edit::ops::active_known_ops(&parsed);
+        let work =
+            self.images
+                .working_preview(&src, image::detect::DETECT_MAX_SIDE, &active_ops)?;
+        image::detect::detect_portrait_masks(&work, request.target, request.seeds.as_deref())
     }
 
     fn require_writable(&self) -> Result<(), FsError> {

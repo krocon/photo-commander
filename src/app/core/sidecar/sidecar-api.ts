@@ -3,6 +3,8 @@ import { call, callStream, StreamOptions } from '../backend/call';
 import {
   BatchOpMode,
   CreatedVariant,
+  DetectMasksRequest,
+  DetectMasksResponse,
   EditOp,
   EditOpTemplate,
   EditPreset,
@@ -41,6 +43,9 @@ export abstract class SidecarApi {
     ops: readonly EditOp[],
     label?: string | null,
   ): Promise<PhotoSidecar>;
+
+  /** Read-only local portrait mask detection (`A65`, `A68`, `A69`). */
+  abstract detectPortraitMasks(request: DetectMasksRequest): Promise<DetectMasksResponse>;
 
   abstract batchApplyOps(
     scanId: string,
@@ -113,6 +118,10 @@ export class BackendSidecarApi extends SidecarApi {
       'save_sidecar',
       label === undefined ? { scanId, photoId, ops } : { scanId, photoId, ops, label },
     );
+  }
+
+  detectPortraitMasks(request: DetectMasksRequest): Promise<DetectMasksResponse> {
+    return call<DetectMasksResponse>('detect_portrait_masks', { request });
   }
 
   batchApplyOps(

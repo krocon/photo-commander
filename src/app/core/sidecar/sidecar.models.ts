@@ -125,6 +125,45 @@ export interface NeutralizeOpParams {
   readonly lift?: number;
 }
 
+export type MaskTarget = 'teeth';
+export type DetectMasksMethod = 'seed' | 'autoFace';
+
+export interface MaskSeedPoint {
+  readonly x: number;
+  readonly y: number;
+}
+
+export interface DetectMasksRequest {
+  readonly scanId: string;
+  readonly photoId: string;
+  readonly target: MaskTarget;
+  readonly opsBefore?: readonly EditOp[];
+  readonly seeds?: readonly MaskSeedPoint[];
+}
+
+export interface DetectedMaskBounds {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+}
+
+export interface DetectedMaskRegion {
+  readonly id: string;
+  readonly label: string;
+  readonly confidence: number;
+  readonly bounds: DetectedMaskBounds;
+  readonly shape: Record<string, unknown>;
+  readonly range: Record<string, unknown>;
+  readonly floorB: number;
+}
+
+export interface DetectMasksResponse {
+  readonly method: DetectMasksMethod;
+  readonly regions: readonly DetectedMaskRegion[];
+  readonly suggestedOp: EditOp | null;
+}
+
 /** Full photo or variant sidecar loaded by `get_sidecar` / saved by `save_sidecar`. */
 export interface PhotoSidecar {
   readonly source: string;

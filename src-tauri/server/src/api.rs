@@ -21,7 +21,9 @@ use axum::response::{IntoResponse, Response};
 use pc_lib::app::AppCore;
 use pc_lib::error::{FsError, FsErrorCode};
 use pc_lib::listener::Listener;
-use pc_lib::model::{BatchOpMode, CacheKind, EditOpTemplate, ExportRequest, PhotoTagsPatch};
+use pc_lib::model::{
+    BatchOpMode, CacheKind, DetectMasksRequest, EditOpTemplate, ExportRequest, PhotoTagsPatch,
+};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
@@ -46,6 +48,7 @@ pub fn status_of(code: FsErrorCode) -> StatusCode {
             StatusCode::UNPROCESSABLE_ENTITY
         }
         C::Busy => StatusCode::SERVICE_UNAVAILABLE,
+        C::DetectionUnavailable => StatusCode::NOT_IMPLEMENTED,
         C::NoHomeDirectory | C::Io | C::ProgramNotFound => StatusCode::INTERNAL_SERVER_ERROR,
     }
 }
@@ -234,6 +237,11 @@ struct ExportPhotos {
 }
 
 #[derive(Deserialize)]
+struct DetectPortraitMasks {
+    request: DetectMasksRequest,
+}
+
+#[derive(Deserialize)]
 struct SaveSettings {
     settings: serde_json::Map<String, serde_json::Value>,
 }
@@ -362,6 +370,10 @@ pub async fn command(
         "save_sidecar" => {
             let a = args!(SaveSidecar);
             run(move || core.save_sidecar(&a.scan_id, &a.photo_id, a.ops, a.label)).await
+        }
+        "detect_portrait_masks" => {
+            let a = args!(DetectPortraitMasks);
+            run(move || core.detect_portrait_masks(a.request)).await
         }
         "batch_apply_ops" => {
             let a = args!(BatchApplyOps);
@@ -1496,9 +1508,9 @@ mod tests {
         let (status, body) = guarded.fetch(list_req).await;
         assert_eq!(status, StatusCode::OK);
         let v: serde_json::Value = serde_json::from_slice(&body).unwrap();
-        assert_eq!(v["result"]["tools"].as_array().unwrap().len(), 6);
+        assert_eq!(v["result"]["tools"].as_array().unwrap().len(), 7);
 
-        // Writable + MCP enabled exposes all 12 tools
+        // Writable + MCP enabled exposes all 13 tools
         let rw = server_with(|c| {
             c.mcp_enabled = true;
             c.writable = true;
@@ -1510,6 +1522,59 @@ mod tests {
             .await;
         assert_eq!(status, StatusCode::OK);
         let v: serde_json::Value = serde_json::from_slice(&body).unwrap();
-        assert_eq!(v["result"]["tools"].as_array().unwrap().len(), 12);
+        assert_eq!(v["result"]["tools"].as_array().unwrap().len(), 13);
+    }
+
+    #[tokio::test]
+    async fn detect_portrait_masks_works_read_only_and_reports_501_without_seeds() {
+        let ro = server();
+        std::fs::write(ro.lib.join("portrait.jpg"), jpeg(64, 48, 5)).unwrap();
+        let scan = frames(
+            ro.send(post(
+                "open_folder",
+                json!({ "path": ro.lib, "recursive": false }),
+            ))
+            .await,
+        )
+        .await;
+        let scan_id = scan[0].1["scanId"].as_str().unwrap().to_owned();
+        let photo_id = scan[2].1["photos"][0]["id"].as_str().unwrap().to_owned();
+
+        // Read-only seed detection succeeds even when PC_WRITABLE=false (A69).
+        let (status, resp) = ro
+            .call(
+                "detect_portrait_masks",
+                json!({
+                    "request": {
+                        "scanId": scan_id,
+                        "photoId": photo_id,
+                        "target": "teeth",
+                        "seeds": [{ "x": 0.5, "y": 0.5 }]
+                    }
+                }),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{resp}");
+        assert_eq!(resp["method"], "seed");
+        assert_eq!(resp["regions"].as_array().unwrap().len(), 1);
+        assert_eq!(resp["suggestedOp"]["op"], "masked");
+
+        // Auto-face without seeds returns 501 detection_unavailable when face-detect is off.
+        let (status, err) = ro
+            .call(
+                "detect_portrait_masks",
+                json!({
+                    "request": {
+                        "scanId": scan_id,
+                        "photoId": photo_id,
+                        "target": "teeth"
+                    }
+                }),
+            )
+            .await;
+        assert_eq!(
+            (status, err["code"].as_str()),
+            (StatusCode::NOT_IMPLEMENTED, Some("detection_unavailable"))
+        );
     }
 }
