@@ -39,6 +39,15 @@ export interface CropParams {
   readonly aspect?: string;
 }
 
+const DEFAULT_CROP_PARAMS: CropParams = {
+  x: 0,
+  y: 0,
+  width: 1,
+  height: 1,
+  angle: 0,
+  aspect: 'free',
+};
+
 export const SAVE_DEBOUNCE_MS = 300;
 
 /**
@@ -64,6 +73,8 @@ export class EditorStore {
   readonly compareMode = signal<CompareMode>('off');
   readonly splitPos = signal(0.5);
   readonly cropMode = signal(false);
+  /** Stable initial crop snapshot captured once on `openCrop()` for the overlay's `[initial]` input. */
+  readonly cropInitial = signal<CropParams>(DEFAULT_CROP_PARAMS);
   /** Transient straighten angle preview while the crop overlay is open. */
   readonly cropPreview = signal<CropParams | null>(null);
   readonly loading = signal(false);
@@ -145,6 +156,7 @@ export class EditorStore {
           // Flush any pending unsaved edits for the previous photo right away.
           void this.flushSave();
           this.cropMode.set(false);
+          this.cropInitial.set(DEFAULT_CROP_PARAMS);
           this.cropPreview.set(null);
           this.editingCropOpId.set(null);
           this.compareMode.set('off');
@@ -196,6 +208,7 @@ export class EditorStore {
 
   async closeEditor(hideInspector = false): Promise<void> {
     this.cropMode.set(false);
+    this.cropInitial.set(DEFAULT_CROP_PARAMS);
     this.cropPreview.set(null);
     this.editingCropOpId.set(null);
     this.compareMode.set('off');
@@ -237,13 +250,16 @@ export class EditorStore {
     this.viewer.fit();
     this.compareMode.set('off');
     const existing = this.findLastCropOp();
+    const initial = this.initialCropParams();
     this.editingCropOpId.set(existing?.id ?? null);
-    this.cropPreview.set(this.initialCropParams());
+    this.cropInitial.set(initial);
+    this.cropPreview.set(initial);
     this.cropMode.set(true);
   }
 
   cancelCrop(): void {
     this.cropMode.set(false);
+    this.cropInitial.set(DEFAULT_CROP_PARAMS);
     this.cropPreview.set(null);
     this.editingCropOpId.set(null);
   }
@@ -279,6 +295,7 @@ export class EditorStore {
       activeId = res.activeOpId;
     }
     this.cropMode.set(false);
+    this.cropInitial.set(DEFAULT_CROP_PARAMS);
     this.cropPreview.set(null);
     this.editingCropOpId.set(null);
     this.applyDiscreteMutation(before, next, activeId);
@@ -286,7 +303,7 @@ export class EditorStore {
 
   initialCropParams(): CropParams {
     const existing = this.findLastCropOp();
-    if (!existing) return { x: 0, y: 0, width: 1, height: 1, angle: 0, aspect: 'free' };
+    if (!existing) return DEFAULT_CROP_PARAMS;
     const p = existing.params;
     return {
       x: typeof p['x'] === 'number' ? p['x'] : 0,
@@ -397,6 +414,7 @@ export class EditorStore {
     const before = this.ops();
     const next = resetAllKnown(before);
     this.cropMode.set(false);
+    this.cropInitial.set(DEFAULT_CROP_PARAMS);
     this.cropPreview.set(null);
     this.editingCropOpId.set(null);
     this.applyDiscreteMutation(before, next, null);

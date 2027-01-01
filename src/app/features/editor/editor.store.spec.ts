@@ -203,6 +203,21 @@ describe('EditorStore', () => {
 
     editor.openCrop();
     expect(editor.cropMode()).toBe(true);
+    const initialRef = editor.cropInitial();
+    expect(initialRef).toEqual({ x: 0, y: 0, width: 1, height: 1, angle: 0, aspect: 'free' });
+
+    // Live preview updates must keep cropInitial stable so the overlay draft is never reset
+    editor.updateCropPreview({ x: 0, y: 0, width: 1, height: 1, angle: -12.5, aspect: 'free' });
+    expect(editor.cropInitial()).toBe(initialRef);
+    expect(editor.renderOps()).toEqual([
+      {
+        id: '__crop_preview__',
+        op: 'crop',
+        enabled: true,
+        params: { x: 0, y: 0, width: 1, height: 1, angle: -12.5 },
+      },
+    ]);
+
     editor.applyCrop({ x: 0.1, y: 0.1, width: 0.8, height: 0.8, angle: -2.5, aspect: '16:9' });
     expect(editor.cropMode()).toBe(false);
     expect(editor.ops()).toHaveLength(1);
@@ -216,8 +231,16 @@ describe('EditorStore', () => {
       aspect: '16:9',
     });
 
-    // Re-opening crop replaces the crop rectangle with full-frame straighten preview (-2.5°)
+    // Re-opening crop exposes the saved crop params via cropInitial and renders full-frame straighten preview (-2.5°)
     editor.openCrop();
+    expect(editor.cropInitial()).toEqual({
+      x: 0.1,
+      y: 0.1,
+      width: 0.8,
+      height: 0.8,
+      angle: -2.5,
+      aspect: '16:9',
+    });
     expect(editor.renderOps()).toEqual([
       {
         id: '__crop_preview__',

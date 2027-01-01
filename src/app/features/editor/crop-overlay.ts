@@ -272,6 +272,17 @@ function normalizeInitialCrop(initial: CropParams): CropParams {
   };
 }
 
+function cropParamsEqual(a: CropParams, b: CropParams): boolean {
+  return (
+    a.x === b.x &&
+    a.y === b.y &&
+    a.width === b.width &&
+    a.height === b.height &&
+    a.angle === b.angle &&
+    a.aspect === b.aspect
+  );
+}
+
 /**
  * Interactive crop and straighten overlay positioned directly over the viewer photo (`E28`).
  * Stops pointer and wheel events from reaching `ViewerStage` while active.
@@ -312,7 +323,10 @@ export class CropOverlay {
   protected readonly maxAngle = MAX_STRAIGHTEN_ANGLE;
   protected readonly angleId = `pc-crop-angle-${++nextOverlayId}`;
 
-  protected readonly draft = linkedSignal<CropParams>(() => normalizeInitialCrop(this.initial()));
+  private readonly normalizedInitial = computed(() => normalizeInitialCrop(this.initial()), {
+    equal: cropParamsEqual,
+  });
+  protected readonly draft = linkedSignal<CropParams>(() => this.normalizedInitial());
 
   protected readonly activeAspect = computed<AspectPreset>(() => {
     const a = this.draft().aspect;

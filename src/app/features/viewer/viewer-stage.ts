@@ -91,7 +91,7 @@ interface Press {
         @if (editor.cropMode()) {
           <div class="crop-host" [style]="cropBoxStyle()">
             <app-crop-overlay
-              [initial]="editor.initialCropParams()"
+              [initial]="editor.cropInitial()"
               [imageSize]="cropImageSize()"
               [disabled]="!editor.writable()"
               (previewChange)="editor.updateCropPreview($event)"
@@ -170,7 +170,9 @@ export class ViewerStage {
   protected readonly splitClip = computed(
     () => `inset(0 ${(100 - this.editor.splitPos() * 100).toFixed(2)}% 0 0)`,
   );
-  private readonly liveRenderedSize = signal<{ width: number; height: number } | null>(null);
+  private readonly liveRenderedSize = signal<{ width: number; height: number } | null>(null, {
+    equal: (a, b) => a?.width === b?.width && a?.height === b?.height,
+  });
   protected readonly cropImageSize = computed(() => {
     const rendered = this.liveRenderedSize();
     if (rendered) return rendered;

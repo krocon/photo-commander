@@ -203,6 +203,8 @@ class CropHost {
 }
 
 describe('CropOverlay component', () => {
+  afterEach(() => setLanguage('en'));
+
   function setup() {
     const fixture = TestBed.createComponent(CropHost);
     fixture.detectChanges();
@@ -397,5 +399,35 @@ describe('CropOverlay component', () => {
     expect(overlay.querySelector('[data-crop-action="apply"]')?.textContent?.trim()).toBe(
       'Übernehmen',
     );
+  });
+
+  it('keeps straighten angle, Reset enabled state and crop draft across parent re-renders with fresh equal initial objects', () => {
+    const { fixture, host, overlay } = setup();
+    host.initial.set({ x: 0, y: 0, width: 1, height: 1, angle: 0, aspect: 'free' });
+    fixture.detectChanges();
+
+    const resetBtn = overlay.querySelector<HTMLButtonElement>('[data-crop-action="reset"]')!;
+    const slider = overlay.querySelector<HTMLInputElement>('input[type="range"]')!;
+    expect(resetBtn.disabled).toBe(true);
+    expect(overlay.querySelector('.angle-val')?.textContent?.trim()).toBe('0°');
+
+    // Simulate parent re-passing a brand-new equal object on every CD after previewChange
+    slider.value = '-18.5';
+    slider.dispatchEvent(new Event('input'));
+    host.initial.set({ x: 0, y: 0, width: 1, height: 1, angle: 0, aspect: 'free' });
+    fixture.detectChanges();
+
+    expect(overlay.querySelector('.angle-val')?.textContent?.trim()).toBe('-18.5°');
+    expect(slider.value).toBe('-18.5');
+    expect(resetBtn.disabled).toBe(false);
+
+    // Apply must emit the dragged angle rather than resetting to 0°
+    overlay.querySelector<HTMLButtonElement>('[data-crop-action="apply"]')!.click();
+    expect(host.applied.at(-1)?.angle).toBe(-18.5);
+
+    // Genuine change to initial still resets draft
+    host.initial.set({ x: 0.1, y: 0.1, width: 0.8, height: 0.8, angle: 4, aspect: '3:2' });
+    fixture.detectChanges();
+    expect(overlay.querySelector('.angle-val')?.textContent?.trim()).toBe('+4°');
   });
 });
