@@ -1,6 +1,6 @@
 [package]
 name = "photo-commander-mcp"
-version = "1.2.0"
+version = "2.0.0"
 description = "Model Context Protocol (MCP) server for Photo Commander, built directly on pc_lib without Tauri/WebKit"
 authors = ["krocon"]
 license = "MIT"

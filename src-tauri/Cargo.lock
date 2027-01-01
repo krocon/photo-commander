@@ -3015,7 +3015,7 @@ dependencies = [
 
 [[package]]
 name = "photo-commander"
-version = "1.2.0"
+version = "2.0.0"
 dependencies = [
  "craft-cms",
  "craft-heif",
@@ -3041,7 +3041,7 @@ dependencies = [
 
 [[package]]
 name = "photo-commander-mcp"
-version = "1.2.0"
+version = "2.0.0"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -3059,7 +3059,7 @@ dependencies = [
 
 [[package]]
 name = "photo-commander-server"
-version = "1.2.0"
+version = "2.0.0"
 dependencies = [
  "axum",
  "base64 0.22.1",
