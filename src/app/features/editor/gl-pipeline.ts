@@ -45,6 +45,12 @@ export interface RenderedSize {
   readonly height: number;
 }
 
+/** Formats a JS number as a valid GLSL ES 3.00 float literal (always includes a decimal point). */
+export function glslFloat(n: number): string {
+  const s = String(n);
+  return s.includes('.') || s.includes('e') || s.includes('E') ? s : `${s}.0`;
+}
+
 const VERT_SRC = `#version 300 es
 precision highp float;
 out vec2 vUv;
@@ -56,7 +62,7 @@ void main() {
 `;
 
 const COMMON_GLSL = `
-const vec3 LUMA = vec3(${LUMA_R}, ${LUMA_G}, ${LUMA_B});
+const vec3 LUMA = vec3(${glslFloat(LUMA_R)}, ${glslFloat(LUMA_G)}, ${glslFloat(LUMA_B)});
 
 float srgbToLinearCh(float v) {
   v = max(v, 0.0);
@@ -67,7 +73,7 @@ vec3 srgbToLinear(vec3 c) {
 }
 float linearToSrgbCh(float c) {
   c = clamp(c, 0.0, 1.0);
-  return c <= 0.0031308 ? c * 12.92 : 1.055 * pow(c, 1.0 / 2.4) - 0.055;
+  return c <= 0.0031308 ? c * 12.92 : 1.055 * pow(max(c, 1e-7), 1.0 / 2.4) - 0.055;
 }
 vec3 linearToSrgb(vec3 c) {
   return vec3(linearToSrgbCh(c.r), linearToSrgbCh(c.g), linearToSrgbCh(c.b));
@@ -98,16 +104,16 @@ void main() {
 
   if (uOp == 1) {
     // whiteBalance: uP0.rgb = normalized gains
-    c = max(c * uP0.rgb, 0.0);
+    c = max(c * uP0.rgb, vec3(0.0));
   } else if (uOp == 2) {
     // exposure: uP0.x = 2^ev
-    c = max(c * uP0.x, 0.0);
+    c = max(c * uP0.x, vec3(0.0));
   } else if (uOp == 3) {
     // brightness: uP0.x = value / 100
     vec3 v = linearToSrgb(c);
     vec3 u = 2.0 * v - 1.0;
     vec3 bell = 1.0 - u * u;
-    c = srgbToLinear(clamp(v + ${BRIGHTNESS_BELL} * uP0.x * bell + ${BRIGHTNESS_SHIFT} * uP0.x, 0.0, 1.0));
+    c = srgbToLinear(clamp(v + ${glslFloat(BRIGHTNESS_BELL)} * uP0.x * bell + ${glslFloat(BRIGHTNESS_SHIFT)} * uP0.x, 0.0, 1.0));
   } else if (uOp == 4) {
     // contrast: uP0.x = tan(...)
     vec3 v = linearToSrgb(c);
@@ -115,22 +121,22 @@ void main() {
   } else if (uOp == 5) {
     // highlights: uP0.x = value * 0.015
     float yp = linearToSrgbCh(luma(c));
-    float w = smoothstep(${HIGHLIGHTS_LO}, ${HIGHLIGHTS_HI}, yp);
-    c = max(c * exp2(w * uP0.x), 0.0);
+    float w = smoothstep(${glslFloat(HIGHLIGHTS_LO)}, ${glslFloat(HIGHLIGHTS_HI)}, yp);
+    c = max(c * exp2(w * uP0.x), vec3(0.0));
   } else if (uOp == 6) {
     // shadows: uP0.x = value * 0.015
     float yp = linearToSrgbCh(luma(c));
-    float w = 1.0 - smoothstep(${SHADOWS_LO}, ${SHADOWS_HI}, yp);
-    c = max(c * exp2(w * uP0.x), 0.0);
+    float w = 1.0 - smoothstep(${glslFloat(SHADOWS_LO)}, ${glslFloat(SHADOWS_HI)}, yp);
+    c = max(c * exp2(w * uP0.x), vec3(0.0));
   } else if (uOp == 7) {
     // whites: uP0.x = value * 0.008
     float yp = linearToSrgbCh(luma(c));
-    float w = smoothstep(${WHITES_LO}, ${WHITES_HI}, yp);
-    c = max(c * exp2(w * uP0.x), 0.0);
+    float w = smoothstep(${glslFloat(WHITES_LO)}, ${glslFloat(WHITES_HI)}, yp);
+    c = max(c * exp2(w * uP0.x), vec3(0.0));
   } else if (uOp == 8) {
     // blacks: uP0.x = (value / 100) * 0.15
     float yp = linearToSrgbCh(luma(c));
-    float w = 1.0 - smoothstep(${BLACKS_LO}, ${BLACKS_HI}, yp);
+    float w = 1.0 - smoothstep(${glslFloat(BLACKS_LO)}, ${glslFloat(BLACKS_HI)}, yp);
     float shift = w * uP0.x;
     if (c.r <= 1.0) c.r = srgbToLinearCh(clamp(linearToSrgbCh(c.r) + shift, 0.0, 1.0));
     if (c.g <= 1.0) c.g = srgbToLinearCh(clamp(linearToSrgbCh(c.g) + shift, 0.0, 1.0));
@@ -138,26 +144,26 @@ void main() {
   } else if (uOp == 9) {
     // curves: uCurveLut holds combined master + R/G/B in RGBA8 (1024x1)
     vec3 s = linearToSrgb(c);
-    float r = texture(uCurveLut, vec2((s.r * ${CURVE_LUT_LEN - 1}.0 + 0.5) / ${CURVE_LUT_LEN}.0, 0.5)).r;
-    float g = texture(uCurveLut, vec2((s.g * ${CURVE_LUT_LEN - 1}.0 + 0.5) / ${CURVE_LUT_LEN}.0, 0.5)).g;
-    float b = texture(uCurveLut, vec2((s.b * ${CURVE_LUT_LEN - 1}.0 + 0.5) / ${CURVE_LUT_LEN}.0, 0.5)).b;
+    float r = texture(uCurveLut, vec2((s.r * ${glslFloat(CURVE_LUT_LEN - 1)} + 0.5) / ${glslFloat(CURVE_LUT_LEN)}, 0.5)).r;
+    float g = texture(uCurveLut, vec2((s.g * ${glslFloat(CURVE_LUT_LEN - 1)} + 0.5) / ${glslFloat(CURVE_LUT_LEN)}, 0.5)).g;
+    float b = texture(uCurveLut, vec2((s.b * ${glslFloat(CURVE_LUT_LEN - 1)} + 0.5) / ${glslFloat(CURVE_LUT_LEN)}, 0.5)).b;
     c = srgbToLinear(vec3(r, g, b));
   } else if (uOp == 10) {
     // saturation: uP0.x = 1 + value / 100
     float y = luma(c);
-    c = max(vec3(y) + (c - vec3(y)) * uP0.x, 0.0);
+    c = max(vec3(y) + (c - vec3(y)) * uP0.x, vec3(0.0));
   } else if (uOp == 11) {
     // vibrance: uP0.x = value / 100
     vec3 s = linearToSrgb(c);
     float maxC = max(max(s.r, s.g), s.b);
     float minC = min(min(s.r, s.g), s.b);
     float sat = maxC > 1e-6 ? (maxC - minC) / maxC : 0.0;
-    float skin = smoothstep(0.0, ${VIBRANCE_SKIN_EDGE}, s.r - s.g) *
-                 smoothstep(0.0, ${VIBRANCE_SKIN_EDGE}, s.g - s.b);
-    float skinFactor = uP0.x > 0.0 ? (1.0 - ${VIBRANCE_SKIN_PROTECT} * skin) : 1.0;
+    float skin = smoothstep(0.0, ${glslFloat(VIBRANCE_SKIN_EDGE)}, s.r - s.g) *
+                 smoothstep(0.0, ${glslFloat(VIBRANCE_SKIN_EDGE)}, s.g - s.b);
+    float skinFactor = uP0.x > 0.0 ? (1.0 - ${glslFloat(VIBRANCE_SKIN_PROTECT)} * skin) : 1.0;
     float factor = max(1.0 + uP0.x * (1.0 - sat) * skinFactor, 0.0);
     float y = luma(c);
-    c = max(vec3(y) + (c - vec3(y)) * factor, 0.0);
+    c = max(vec3(y) + (c - vec3(y)) * factor, vec3(0.0));
   } else if (uOp == 12) {
     // monochrome: uP0.rgb = normalized weights
     vec3 s = linearToSrgb(c);
@@ -257,12 +263,20 @@ void main() {
       blurred += (u + d) * uWeights[k];
     }
     float delta = (luma(c) - blurred) * uStrength;
-    vec3 res = max(c + vec3(delta), 0.0);
+    vec3 res = max(c + vec3(delta), vec3(0.0));
     if (uOutputSrgb == 1) res = linearToSrgb(res);
     outColor = vec4(res, 1.0);
   }
 }
 `;
+
+/** Exported for unit-test static validation of GLSL ES 3.00 syntax. */
+export const GLSL_SHADERS = {
+  vert: VERT_SRC,
+  point: POINT_FRAG_SRC,
+  geom: GEOM_FRAG_SRC,
+  sharpen: SHARPEN_FRAG_SRC,
+} as const;
 
 interface FboSlot {
   fbo: WebGLFramebuffer;
@@ -282,7 +296,7 @@ function numParam(p: Record<string, unknown>, key: string, fallback = 0): number
  */
 export class GlEditPipeline {
   private readonly gl: WebGL2RenderingContext;
-  private readonly floatTargets: boolean;
+  private floatTargets: boolean;
   private readonly pointProg: WebGLProgram;
   private readonly geomProg: WebGLProgram;
   private readonly sharpenProg: WebGLProgram;
@@ -319,6 +333,17 @@ export class GlEditPipeline {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.texImage2D(
+      gl.TEXTURE_2D,
+      0,
+      gl.RGBA8,
+      1,
+      1,
+      0,
+      gl.RGBA,
+      gl.UNSIGNED_BYTE,
+      new Uint8Array([0, 0, 0, 255]),
+    );
     this.onLost = (e: Event) => {
       e.preventDefault();
       this.lost = true;
@@ -401,9 +426,9 @@ export class GlEditPipeline {
         gl.activeTexture(gl.TEXTURE0);
         gl.bindTexture(gl.TEXTURE_2D, curTex);
         gl.uniform1i(gl.getUniformLocation(this.pointProg, 'uTex'), 0);
+        gl.activeTexture(gl.TEXTURE1);
+        gl.bindTexture(gl.TEXTURE_2D, this.curveTex);
         if (pointSpec.curveTex) {
-          gl.activeTexture(gl.TEXTURE1);
-          gl.bindTexture(gl.TEXTURE_2D, this.curveTex);
           gl.texImage2D(
             gl.TEXTURE_2D,
             0,
@@ -415,8 +440,8 @@ export class GlEditPipeline {
             gl.UNSIGNED_BYTE,
             pointSpec.curveTex,
           );
-          gl.uniform1i(gl.getUniformLocation(this.pointProg, 'uCurveLut'), 1);
         }
+        gl.uniform1i(gl.getUniformLocation(this.pointProg, 'uCurveLut'), 1);
         gl.uniform1i(gl.getUniformLocation(this.pointProg, 'uInputSrgb'), curIsSrgb ? 1 : 0);
         gl.uniform1i(gl.getUniformLocation(this.pointProg, 'uOutputSrgb'), targetIsSrgb ? 1 : 0);
         gl.uniform1i(gl.getUniformLocation(this.pointProg, 'uOp'), pointSpec.code);
@@ -640,11 +665,28 @@ export class GlEditPipeline {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     if (this.floatTargets) {
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, width, height, 0, gl.RGBA, gl.HALF_FLOAT, null);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+      if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) {
+        this.floatTargets = false;
+        gl.texImage2D(
+          gl.TEXTURE_2D,
+          0,
+          gl.RGBA8,
+          width,
+          height,
+          0,
+          gl.RGBA,
+          gl.UNSIGNED_BYTE,
+          null,
+        );
+        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+      }
     } else {
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
     }
-    gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
-    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
     const slot: FboSlot = { fbo, tex, width, height };
     this.slots[index] = slot;
     return slot;

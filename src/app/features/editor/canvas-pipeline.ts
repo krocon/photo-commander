@@ -53,6 +53,8 @@ export class CanvasEditPipeline implements LiveEditPipeline {
 
   render(ops: readonly EditOp[]): RenderedSize | null {
     if (!this.source) return null;
+    const ctx = this.canvas.getContext('2d');
+    if (!ctx) return null;
     const edited = applyOps(this.source, ops, 'fast');
     const rgba = workingToRgba8(edited);
     this.lastRgba = rgba;
@@ -60,12 +62,9 @@ export class CanvasEditPipeline implements LiveEditPipeline {
       this.canvas.width = edited.width;
       this.canvas.height = edited.height;
     }
-    const ctx = this.canvas.getContext('2d');
-    if (ctx) {
-      const imgData = ctx.createImageData(edited.width, edited.height);
-      imgData.data.set(rgba);
-      ctx.putImageData(imgData, 0, 0);
-    }
+    const imgData = ctx.createImageData(edited.width, edited.height);
+    imgData.data.set(rgba);
+    ctx.putImageData(imgData, 0, 0);
     return { width: edited.width, height: edited.height };
   }
 
@@ -97,19 +96,23 @@ class GlWrapperPipeline implements LiveEditPipeline {
   }
 
   sampleHistogramRgba(): Uint8ClampedArray | null {
-    const src = this.gl.canvas;
-    if (src.width <= 0 || src.height <= 0) return null;
-    const longSide = Math.max(src.width, src.height);
-    const scale = longSide > HISTOGRAM_SAMPLE_SIDE ? HISTOGRAM_SAMPLE_SIDE / longSide : 1;
-    const w = Math.max(1, Math.round(src.width * scale));
-    const h = Math.max(1, Math.round(src.height * scale));
-    if (!this.histCanvas) this.histCanvas = this.doc.createElement('canvas');
-    this.histCanvas.width = w;
-    this.histCanvas.height = h;
-    const ctx = this.histCanvas.getContext('2d', { willReadFrequently: true });
-    if (!ctx) return null;
-    ctx.drawImage(src, 0, 0, w, h);
-    return ctx.getImageData(0, 0, w, h).data;
+    try {
+      const src = this.gl.canvas;
+      if (src.width <= 0 || src.height <= 0) return null;
+      const longSide = Math.max(src.width, src.height);
+      const scale = longSide > HISTOGRAM_SAMPLE_SIDE ? HISTOGRAM_SAMPLE_SIDE / longSide : 1;
+      const w = Math.max(1, Math.round(src.width * scale));
+      const h = Math.max(1, Math.round(src.height * scale));
+      if (!this.histCanvas) this.histCanvas = this.doc.createElement('canvas');
+      this.histCanvas.width = w;
+      this.histCanvas.height = h;
+      const ctx = this.histCanvas.getContext('2d', { willReadFrequently: true });
+      if (!ctx) return null;
+      ctx.drawImage(src, 0, 0, w, h);
+      return ctx.getImageData(0, 0, w, h).data;
+    } catch {
+      return null;
+    }
   }
 
   dispose(): void {
@@ -118,13 +121,29 @@ class GlWrapperPipeline implements LiveEditPipeline {
   }
 }
 
+/**
+ * Probes WebGL2 + shader compilation on a throwaway 1×1 canvas first so the display `canvas` is
+ * never permanently locked to a failed WebGL2 context before falling back to Canvas2D.
+ */
+function canUseWebGl2(doc: Document): boolean {
+  const probe = doc.createElement('canvas');
+  probe.width = 1;
+  probe.height = 1;
+  const gl = GlEditPipeline.create(probe);
+  if (!gl) return false;
+  gl.dispose();
+  return true;
+}
+
 /** Creates a WebGL2 pipeline when available, otherwise falls back to Canvas2D. */
 export function createLiveEditPipeline(
   canvas: HTMLCanvasElement,
   doc: Document,
   onContextLost?: () => void,
 ): LiveEditPipeline {
-  const gl = GlEditPipeline.create(canvas, onContextLost);
-  if (gl) return new GlWrapperPipeline(gl, doc);
+  if (canUseWebGl2(doc)) {
+    const gl = GlEditPipeline.create(canvas, onContextLost);
+    if (gl) return new GlWrapperPipeline(gl, doc);
+  }
   return new CanvasEditPipeline(canvas, doc);
 }

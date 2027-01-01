@@ -159,6 +159,10 @@ export class ViewerStage {
   private readonly liveCanvas = viewChild<ElementRef<HTMLCanvasElement>>('liveCanvas');
   private readonly origCanvas = viewChild<ElementRef<HTMLCanvasElement>>('origCanvas');
 
+  private readonly sourceWidth = computed<1600 | 2560>(() => {
+    const stage = this.viewer.stage();
+    return Math.max(stage.width, stage.height) * this.viewer.dpr() > 1600 ? 2560 : 1600;
+  });
   protected readonly dragging = signal(false);
   protected readonly liveReady = signal(false);
   protected readonly showLiveCanvas = computed(() => this.editor.active() && this.liveReady());
@@ -251,8 +255,7 @@ export class ViewerStage {
       const photo = this.viewer.photo();
       const scanId = this.photos.opened()?.scanId ?? null;
       const canvas = this.liveCanvas()?.nativeElement ?? null;
-      const stage = this.viewer.stage();
-      const dpr = this.viewer.dpr();
+      const width = this.sourceWidth();
 
       if (!active || !photo || !scanId || !canvas) {
         untracked(() => {
@@ -263,8 +266,6 @@ export class ViewerStage {
         return;
       }
 
-      const longPx = Math.max(stage.width, stage.height) * dpr;
-      const width: 1600 | 2560 = longPx > 1600 ? 2560 : 1600;
       const key = `${scanId}:${photo.id}:${width}`;
       if (this.loadedSourceKey === key && this.loadedSourceImg && this.pipelineCanvas === canvas) {
         return;
@@ -321,24 +322,32 @@ export class ViewerStage {
   }
 
   private attachAndRenderSource(canvas: HTMLCanvasElement, img: HTMLImageElement): void {
-    if (this.pipelineCanvas !== canvas || !this.pipeline) {
-      this.disposePipeline();
-      this.pipelineCanvas = canvas;
-      this.pipeline = createLiveEditPipeline(canvas, this.doc, () => {
-        // On WebGL context loss fall back cleanly on next render
-        if (this.loadedSourceImg && this.pipelineCanvas) {
-          this.disposePipeline();
-          this.attachAndRenderSource(this.pipelineCanvas, this.loadedSourceImg);
-        }
-      });
+    try {
+      if (this.pipelineCanvas !== canvas || !this.pipeline) {
+        this.disposePipeline();
+        this.pipelineCanvas = canvas;
+        this.pipeline = createLiveEditPipeline(canvas, this.doc, () => {
+          // On WebGL context loss fall back cleanly on next render
+          if (this.loadedSourceImg && this.pipelineCanvas) {
+            this.disposePipeline();
+            this.attachAndRenderSource(this.pipelineCanvas, this.loadedSourceImg);
+          }
+        });
+      }
+      this.pipeline.setSource(img);
+      const rendered = this.pipeline.render(this.editor.renderOps());
+      if (!rendered) {
+        this.liveReady.set(false);
+        return;
+      }
+      this.liveRenderedSize.set(rendered);
+      const origEl = this.origCanvas()?.nativeElement;
+      if (origEl) this.drawOriginalCanvas(origEl, img);
+      this.liveReady.set(true);
+      this.scheduleHistogramSample(true);
+    } catch {
+      this.liveReady.set(false);
     }
-    this.pipeline.setSource(img);
-    const rendered = this.pipeline.render(this.editor.renderOps());
-    if (rendered) this.liveRenderedSize.set(rendered);
-    const origEl = this.origCanvas()?.nativeElement;
-    if (origEl) this.drawOriginalCanvas(origEl, img);
-    this.liveReady.set(true);
-    this.scheduleHistogramSample(true);
   }
 
   private drawOriginalCanvas(canvas: HTMLCanvasElement, img: HTMLImageElement): void {
