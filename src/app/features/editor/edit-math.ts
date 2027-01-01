@@ -48,7 +48,27 @@ export const SHARPEN_MIN_SIGMA = 0.5;
 export const SHARPEN_MAX_SIGMA = 16.0;
 export const SHARPEN_MAX_STRENGTH = 1.5;
 
+export const NEUTRALIZE_YELLOW_SCALE = 0.85;
+export const NEUTRALIZE_RED_SCALE = 0.7;
+export const NEUTRALIZE_LIFT_SCALE = 0.12;
+export const NEUTRALIZE_LO_0 = 0.05;
+export const NEUTRALIZE_LO_1 = 0.25;
+export const NEUTRALIZE_HI_0 = 0.76;
+export const NEUTRALIZE_HI_1 = 0.96;
+export const DEFAULT_NEUTRALIZE_WARMTH_PRESERVE = 40;
+
+export const DEFAULT_POLYGON_FEATHER = 0.004;
+export const DEFAULT_BRUSH_SOFTNESS = 0.5;
+export const DEFAULT_RADIAL_FEATHER = 0.5;
+export const DEFAULT_RANGE_FEATHER = 0.05;
+
 export type RenderQuality = 'fast' | 'high';
+export type MaskOverlayStyle = 'red' | 'cyan' | 'alpha';
+
+export interface MaskOverlayOptions {
+  readonly opId: string;
+  readonly style: MaskOverlayStyle;
+}
 
 export type CurvePoint = readonly [number, number];
 
@@ -87,6 +107,62 @@ export function linearToSrgb(c: number): number {
 
 export function linearToSrgbU8(c: number): number {
   return Math.min(255, Math.max(0, Math.floor(linearToSrgb(c) * 255 + 0.5)));
+}
+
+// ---- Linear sRGB <-> Oklab (Design 009 §4.1 & §4.4) ----------------------------------------
+
+export function linearRgbToOklab(r: number, g: number, b: number): [number, number, number] {
+  const rp = r > 0 ? r : 0;
+  const gp = g > 0 ? g : 0;
+  const bp = b > 0 ? b : 0;
+
+  const l = 0.4122214708 * rp + 0.5363325363 * gp + 0.0514459929 * bp;
+  const m = 0.2119034982 * rp + 0.6806995451 * gp + 0.1073969566 * bp;
+  const s = 0.0883024619 * rp + 0.2817188376 * gp + 0.6299787005 * bp;
+
+  const lp = Math.cbrt(l > 0 ? l : 0);
+  const mp = Math.cbrt(m > 0 ? m : 0);
+  const sp = Math.cbrt(s > 0 ? s : 0);
+
+  return [
+    0.2104542553 * lp + 0.793617785 * mp - 0.0040720468 * sp,
+    1.9779984951 * lp - 2.428592205 * mp + 0.4505937099 * sp,
+    0.0259040371 * lp + 0.7827717662 * mp - 0.808675766 * sp,
+  ];
+}
+
+export function oklabToLinearRgb(L: number, a: number, b: number): [number, number, number] {
+  const lp = L + 0.3963377774 * a + 0.2158037573 * b;
+  const mp = L - 0.1055613458 * a - 0.0638541728 * b;
+  const sp = L - 0.0894841775 * a - 1.291485548 * b;
+
+  const l = lp * lp * lp;
+  const m = mp * mp * mp;
+  const s = sp * sp * sp;
+
+  return [
+    Math.max(4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s, 0),
+    Math.max(-1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s, 0),
+    Math.max(-0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s, 0),
+  ];
+}
+
+export function applyNeutralizePixel(
+  r: number,
+  g: number,
+  b: number,
+  yellowFactor: number,
+  redFactor: number,
+  bTarget: number,
+  liftFactor: number,
+): [number, number, number] {
+  const [okL, okA, okB] = linearRgbToOklab(r, g, b);
+  const bOut = okB - Math.max(okB - bTarget, 0) * yellowFactor;
+  const aOut = okA - Math.max(okA, 0) * redFactor;
+  const wLo = smoothstep(NEUTRALIZE_LO_0, NEUTRALIZE_LO_1, okL);
+  const wHi = 1 - smoothstep(NEUTRALIZE_HI_0, NEUTRALIZE_HI_1, okL);
+  const lOut = Math.max(okL + liftFactor * wLo * wHi * (1 - Math.min(okL, 1)), 0);
+  return oklabToLinearRgb(lOut, aOut, bOut);
 }
 
 const SRGB_U8_LUT = new Float32Array(256);
@@ -578,10 +654,39 @@ function makePointOp(op: EditOp): PointFn | 'spatial' | null {
         }
       };
     }
+    case 'neutralize': {
+      const yellowReduce = num(p, 'yellowReduce', 0);
+      const redReduce = num(p, 'redReduce', 0);
+      const floorB = num(p, 'floorB', 0);
+      const warmthPreserve = num(p, 'warmthPreserve', DEFAULT_NEUTRALIZE_WARMTH_PRESERVE);
+      const lift = num(p, 'lift', 0);
+      if (yellowReduce === 0 && redReduce === 0 && lift === 0) return null;
+      const yellowFactor = (yellowReduce / 100) * NEUTRALIZE_YELLOW_SCALE;
+      const redFactor = (redReduce / 100) * NEUTRALIZE_RED_SCALE;
+      const bTarget = floorB * (warmthPreserve / 100);
+      const liftFactor = (lift / 100) * NEUTRALIZE_LIFT_SCALE;
+      return (data) => {
+        for (let i = 0; i < data.length; i += 3) {
+          const [nr, ng, nb] = applyNeutralizePixel(
+            data[i],
+            data[i + 1],
+            data[i + 2],
+            yellowFactor,
+            redFactor,
+            bTarget,
+            liftFactor,
+          );
+          data[i] = nr;
+          data[i + 1] = ng;
+          data[i + 2] = nb;
+        }
+      };
+    }
     case 'rotate':
     case 'flip':
     case 'crop':
     case 'sharpen':
+    case 'masked':
       return 'spatial';
     default:
       return null;
@@ -744,11 +849,17 @@ function applyCrop(
   return { width: outW, height: outH, data: out };
 }
 
-function applySharpen(img: WorkingRgb, amount: number, radius: number): WorkingRgb {
+function applySharpen(
+  img: WorkingRgb,
+  amount: number,
+  radius: number,
+  refW = img.width,
+  refH = img.height,
+): WorkingRgb {
   if (amount <= 0 || img.width === 0 || img.height === 0) return img;
   const { width: w, height: h, data } = img;
   const n = w * h;
-  const sigma = effectiveSharpenSigma(radius, w, h);
+  const sigma = effectiveSharpenSigma(radius, refW, refH);
   const kernel = gaussianHalfKernel(sigma);
   const half = kernel.length - 1;
   const strength = (amount / 100) * SHARPEN_MAX_STRENGTH;
@@ -794,14 +905,453 @@ function applySharpen(img: WorkingRgb, amount: number, radius: number): WorkingR
   return img;
 }
 
+// ---- Analytical SDF masks & Oklab range gating (Design 009 §4.2–§4.3) ----------------------
+
+export interface ParsedMaskRangeBand {
+  readonly min: number | null;
+  readonly max: number | null;
+  readonly feather: number;
+}
+
+export interface ParsedMaskRange {
+  readonly l: ParsedMaskRangeBand | null;
+  readonly a: ParsedMaskRangeBand | null;
+  readonly b: ParsedMaskRangeBand | null;
+}
+
+export type ParsedMaskShape =
+  | {
+      readonly kind: 'polygon';
+      readonly mode: 'add' | 'subtract' | 'intersect';
+      readonly strength: number;
+      readonly points: readonly (readonly [number, number])[];
+      readonly feather: number;
+    }
+  | {
+      readonly kind: 'brush';
+      readonly mode: 'add' | 'subtract' | 'intersect';
+      readonly strength: number;
+      readonly points: readonly (readonly [number, number])[];
+      readonly radius: number;
+      readonly softness: number;
+    }
+  | {
+      readonly kind: 'radial';
+      readonly mode: 'add' | 'subtract' | 'intersect';
+      readonly strength: number;
+      readonly cx: number;
+      readonly cy: number;
+      readonly rx: number;
+      readonly ry: number;
+      readonly angle: number;
+      readonly feather: number;
+    }
+  | {
+      readonly kind: 'linear';
+      readonly mode: 'add' | 'subtract' | 'intersect';
+      readonly strength: number;
+      readonly x0: number;
+      readonly y0: number;
+      readonly x1: number;
+      readonly y1: number;
+    };
+
+export interface ParsedMaskSpec {
+  readonly opacity: number;
+  readonly invert: boolean;
+  readonly shapes: readonly ParsedMaskShape[];
+  readonly range: ParsedMaskRange | null;
+  readonly subOps: readonly EditOp[];
+}
+
+function optNumOrNull(obj: Record<string, unknown>, key: string): number | null {
+  const v = obj[key];
+  return typeof v === 'number' && Number.isFinite(v) ? v : null;
+}
+
+function parseRangeBand(raw: unknown): ParsedMaskRangeBand | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const obj = raw as Record<string, unknown>;
+  const min = optNumOrNull(obj, 'min');
+  const max = optNumOrNull(obj, 'max');
+  if (min === null && max === null) return null;
+  const feather = clamp(num(obj, 'feather', DEFAULT_RANGE_FEATHER), 0, 1);
+  return { min, max, feather };
+}
+
+function parseMaskRange(raw: unknown): ParsedMaskRange | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const obj = raw as Record<string, unknown>;
+  const l = parseRangeBand(obj['l']);
+  const a = parseRangeBand(obj['a']);
+  const b = parseRangeBand(obj['b']);
+  if (!l && !a && !b) return null;
+  return { l, a, b };
+}
+
+function parsePointPairs(raw: unknown): [number, number][] {
+  if (!Array.isArray(raw)) return [];
+  const pts: [number, number][] = [];
+  for (const item of raw) {
+    if (
+      Array.isArray(item) &&
+      item.length === 2 &&
+      typeof item[0] === 'number' &&
+      Number.isFinite(item[0]) &&
+      typeof item[1] === 'number' &&
+      Number.isFinite(item[1])
+    ) {
+      pts.push([item[0], item[1]]);
+    }
+  }
+  return pts;
+}
+
+/** Parses a `masked` op's `params` into normalized active shapes, range gate, and allowed sub-ops. */
+export function parseMaskSpec(params: Record<string, unknown>): ParsedMaskSpec | null {
+  const opacity = clamp(num(params, 'opacity', 100), 0, 100);
+  const invert = Boolean(params['invert']);
+  const rawMask = params['mask'];
+  if (!rawMask || typeof rawMask !== 'object' || Array.isArray(rawMask)) return null;
+  const maskObj = rawMask as Record<string, unknown>;
+  const rawShapes = Array.isArray(maskObj['shapes']) ? maskObj['shapes'] : [];
+
+  const shapes: ParsedMaskShape[] = [];
+  for (const rawShape of rawShapes) {
+    if (!rawShape || typeof rawShape !== 'object' || Array.isArray(rawShape)) continue;
+    const s = rawShape as Record<string, unknown>;
+    if (s['enabled'] === false) continue;
+    const modeRaw = s['mode'];
+    const mode: 'add' | 'subtract' | 'intersect' =
+      modeRaw === 'subtract' || modeRaw === 'intersect' ? modeRaw : 'add';
+    const strength = clamp(num(s, 'strength', 1), 0, 1);
+    const kind = s['kind'];
+    if (kind === 'polygon') {
+      const points = parsePointPairs(s['points']);
+      if (points.length < 3) continue;
+      shapes.push({
+        kind: 'polygon',
+        mode,
+        strength,
+        points,
+        feather: clamp(num(s, 'feather', DEFAULT_POLYGON_FEATHER), 0, 0.25),
+      });
+    } else if (kind === 'brush') {
+      const points = parsePointPairs(s['points']);
+      const radius = num(s, 'radius', 0);
+      if (points.length < 1 || radius <= 0) continue;
+      shapes.push({
+        kind: 'brush',
+        mode,
+        strength,
+        points,
+        radius,
+        softness: clamp(num(s, 'softness', DEFAULT_BRUSH_SOFTNESS), 0, 1),
+      });
+    } else if (kind === 'radial') {
+      const rx = num(s, 'rx', 0);
+      const ry = num(s, 'ry', 0);
+      if (rx <= 0 || ry <= 0) continue;
+      shapes.push({
+        kind: 'radial',
+        mode,
+        strength,
+        cx: num(s, 'cx', 0.5),
+        cy: num(s, 'cy', 0.5),
+        rx,
+        ry,
+        angle: num(s, 'angle', 0),
+        feather: clamp(num(s, 'feather', DEFAULT_RADIAL_FEATHER), 0, 1),
+      });
+    } else if (kind === 'linear') {
+      const x0 = num(s, 'x0', 0);
+      const y0 = num(s, 'y0', 0);
+      const x1 = num(s, 'x1', 0);
+      const y1 = num(s, 'y1', 0);
+      if (Math.hypot(x1 - x0, y1 - y0) < 1e-4) continue;
+      shapes.push({ kind: 'linear', mode, strength, x0, y0, x1, y1 });
+    }
+  }
+
+  const range = parseMaskRange(maskObj['range']);
+  const rawOps = Array.isArray(params['ops']) ? (params['ops'] as EditOp[]) : [];
+  const subOps = rawOps.filter(
+    (sub) =>
+      sub &&
+      typeof sub === 'object' &&
+      sub.enabled &&
+      sub.op !== 'crop' &&
+      sub.op !== 'rotate' &&
+      sub.op !== 'flip' &&
+      sub.op !== 'masked',
+  );
+
+  return { opacity, invert, shapes, range, subOps };
+}
+
+function evalPolygonSdf(
+  points: readonly (readonly [number, number])[],
+  sx: number,
+  sy: number,
+  feather: number,
+  px: number,
+  py: number,
+): number {
+  const n = points.length;
+  let dSq = Infinity;
+  let inside = false;
+  let j = n - 1;
+  for (let i = 0; i < n; i++) {
+    const qix = points[i][0] * sx;
+    const qiy = points[i][1] * sy;
+    const qjx = points[j][0] * sx;
+    const qjy = points[j][1] * sy;
+    const ex = qix - qjx;
+    const ey = qiy - qjy;
+    const wx = px - qjx;
+    const wy = py - qjy;
+    const denom = ex * ex + ey * ey;
+    const t = denom > 1e-12 ? clamp((wx * ex + wy * ey) / denom, 0, 1) : 0;
+    const bx = wx - ex * t;
+    const by = wy - ey * t;
+    const segSq = bx * bx + by * by;
+    if (segSq < dSq) dSq = segSq;
+    const condA = py >= qjy;
+    const condB = py < qiy;
+    const condC = ex * wy > ey * wx;
+    if ((condA && condB && condC) || (!condA && !condB && !condC)) {
+      inside = !inside;
+    }
+    j = i;
+  }
+  const d = inside ? -Math.sqrt(dSq) : Math.sqrt(dSq);
+  if (feather <= 1e-6) return d <= 0 ? 1 : 0;
+  return 1 - smoothstep(-feather, feather, d);
+}
+
+function evalBrushSdf(
+  points: readonly (readonly [number, number])[],
+  sx: number,
+  sy: number,
+  radius: number,
+  softness: number,
+  px: number,
+  py: number,
+): number {
+  const n = points.length;
+  let dSq = Infinity;
+  if (n === 1) {
+    const dx = px - points[0][0] * sx;
+    const dy = py - points[0][1] * sy;
+    dSq = dx * dx + dy * dy;
+  } else {
+    for (let i = 0; i < n - 1; i++) {
+      const ax = points[i][0] * sx;
+      const ay = points[i][1] * sy;
+      const bx = points[i + 1][0] * sx;
+      const by = points[i + 1][1] * sy;
+      const ex = bx - ax;
+      const ey = by - ay;
+      const wx = px - ax;
+      const wy = py - ay;
+      const denom = ex * ex + ey * ey;
+      const t = denom > 1e-12 ? clamp((wx * ex + wy * ey) / denom, 0, 1) : 0;
+      const dx = wx - ex * t;
+      const dy = wy - ey * t;
+      const segSq = dx * dx + dy * dy;
+      if (segSq < dSq) dSq = segSq;
+    }
+  }
+  const d = Math.sqrt(dSq);
+  const rIn = radius * (1 - softness);
+  if (radius - rIn <= 1e-6) return d <= radius ? 1 : 0;
+  return 1 - smoothstep(rIn, radius, d);
+}
+
+function evalGeoMaskAt(
+  spec: ParsedMaskSpec,
+  width: number,
+  height: number,
+  x: number,
+  y: number,
+): number {
+  const longSide = Math.max(width, height);
+  const sx = width / longSide;
+  const sy = height / longSide;
+  const px = (x + 0.5) / longSide;
+  const py = (y + 0.5) / longSide;
+
+  let m = spec.shapes.length === 0 ? 1 : 0;
+  for (const shape of spec.shapes) {
+    let s: number;
+    if (shape.kind === 'polygon') {
+      s = evalPolygonSdf(shape.points, sx, sy, shape.feather, px, py);
+    } else if (shape.kind === 'brush') {
+      s = evalBrushSdf(shape.points, sx, sy, shape.radius, shape.softness, px, py);
+    } else if (shape.kind === 'radial') {
+      const dx = px - shape.cx * sx;
+      const dy = py - shape.cy * sy;
+      const theta = (shape.angle * Math.PI) / 180;
+      const cosT = Math.cos(theta);
+      const sinT = Math.sin(theta);
+      const vx = cosT * dx + sinT * dy;
+      const vy = -sinT * dx + cosT * dy;
+      const ax = Math.max(shape.rx * sx, 1e-6);
+      const ay = Math.max(shape.ry * sy, 1e-6);
+      const e = Math.hypot(vx / ax, vy / ay);
+      s = shape.feather <= 1e-6 ? (e <= 1 ? 1 : 0) : 1 - smoothstep(1 - shape.feather, 1, e);
+    } else {
+      const ax = shape.x0 * sx;
+      const ay = shape.y0 * sy;
+      const abx = (shape.x1 - shape.x0) * sx;
+      const aby = (shape.y1 - shape.y0) * sy;
+      const lenSq = Math.max(abx * abx + aby * aby, 1e-12);
+      const t = ((px - ax) * abx + (py - ay) * aby) / lenSq;
+      s = 1 - smoothstep(0, 1, t);
+    }
+    const v = clamp(s * shape.strength, 0, 1);
+    if (shape.mode === 'add') {
+      if (v > m) m = v;
+    } else if (shape.mode === 'subtract') {
+      m *= 1 - v;
+    } else {
+      m *= v;
+    }
+  }
+  return spec.invert ? 1 - m : m;
+}
+
+function evalRangeBand(x: number, band: ParsedMaskRangeBand): number {
+  const f = Math.max(band.feather, 1e-5);
+  let w = 1;
+  if (band.min !== null) w *= smoothstep(band.min - f, band.min + f, x);
+  if (band.max !== null) w *= 1 - smoothstep(band.max - f, band.max + f, x);
+  return w;
+}
+
+export function evalOklabRange(r: number, g: number, b: number, range: ParsedMaskRange): number {
+  const [okL, okA, okB] = linearRgbToOklab(r, g, b);
+  let w = 1;
+  if (range.l) w *= evalRangeBand(okL, range.l);
+  if (range.a) w *= evalRangeBand(okA, range.a);
+  if (range.b) w *= evalRangeBand(okB, range.b);
+  return w;
+}
+
+/** Evaluates effective mask weights `w_eff` in `[0, 1]` for every pixel of `img`. */
+export function evaluateEffectiveMaskPlane(
+  img: WorkingRgb,
+  params: Record<string, unknown>,
+): Float32Array {
+  const { width: w, height: h, data } = img;
+  const plane = new Float32Array(w * h);
+  const spec = parseMaskSpec(params);
+  if (!spec || spec.opacity <= 0 || (spec.shapes.length === 0 && !spec.range)) {
+    return plane;
+  }
+  const opacityScale = spec.opacity / 100;
+  for (let y = 0; y < h; y++) {
+    const rowOff = y * w;
+    for (let x = 0; x < w; x++) {
+      const m = evalGeoMaskAt(spec, w, h, x, y);
+      if (m <= 0) continue;
+      const pi = (rowOff + x) * 3;
+      const wRange = spec.range
+        ? evalOklabRange(data[pi], data[pi + 1], data[pi + 2], spec.range)
+        : 1;
+      plane[rowOff + x] = m * wRange * opacityScale;
+    }
+  }
+  return plane;
+}
+
+function applyMasked(
+  img: WorkingRgb,
+  params: Record<string, unknown>,
+  quality: RenderQuality,
+): WorkingRgb {
+  const spec = parseMaskSpec(params);
+  if (!spec || spec.opacity <= 0 || spec.subOps.length === 0) return img;
+  if (spec.shapes.length === 0 && !spec.range) return img;
+
+  const { width: w, height: h, data } = img;
+  const weights = evaluateEffectiveMaskPlane(img, params);
+
+  let inner: WorkingRgb = { width: w, height: h, data: new Float32Array(data) };
+  for (const sub of spec.subOps) {
+    const prepared = makePointOp(sub);
+    if (prepared === null) continue;
+    if (typeof prepared === 'function') {
+      prepared(inner.data);
+      continue;
+    }
+    if (sub.op === 'sharpen') {
+      const sp = sub.params ?? {};
+      inner = applySharpen(inner, num(sp, 'amount', 0), num(sp, 'radius', 1), w, h);
+    }
+  }
+
+  const innerData = inner.data;
+  const n = w * h;
+  for (let i = 0; i < n; i++) {
+    const wEff = weights[i];
+    if (wEff <= 0) continue;
+    const pi = i * 3;
+    const inv = 1 - wEff;
+    data[pi] = data[pi] * inv + innerData[pi] * wEff;
+    data[pi + 1] = data[pi + 1] * inv + innerData[pi + 1] * wEff;
+    data[pi + 2] = data[pi + 2] * inv + innerData[pi + 2] * wEff;
+  }
+  void quality;
+  return img;
+}
+
+function transformMaskPlaneGeom(
+  plane: Float32Array,
+  w: number,
+  h: number,
+  op: EditOp,
+  quality: RenderQuality,
+): { plane: Float32Array; width: number; height: number } {
+  const rgb: WorkingRgb = { width: w, height: h, data: new Float32Array(w * h * 3) };
+  for (let i = 0; i < w * h; i++) {
+    const v = plane[i];
+    rgb.data[i * 3] = v;
+    rgb.data[i * 3 + 1] = v;
+    rgb.data[i * 3 + 2] = v;
+  }
+  const p = op.params ?? {};
+  let out = rgb;
+  if (op.op === 'rotate') out = applyRotate(rgb, num(p, 'degrees'));
+  else if (op.op === 'flip') out = applyFlip(rgb, Boolean(p['horizontal']), Boolean(p['vertical']));
+  else if (op.op === 'crop') {
+    out = applyCrop(
+      rgb,
+      num(p, 'x', 0),
+      num(p, 'y', 0),
+      num(p, 'width', 1),
+      num(p, 'height', 1),
+      num(p, 'angle', 0),
+      quality,
+    );
+  }
+  const next = new Float32Array(out.width * out.height);
+  for (let i = 0; i < next.length; i++) {
+    next[i] = clamp(out.data[i * 3], 0, 1);
+  }
+  return { plane: next, width: out.width, height: out.height };
+}
+
 /**
  * Executes active (`enabled: true`) operations in strict array order (`A52`).
- * Unknown ops are safely skipped.
+ * Unknown ops are safely skipped. When `overlay` is given, composites the selected mask's
+ * effective weight (`m * w_range * opacity`) onto the final sRGB output (`E37`).
  */
 export function applyOps(
   input: WorkingRgb,
   ops: readonly EditOp[],
   quality: RenderQuality = 'high',
+  overlay?: MaskOverlayOptions | null,
 ): WorkingRgb {
   let img: WorkingRgb = {
     width: input.width,
@@ -810,7 +1360,16 @@ export function applyOps(
   };
   if (img.width === 0 || img.height === 0 || ops.length === 0) return img;
 
+  let overlayMask: { plane: Float32Array; width: number; height: number } | null = null;
+
   for (const op of ops) {
+    if (overlay && op.id === overlay.opId && op.op === 'masked') {
+      overlayMask = {
+        plane: evaluateEffectiveMaskPlane(img, op.params ?? {}),
+        width: img.width,
+        height: img.height,
+      };
+    }
     if (!op.enabled) continue;
     const prepared = makePointOp(op);
     if (prepared === null) continue;
@@ -822,9 +1381,27 @@ export function applyOps(
     switch (op.op) {
       case 'rotate':
         img = applyRotate(img, num(p, 'degrees'));
+        if (overlayMask) {
+          overlayMask = transformMaskPlaneGeom(
+            overlayMask.plane,
+            overlayMask.width,
+            overlayMask.height,
+            op,
+            quality,
+          );
+        }
         break;
       case 'flip':
         img = applyFlip(img, Boolean(p['horizontal']), Boolean(p['vertical']));
+        if (overlayMask) {
+          overlayMask = transformMaskPlaneGeom(
+            overlayMask.plane,
+            overlayMask.width,
+            overlayMask.height,
+            op,
+            quality,
+          );
+        }
         break;
       case 'crop':
         img = applyCrop(
@@ -836,11 +1413,54 @@ export function applyOps(
           num(p, 'angle', 0),
           quality,
         );
+        if (overlayMask) {
+          overlayMask = transformMaskPlaneGeom(
+            overlayMask.plane,
+            overlayMask.width,
+            overlayMask.height,
+            op,
+            quality,
+          );
+        }
         break;
       case 'sharpen':
         img = applySharpen(img, num(p, 'amount', 0), num(p, 'radius', 1));
         break;
+      case 'masked':
+        img = applyMasked(img, p, quality);
+        break;
     }
   }
+
+  if (
+    overlay &&
+    overlayMask &&
+    overlayMask.width === img.width &&
+    overlayMask.height === img.height
+  ) {
+    const { data } = img;
+    const plane = overlayMask.plane;
+    const n = img.width * img.height;
+    for (let i = 0; i < n; i++) {
+      const w = clamp(plane[i], 0, 1);
+      const pi = i * 3;
+      if (overlay.style === 'alpha') {
+        const lin = srgbToLinear(w);
+        data[pi] = lin;
+        data[pi + 1] = lin;
+        data[pi + 2] = lin;
+      } else if (w > 0) {
+        const alpha = w * 0.55;
+        const inv = 1 - alpha;
+        const tr = overlay.style === 'red' ? 0.95 : 0.1;
+        const tg = overlay.style === 'red' ? 0.15 : 0.85;
+        const tb = overlay.style === 'red' ? 0.15 : 0.95;
+        data[pi] = srgbToLinear(clamp(linearToSrgb(data[pi]) * inv + tr * alpha, 0, 1));
+        data[pi + 1] = srgbToLinear(clamp(linearToSrgb(data[pi + 1]) * inv + tg * alpha, 0, 1));
+        data[pi + 2] = srgbToLinear(clamp(linearToSrgb(data[pi + 2]) * inv + tb * alpha, 0, 1));
+      }
+    }
+  }
+
   return img;
 }

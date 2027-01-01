@@ -4,7 +4,13 @@
  * jsdom tests, or WebGL context loss).
  */
 import type { EditOp } from '../../core/sidecar/sidecar.models';
-import { applyOps, workingFromRgba8, WorkingRgb, workingToRgba8 } from './edit-math';
+import {
+  applyOps,
+  MaskOverlayOptions,
+  workingFromRgba8,
+  WorkingRgb,
+  workingToRgba8,
+} from './edit-math';
 import { GlEditPipeline, RenderedSize } from './gl-pipeline';
 
 /** Maximum working edge for CPU Canvas2D fallback so slider drags stay responsive. */
@@ -15,7 +21,7 @@ const HISTOGRAM_SAMPLE_SIDE = 256;
 export interface LiveEditPipeline {
   readonly backend: 'webgl2' | 'canvas2d';
   setSource(image: HTMLImageElement | HTMLCanvasElement): RenderedSize;
-  render(ops: readonly EditOp[]): RenderedSize | null;
+  render(ops: readonly EditOp[], overlay?: MaskOverlayOptions | null): RenderedSize | null;
   sampleHistogramRgba(): Uint8ClampedArray | null;
   dispose(): void;
 }
@@ -51,11 +57,11 @@ export class CanvasEditPipeline implements LiveEditPipeline {
     return { width, height };
   }
 
-  render(ops: readonly EditOp[]): RenderedSize | null {
+  render(ops: readonly EditOp[], overlay?: MaskOverlayOptions | null): RenderedSize | null {
     if (!this.source) return null;
     const ctx = this.canvas.getContext('2d');
     if (!ctx) return null;
-    const edited = applyOps(this.source, ops, 'fast');
+    const edited = applyOps(this.source, ops, 'fast', overlay);
     const rgba = workingToRgba8(edited);
     this.lastRgba = rgba;
     if (this.canvas.width !== edited.width || this.canvas.height !== edited.height) {
@@ -91,8 +97,8 @@ class GlWrapperPipeline implements LiveEditPipeline {
     return this.gl.setSource(image);
   }
 
-  render(ops: readonly EditOp[]): RenderedSize | null {
-    return this.gl.render(ops);
+  render(ops: readonly EditOp[], overlay?: MaskOverlayOptions | null): RenderedSize | null {
+    return this.gl.render(ops, overlay);
   }
 
   sampleHistogramRgba(): Uint8ClampedArray | null {

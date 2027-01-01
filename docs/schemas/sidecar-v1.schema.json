@@ -109,6 +109,144 @@
           "additionalProperties": true
         }
       }
+    },
+    "maskRole": {
+      "type": "string",
+      "enum": ["teeth", "eyes", "sky", "custom"]
+    },
+    "maskCombineMode": {
+      "type": "string",
+      "enum": ["add", "subtract", "intersect"]
+    },
+    "point2d": {
+      "type": "array",
+      "prefixItems": [
+        { "type": "number", "minimum": -0.25, "maximum": 1.25 },
+        { "type": "number", "minimum": -0.25, "maximum": 1.25 }
+      ],
+      "minItems": 2,
+      "maxItems": 2
+    },
+    "maskShape": {
+      "type": "object",
+      "required": ["id", "kind"],
+      "additionalProperties": true,
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "kind": { "type": "string", "enum": ["polygon", "brush", "radial", "linear"] },
+        "mode": { "$ref": "#/$defs/maskCombineMode", "default": "add" },
+        "enabled": { "type": "boolean", "default": true },
+        "strength": { "type": "number", "minimum": 0, "maximum": 1, "default": 1 }
+      },
+      "oneOf": [
+        {
+          "properties": {
+            "kind": { "const": "polygon" },
+            "points": {
+              "type": "array",
+              "items": { "$ref": "#/$defs/point2d" },
+              "minItems": 3,
+              "maxItems": 64
+            },
+            "feather": { "type": "number", "minimum": 0, "maximum": 0.25, "default": 0.004 }
+          },
+          "required": ["points"]
+        },
+        {
+          "properties": {
+            "kind": { "const": "brush" },
+            "points": {
+              "type": "array",
+              "items": { "$ref": "#/$defs/point2d" },
+              "minItems": 1,
+              "maxItems": 256
+            },
+            "radius": { "type": "number", "minimum": 0.0005, "maximum": 0.25 },
+            "softness": { "type": "number", "minimum": 0, "maximum": 1, "default": 0.5 }
+          },
+          "required": ["points", "radius"]
+        },
+        {
+          "properties": {
+            "kind": { "const": "radial" },
+            "cx": { "type": "number", "minimum": -0.5, "maximum": 1.5 },
+            "cy": { "type": "number", "minimum": -0.5, "maximum": 1.5 },
+            "rx": { "type": "number", "minimum": 0.001, "maximum": 2.0 },
+            "ry": { "type": "number", "minimum": 0.001, "maximum": 2.0 },
+            "angle": { "type": "number", "minimum": -180, "maximum": 180, "default": 0 },
+            "feather": { "type": "number", "minimum": 0, "maximum": 1, "default": 0.5 }
+          },
+          "required": ["cx", "cy", "rx", "ry"]
+        },
+        {
+          "properties": {
+            "kind": { "const": "linear" },
+            "x0": { "type": "number", "minimum": -0.5, "maximum": 1.5 },
+            "y0": { "type": "number", "minimum": -0.5, "maximum": 1.5 },
+            "x1": { "type": "number", "minimum": -0.5, "maximum": 1.5 },
+            "y1": { "type": "number", "minimum": -0.5, "maximum": 1.5 }
+          },
+          "required": ["x0", "y0", "x1", "y1"]
+        }
+      ]
+    },
+    "oklabRangeBand": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "min": { "type": ["number", "null"] },
+        "max": { "type": ["number", "null"] },
+        "feather": { "type": "number", "minimum": 0, "maximum": 1, "default": 0.05 }
+      }
+    },
+    "oklabRange": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "l": { "oneOf": [{ "$ref": "#/$defs/oklabRangeBand" }, { "type": "null" }] },
+        "a": { "oneOf": [{ "$ref": "#/$defs/oklabRangeBand" }, { "type": "null" }] },
+        "b": { "oneOf": [{ "$ref": "#/$defs/oklabRangeBand" }, { "type": "null" }] }
+      }
+    },
+    "maskDefinition": {
+      "type": "object",
+      "required": ["shapes"],
+      "additionalProperties": true,
+      "properties": {
+        "shapes": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/maskShape" },
+          "maxItems": 32
+        },
+        "range": { "oneOf": [{ "$ref": "#/$defs/oklabRange" }, { "type": "null" }] }
+      }
+    },
+    "maskedParams": {
+      "type": "object",
+      "required": ["mask", "ops"],
+      "additionalProperties": true,
+      "properties": {
+        "role": { "oneOf": [{ "$ref": "#/$defs/maskRole" }, { "type": "null" }] },
+        "opacity": { "type": "number", "minimum": 0, "maximum": 100, "default": 100 },
+        "invert": { "type": "boolean", "default": false },
+        "mask": { "$ref": "#/$defs/maskDefinition" },
+        "ops": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/editOp" },
+          "maxItems": 32
+        }
+      }
+    },
+    "neutralizeParams": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "yellowReduce": { "type": "number", "minimum": 0, "maximum": 100, "default": 0 },
+        "redReduce": { "type": "number", "minimum": 0, "maximum": 100, "default": 0 },
+        "floorB": { "type": "number", "minimum": 0, "maximum": 0.25, "default": 0 },
+        "warmthPreserve": { "type": "number", "minimum": 0, "maximum": 100, "default": 40 },
+        "lift": { "type": "number", "minimum": -100, "maximum": 100, "default": 0 }
+      }
     }
   }
 }

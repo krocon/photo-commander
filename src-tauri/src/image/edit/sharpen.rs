@@ -48,13 +48,26 @@ pub fn gaussian_half_kernel(sigma: f32) -> Vec<f32> {
 }
 
 /// Applies luminance-only separable Gaussian unsharp masking to `img`.
-pub fn sharpen(mut img: WorkingImage, amount: f32, radius: f32) -> WorkingImage {
+pub fn sharpen(img: WorkingImage, amount: f32, radius: f32) -> WorkingImage {
+    let (w, h) = (img.width, img.height);
+    sharpen_ref_dims(img, amount, radius, w, h)
+}
+
+/// Applies luminance-only separable Gaussian unsharp masking using `(ref_width, ref_height)` for
+/// sigma scaling so padded ROI masks produce identical sharpness to full-image sharpening (`A67`).
+pub fn sharpen_ref_dims(
+    mut img: WorkingImage,
+    amount: f32,
+    radius: f32,
+    ref_width: u32,
+    ref_height: u32,
+) -> WorkingImage {
     if amount <= 0.0 || img.width == 0 || img.height == 0 {
         return img;
     }
     let (w, h) = (img.width as usize, img.height as usize);
     let n = w * h;
-    let sigma = effective_sigma(radius, img.width, img.height);
+    let sigma = effective_sigma(radius, ref_width, ref_height);
     let kernel = gaussian_half_kernel(sigma);
     let strength = (amount / 100.0) * SHARPEN_MAX_STRENGTH;
 

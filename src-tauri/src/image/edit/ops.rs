@@ -4,6 +4,7 @@
 //! `docs/schemas/sidecar-v1.schema.json`. Unknown operation names are preserved as
 //! [`TypedOp::Unknown`] for forward compatibility (`A50`) and skipped during rendering.
 
+use super::oklab::DEFAULT_NEUTRALIZE_WARMTH_PRESERVE;
 use crate::error::{FsError, FsErrorCode};
 use crate::sidecar;
 use serde::{Deserialize, Serialize};
@@ -18,6 +19,170 @@ pub const DEFAULT_MONO_BLUE: f32 = 0.11;
 
 pub const MIN_CURVE_POINTS: usize = 2;
 pub const MAX_CURVE_POINTS: usize = 16;
+
+/// Validation limits for [`TypedOp::Masked`] (Design 009 §3.3).
+pub const MAX_MASK_SHAPES: usize = 32;
+pub const MAX_MASK_SUB_OPS: usize = 32;
+pub const MIN_POLYGON_POINTS: usize = 3;
+pub const MAX_POLYGON_POINTS: usize = 64;
+pub const MIN_BRUSH_POINTS: usize = 1;
+pub const MAX_BRUSH_POINTS: usize = 256;
+pub const DEFAULT_POLYGON_FEATHER: f32 = 0.004;
+pub const DEFAULT_BRUSH_SOFTNESS: f32 = 0.5;
+pub const DEFAULT_RADIAL_FEATHER: f32 = 0.5;
+pub const DEFAULT_RANGE_FEATHER: f32 = 0.05;
+
+/// Optional UI workflow role attached to a [`TypedOp::Masked`] (`E36`; excluded from `editHash`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum MaskRole {
+    Teeth,
+    Eyes,
+    Sky,
+    Custom,
+}
+
+impl MaskRole {
+    pub fn parse(s: &str) -> Option<Self> {
+        match s {
+            "teeth" => Some(Self::Teeth),
+            "eyes" => Some(Self::Eyes),
+            "sky" => Some(Self::Sky),
+            "custom" => Some(Self::Custom),
+            _ => None,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Teeth => "teeth",
+            Self::Eyes => "eyes",
+            Self::Sky => "sky",
+            Self::Custom => "custom",
+        }
+    }
+}
+
+/// How a [`MaskShape`] combines with the accumulated geometric mask (Design 009 §4.2).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum MaskCombineMode {
+    Add,
+    Subtract,
+    Intersect,
+}
+
+impl MaskCombineMode {
+    pub fn parse(s: &str) -> Option<Self> {
+        match s {
+            "add" => Some(Self::Add),
+            "subtract" => Some(Self::Subtract),
+            "intersect" => Some(Self::Intersect),
+            _ => None,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Add => "add",
+            Self::Subtract => "subtract",
+            Self::Intersect => "intersect",
+        }
+    }
+}
+
+/// Geometry payload of a single analytical [`MaskShape`] (`A64`, Design 009 §3.3 & §4.2).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum MaskShapeKind {
+    Polygon {
+        points: Vec<[f32; 2]>,
+        feather: f32,
+    },
+    Brush {
+        points: Vec<[f32; 2]>,
+        radius: f32,
+        softness: f32,
+    },
+    Radial {
+        cx: f32,
+        cy: f32,
+        rx: f32,
+        ry: f32,
+        angle: f32,
+        feather: f32,
+    },
+    Linear {
+        x0: f32,
+        y0: f32,
+        x1: f32,
+        y1: f32,
+    },
+}
+
+/// A single analytical shape entry inside [`MaskDefinition::shapes`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct MaskShape {
+    pub id: String,
+    pub enabled: bool,
+    pub mode: MaskCombineMode,
+    pub strength: f32,
+    pub kind: MaskShapeKind,
+}
+
+/// Soft-feathered Oklab range band along one axis (`L`, `a` or `b`).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OklabRangeBand {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max: Option<f32>,
+    pub feather: f32,
+}
+
+impl OklabRangeBand {
+    pub fn is_active(&self) -> bool {
+        self.min.is_some() || self.max.is_some()
+    }
+}
+
+/// Optional Oklab `(L, a, b)` range gate evaluated on input pixels (Design 009 §4.3).
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OklabRange {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub l: Option<OklabRangeBand>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub a: Option<OklabRangeBand>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub b: Option<OklabRangeBand>,
+}
+
+impl OklabRange {
+    pub fn is_active(&self) -> bool {
+        self.l.as_ref().is_some_and(OklabRangeBand::is_active)
+            || self.a.as_ref().is_some_and(OklabRangeBand::is_active)
+            || self.b.as_ref().is_some_and(OklabRangeBand::is_active)
+    }
+}
+
+/// Geometric shapes plus optional Oklab colour/luminance gate inside [`TypedOp::Masked`].
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct MaskDefinition {
+    pub shapes: Vec<MaskShape>,
+    pub range: Option<OklabRange>,
+}
+
+impl MaskDefinition {
+    pub fn has_active_shape(&self) -> bool {
+        self.shapes.iter().any(|s| s.enabled)
+    }
+
+    pub fn has_active_range(&self) -> bool {
+        self.range.as_ref().is_some_and(OklabRange::is_active)
+    }
+}
 
 /// Allowed aspect-ratio labels stored alongside a [`TypedOp::Crop`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -65,10 +230,9 @@ impl CropAspect {
     }
 }
 
-/// Strongly-typed representation of all 16 known edit operations plus [`TypedOp::Unknown`] for
-/// forward compatibility (`A50`).
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "op", content = "params", rename_all = "camelCase")]
+/// Strongly-typed representation of all 18 known edit operations plus [`TypedOp::Unknown`] for
+/// forward compatibility (`A50`, `A63`, `A66`).
+#[derive(Debug, Clone, PartialEq)]
 pub enum TypedOp {
     WhiteBalance {
         temperature: f32,
@@ -96,13 +260,9 @@ pub enum TypedOp {
         value: f32,
     },
     Curves {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
         master: Option<Vec<[f32; 2]>>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
         red: Option<Vec<[f32; 2]>>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
         green: Option<Vec<[f32; 2]>>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
         blue: Option<Vec<[f32; 2]>>,
     },
     Saturation {
@@ -115,6 +275,13 @@ pub enum TypedOp {
         red: f32,
         green: f32,
         blue: f32,
+    },
+    Neutralize {
+        yellow_reduce: f32,
+        red_reduce: f32,
+        floor_b: f32,
+        warmth_preserve: f32,
+        lift: f32,
     },
     Rotate {
         degrees: u16,
@@ -129,15 +296,20 @@ pub enum TypedOp {
         width: f32,
         height: f32,
         angle: f32,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
         aspect: Option<CropAspect>,
     },
     Sharpen {
         amount: f32,
         radius: f32,
     },
+    Masked {
+        role: Option<MaskRole>,
+        opacity: f32,
+        invert: bool,
+        mask: MaskDefinition,
+        ops: Vec<ParsedOp>,
+    },
     /// Unknown future operation preserved verbatim (`A50`), skipped at render time.
-    #[serde(skip)]
     Unknown(sidecar::EditOp),
 }
 
@@ -151,7 +323,7 @@ pub struct ParsedOp {
 }
 
 impl TypedOp {
-    /// Returns `true` for the 16 known operations, `false` for [`TypedOp::Unknown`].
+    /// Returns `true` for the 18 known operations, `false` for [`TypedOp::Unknown`].
     pub fn is_known(&self) -> bool {
         !matches!(self, Self::Unknown(_))
     }
@@ -171,12 +343,22 @@ impl TypedOp {
             Self::Saturation { .. } => "saturation",
             Self::Vibrance { .. } => "vibrance",
             Self::Monochrome { .. } => "monochrome",
+            Self::Neutralize { .. } => "neutralize",
             Self::Rotate { .. } => "rotate",
             Self::Flip { .. } => "flip",
             Self::Crop { .. } => "crop",
             Self::Sharpen { .. } => "sharpen",
+            Self::Masked { .. } => "masked",
             Self::Unknown(raw) => &raw.op,
         }
+    }
+
+    /// Returns `true` when this op is allowed inside `masked.ops` (Design 009 §3.3).
+    pub fn is_allowed_in_mask(&self) -> bool {
+        !matches!(
+            self,
+            Self::Crop { .. } | Self::Rotate { .. } | Self::Flip { .. } | Self::Masked { .. }
+        )
     }
 
     /// Validates all numeric bounds and invariants of a known op.
@@ -228,6 +410,19 @@ impl TypedOp {
                     return Err(invalid("monochrome channel weights must sum to > 0"));
                 }
             }
+            Self::Neutralize {
+                yellow_reduce,
+                red_reduce,
+                floor_b,
+                warmth_preserve,
+                lift,
+            } => {
+                check_range("neutralize.yellowReduce", *yellow_reduce, 0.0, 100.0)?;
+                check_range("neutralize.redReduce", *red_reduce, 0.0, 100.0)?;
+                check_range("neutralize.floorB", *floor_b, 0.0, 0.25)?;
+                check_range("neutralize.warmthPreserve", *warmth_preserve, 0.0, 100.0)?;
+                check_range("neutralize.lift", *lift, -100.0, 100.0)?;
+            }
             Self::Rotate { degrees } => {
                 if !matches!(degrees, 90 | 180 | 270) {
                     return Err(invalid(format!(
@@ -254,55 +449,137 @@ impl TypedOp {
                 check_range("sharpen.amount", *amount, 0.0, 100.0)?;
                 check_range("sharpen.radius", *radius, 0.5, 3.0)?;
             }
+            Self::Masked {
+                opacity, mask, ops, ..
+            } => {
+                check_range("masked.opacity", *opacity, 0.0, 100.0)?;
+                validate_mask_definition(mask)?;
+                if ops.len() > MAX_MASK_SUB_OPS {
+                    return Err(invalid(format!(
+                        "masked.ops may contain at most {MAX_MASK_SUB_OPS} entries (got {})",
+                        ops.len()
+                    )));
+                }
+                for (i, sub) in ops.iter().enumerate() {
+                    if sub.id.trim().is_empty() {
+                        return Err(invalid(format!("masked.ops[{i}].id must not be empty")));
+                    }
+                    if !sub.kind.is_allowed_in_mask() {
+                        return Err(invalid(format!(
+                            "masked.ops[{i}]: op {:?} is not allowed inside a mask",
+                            sub.kind.op_name()
+                        )));
+                    }
+                    sub.kind.validate()?;
+                }
+            }
             Self::Unknown(_) => {}
         }
         Ok(())
     }
 
-    /// Normalizes `-0.0` floats to `0.0` for deterministic hashing.
-    fn canonicalized(self) -> Self {
+    /// Serializes a known op into canonical hash JSON (normalizing `-0.0` to `0.0` and omitting
+    /// UI-only metadata such as `role`, `label`, `shape.id`, `subOp.id`).
+    /// Returns `None` for unknown ops or inactive `masked` ops (Design 009 §3.3).
+    fn canonical_hash_value(&self) -> Option<Value> {
         let z = |v: f32| if v == 0.0 { 0.0 } else { v };
-        let z_pts = |pts: Option<Vec<[f32; 2]>>| {
-            pts.map(|v| v.into_iter().map(|[x, y]| [z(x), z(y)]).collect())
+        let z_pts = |pts: &Option<Vec<[f32; 2]>>| -> Option<Vec<[f32; 2]>> {
+            pts.as_ref()
+                .map(|v| v.iter().map(|&[x, y]| [z(x), z(y)]).collect())
         };
-        match self {
-            Self::WhiteBalance { temperature, tint } => Self::WhiteBalance {
-                temperature: z(temperature),
-                tint: z(tint),
-            },
-            Self::Exposure { ev } => Self::Exposure { ev: z(ev) },
-            Self::Brightness { value } => Self::Brightness { value: z(value) },
-            Self::Contrast { value } => Self::Contrast { value: z(value) },
-            Self::Highlights { value } => Self::Highlights { value: z(value) },
-            Self::Shadows { value } => Self::Shadows { value: z(value) },
-            Self::Whites { value } => Self::Whites { value: z(value) },
-            Self::Blacks { value } => Self::Blacks { value: z(value) },
+        let obj = match self {
+            Self::WhiteBalance { temperature, tint } => serde_json::json!({
+                "op": "whiteBalance",
+                "params": { "temperature": z(*temperature), "tint": z(*tint) }
+            }),
+            Self::Exposure { ev } => serde_json::json!({
+                "op": "exposure",
+                "params": { "ev": z(*ev) }
+            }),
+            Self::Brightness { value } => serde_json::json!({
+                "op": "brightness",
+                "params": { "value": z(*value) }
+            }),
+            Self::Contrast { value } => serde_json::json!({
+                "op": "contrast",
+                "params": { "value": z(*value) }
+            }),
+            Self::Highlights { value } => serde_json::json!({
+                "op": "highlights",
+                "params": { "value": z(*value) }
+            }),
+            Self::Shadows { value } => serde_json::json!({
+                "op": "shadows",
+                "params": { "value": z(*value) }
+            }),
+            Self::Whites { value } => serde_json::json!({
+                "op": "whites",
+                "params": { "value": z(*value) }
+            }),
+            Self::Blacks { value } => serde_json::json!({
+                "op": "blacks",
+                "params": { "value": z(*value) }
+            }),
             Self::Curves {
                 master,
                 red,
                 green,
                 blue,
-            } => Self::Curves {
-                master: z_pts(master),
-                red: z_pts(red),
-                green: z_pts(green),
-                blue: z_pts(blue),
-            },
-            Self::Saturation { value } => Self::Saturation { value: z(value) },
-            Self::Vibrance { value } => Self::Vibrance { value: z(value) },
-            Self::Monochrome { red, green, blue } => Self::Monochrome {
-                red: z(red),
-                green: z(green),
-                blue: z(blue),
-            },
-            Self::Rotate { degrees } => Self::Rotate { degrees },
+            } => {
+                let mut params = Map::new();
+                if let Some(m) = z_pts(master) {
+                    params.insert("master".into(), serde_json::to_value(m).ok()?);
+                }
+                if let Some(r) = z_pts(red) {
+                    params.insert("red".into(), serde_json::to_value(r).ok()?);
+                }
+                if let Some(g) = z_pts(green) {
+                    params.insert("green".into(), serde_json::to_value(g).ok()?);
+                }
+                if let Some(b) = z_pts(blue) {
+                    params.insert("blue".into(), serde_json::to_value(b).ok()?);
+                }
+                serde_json::json!({ "op": "curves", "params": Value::Object(params) })
+            }
+            Self::Saturation { value } => serde_json::json!({
+                "op": "saturation",
+                "params": { "value": z(*value) }
+            }),
+            Self::Vibrance { value } => serde_json::json!({
+                "op": "vibrance",
+                "params": { "value": z(*value) }
+            }),
+            Self::Monochrome { red, green, blue } => serde_json::json!({
+                "op": "monochrome",
+                "params": { "red": z(*red), "green": z(*green), "blue": z(*blue) }
+            }),
+            Self::Neutralize {
+                yellow_reduce,
+                red_reduce,
+                floor_b,
+                warmth_preserve,
+                lift,
+            } => serde_json::json!({
+                "op": "neutralize",
+                "params": {
+                    "yellowReduce": z(*yellow_reduce),
+                    "redReduce": z(*red_reduce),
+                    "floorB": z(*floor_b),
+                    "warmthPreserve": z(*warmth_preserve),
+                    "lift": z(*lift)
+                }
+            }),
+            Self::Rotate { degrees } => serde_json::json!({
+                "op": "rotate",
+                "params": { "degrees": degrees }
+            }),
             Self::Flip {
                 horizontal,
                 vertical,
-            } => Self::Flip {
-                horizontal,
-                vertical,
-            },
+            } => serde_json::json!({
+                "op": "flip",
+                "params": { "horizontal": horizontal, "vertical": vertical }
+            }),
             Self::Crop {
                 x,
                 y,
@@ -310,24 +587,71 @@ impl TypedOp {
                 height,
                 angle,
                 aspect,
-            } => Self::Crop {
-                x: z(x),
-                y: z(y),
-                width: z(width),
-                height: z(height),
-                angle: z(angle),
-                aspect,
-            },
-            Self::Sharpen { amount, radius } => Self::Sharpen {
-                amount: z(amount),
-                radius: z(radius),
-            },
-            Self::Unknown(raw) => Self::Unknown(raw),
-        }
+            } => {
+                let mut params = Map::new();
+                params.insert("x".into(), serde_json::to_value(z(*x)).ok()?);
+                params.insert("y".into(), serde_json::to_value(z(*y)).ok()?);
+                params.insert("width".into(), serde_json::to_value(z(*width)).ok()?);
+                params.insert("height".into(), serde_json::to_value(z(*height)).ok()?);
+                params.insert("angle".into(), serde_json::to_value(z(*angle)).ok()?);
+                if let Some(a) = aspect {
+                    params.insert("aspect".into(), Value::String(a.as_str().into()));
+                }
+                serde_json::json!({ "op": "crop", "params": Value::Object(params) })
+            }
+            Self::Sharpen { amount, radius } => serde_json::json!({
+                "op": "sharpen",
+                "params": { "amount": z(*amount), "radius": z(*radius) }
+            }),
+            Self::Masked {
+                opacity,
+                invert,
+                mask,
+                ops,
+                ..
+            } => {
+                if *opacity <= 0.0 {
+                    return None;
+                }
+                if !mask.has_active_shape() && !mask.has_active_range() {
+                    return None;
+                }
+                let active_sub_values: Vec<Value> = ops
+                    .iter()
+                    .filter(|sub| sub.enabled && sub.kind.is_known())
+                    .filter_map(|sub| sub.kind.canonical_hash_value())
+                    .collect();
+                if active_sub_values.is_empty() {
+                    return None;
+                }
+                let shapes: Vec<Value> = mask
+                    .shapes
+                    .iter()
+                    .filter(|s| s.enabled)
+                    .map(|s| canonical_shape_value(s, z))
+                    .collect();
+                let mut mask_obj = Map::new();
+                mask_obj.insert("shapes".into(), Value::Array(shapes));
+                if let Some(r) = mask.range.as_ref().filter(|r| r.is_active()) {
+                    mask_obj.insert("range".into(), canonical_range_value(r, z));
+                }
+                serde_json::json!({
+                    "op": "masked",
+                    "params": {
+                        "opacity": z(*opacity),
+                        "invert": invert,
+                        "mask": Value::Object(mask_obj),
+                        "ops": active_sub_values,
+                    }
+                })
+            }
+            Self::Unknown(_) => return None,
+        };
+        Some(obj)
     }
 }
 
-/// Returns `true` if `name` is one of the 16 operations implemented by this engine.
+/// Returns `true` if `name` is one of the 18 operations implemented by this engine.
 pub fn is_known_op(name: &str) -> bool {
     matches!(
         name,
@@ -343,10 +667,12 @@ pub fn is_known_op(name: &str) -> bool {
             | "saturation"
             | "vibrance"
             | "monochrome"
+            | "neutralize"
             | "rotate"
             | "flip"
             | "crop"
             | "sharpen"
+            | "masked"
     )
 }
 
@@ -417,6 +743,18 @@ pub fn parse_op(raw: &sidecar::EditOp) -> Result<ParsedOp, FsError> {
             green: opt_f32(obj, "monochrome", "green", DEFAULT_MONO_GREEN)?,
             blue: opt_f32(obj, "monochrome", "blue", DEFAULT_MONO_BLUE)?,
         },
+        "neutralize" => TypedOp::Neutralize {
+            yellow_reduce: opt_f32(obj, "neutralize", "yellowReduce", 0.0)?,
+            red_reduce: opt_f32(obj, "neutralize", "redReduce", 0.0)?,
+            floor_b: opt_f32(obj, "neutralize", "floorB", 0.0)?,
+            warmth_preserve: opt_f32(
+                obj,
+                "neutralize",
+                "warmthPreserve",
+                DEFAULT_NEUTRALIZE_WARMTH_PRESERVE,
+            )?,
+            lift: opt_f32(obj, "neutralize", "lift", 0.0)?,
+        },
         "rotate" => TypedOp::Rotate {
             degrees: req_rotate_degrees(obj)?,
         },
@@ -436,7 +774,8 @@ pub fn parse_op(raw: &sidecar::EditOp) -> Result<ParsedOp, FsError> {
             amount: req_f32(obj, "sharpen", "amount")?,
             radius: req_f32(obj, "sharpen", "radius")?,
         },
-        _ => unreachable!("is_known_op matched all 16 operations"),
+        "masked" => parse_masked_params(obj)?,
+        _ => unreachable!("is_known_op matched all 18 operations"),
     };
 
     kind.validate()?;
@@ -474,14 +813,19 @@ pub fn known_edit_hash(ops: &[sidecar::EditOp]) -> Option<String> {
         if !raw.enabled || !is_known_op(&raw.op) {
             continue;
         }
-        let item = match parse_op(raw) {
-            Ok(parsed) => serde_json::to_value(parsed.kind.canonicalized()).ok()?,
-            Err(_) => serde_json::json!({
-                "op": raw.op,
-                "params": raw.params,
-            }),
-        };
-        canonical.push(item);
+        match parse_op(raw) {
+            Ok(parsed) => {
+                if let Some(val) = parsed.kind.canonical_hash_value() {
+                    canonical.push(val);
+                }
+            }
+            Err(_) => {
+                canonical.push(serde_json::json!({
+                    "op": raw.op,
+                    "params": raw.params,
+                }));
+            }
+        }
     }
     if canonical.is_empty() {
         return None;
@@ -615,6 +959,457 @@ fn opt_curve(obj: &Map<String, Value>, field: &str) -> Result<Option<Vec<[f32; 2
         points.push([x, y]);
     }
     Ok(Some(points))
+}
+
+fn opt_bool(
+    obj: &Map<String, Value>,
+    op: &str,
+    field: &str,
+    default: bool,
+) -> Result<bool, FsError> {
+    match obj.get(field) {
+        None | Some(Value::Null) => Ok(default),
+        Some(v) => v
+            .as_bool()
+            .ok_or_else(|| invalid(format!("{op}.{field} must be a boolean"))),
+    }
+}
+
+fn opt_mask_role(obj: &Map<String, Value>) -> Result<Option<MaskRole>, FsError> {
+    match obj.get("role") {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(s)) => MaskRole::parse(s)
+            .map(Some)
+            .ok_or_else(|| invalid(format!("masked.role has unknown value {s:?}"))),
+        Some(_) => Err(invalid("masked.role must be a string or null")),
+    }
+}
+
+fn parse_points_array(
+    obj: &Map<String, Value>,
+    context: &str,
+    field: &str,
+) -> Result<Vec<[f32; 2]>, FsError> {
+    let v = obj
+        .get(field)
+        .ok_or_else(|| invalid(format!("{context}.{field} is required")))?;
+    let arr = v.as_array().ok_or_else(|| {
+        invalid(format!(
+            "{context}.{field} must be an array of [x, y] pairs"
+        ))
+    })?;
+    let mut points = Vec::with_capacity(arr.len());
+    for (i, item) in arr.iter().enumerate() {
+        let pair = item
+            .as_array()
+            .filter(|a| a.len() == 2)
+            .ok_or_else(|| invalid(format!("{context}.{field}[{i}] must be a [x, y] array")))?;
+        let x = value_as_f32(&pair[0], context, field)?;
+        let y = value_as_f32(&pair[1], context, field)?;
+        points.push([x, y]);
+    }
+    Ok(points)
+}
+
+fn parse_mask_shape(val: &Value, index: usize) -> Result<MaskShape, FsError> {
+    let ctx = format!("masked.mask.shapes[{index}]");
+    let obj = val
+        .as_object()
+        .ok_or_else(|| invalid(format!("{ctx} must be an object")))?;
+    let id = obj
+        .get("id")
+        .and_then(Value::as_str)
+        .ok_or_else(|| invalid(format!("{ctx}.id is required")))?
+        .to_owned();
+    let enabled = opt_bool(obj, &ctx, "enabled", true)?;
+    let mode = match obj.get("mode") {
+        None | Some(Value::Null) => MaskCombineMode::Add,
+        Some(Value::String(s)) => MaskCombineMode::parse(s)
+            .ok_or_else(|| invalid(format!("{ctx}.mode has unknown value {s:?}")))?,
+        Some(_) => return Err(invalid(format!("{ctx}.mode must be a string"))),
+    };
+    let strength = opt_f32(obj, &ctx, "strength", 1.0)?;
+    let kind_name = obj
+        .get("kind")
+        .and_then(Value::as_str)
+        .ok_or_else(|| invalid(format!("{ctx}.kind is required")))?;
+
+    let kind = match kind_name {
+        "polygon" => MaskShapeKind::Polygon {
+            points: parse_points_array(obj, &ctx, "points")?,
+            feather: opt_f32(obj, &ctx, "feather", DEFAULT_POLYGON_FEATHER)?,
+        },
+        "brush" => MaskShapeKind::Brush {
+            points: parse_points_array(obj, &ctx, "points")?,
+            radius: req_f32(obj, &ctx, "radius")?,
+            softness: opt_f32(obj, &ctx, "softness", DEFAULT_BRUSH_SOFTNESS)?,
+        },
+        "radial" => MaskShapeKind::Radial {
+            cx: req_f32(obj, &ctx, "cx")?,
+            cy: req_f32(obj, &ctx, "cy")?,
+            rx: req_f32(obj, &ctx, "rx")?,
+            ry: req_f32(obj, &ctx, "ry")?,
+            angle: opt_f32(obj, &ctx, "angle", 0.0)?,
+            feather: opt_f32(obj, &ctx, "feather", DEFAULT_RADIAL_FEATHER)?,
+        },
+        "linear" => MaskShapeKind::Linear {
+            x0: req_f32(obj, &ctx, "x0")?,
+            y0: req_f32(obj, &ctx, "y0")?,
+            x1: req_f32(obj, &ctx, "x1")?,
+            y1: req_f32(obj, &ctx, "y1")?,
+        },
+        other => return Err(invalid(format!("{ctx}.kind has unknown value {other:?}"))),
+    };
+
+    Ok(MaskShape {
+        id,
+        enabled,
+        mode,
+        strength,
+        kind,
+    })
+}
+
+fn parse_range_band(
+    obj: &Map<String, Value>,
+    axis: &str,
+) -> Result<Option<OklabRangeBand>, FsError> {
+    let Some(val) = obj.get(axis) else {
+        return Ok(None);
+    };
+    if val.is_null() {
+        return Ok(None);
+    }
+    let ctx = format!("masked.mask.range.{axis}");
+    let band_obj = val
+        .as_object()
+        .ok_or_else(|| invalid(format!("{ctx} must be an object or null")))?;
+    let min = match band_obj.get("min") {
+        None | Some(Value::Null) => None,
+        Some(v) => Some(value_as_f32(v, &ctx, "min")?),
+    };
+    let max = match band_obj.get("max") {
+        None | Some(Value::Null) => None,
+        Some(v) => Some(value_as_f32(v, &ctx, "max")?),
+    };
+    let feather = opt_f32(band_obj, &ctx, "feather", DEFAULT_RANGE_FEATHER)?;
+    Ok(Some(OklabRangeBand { min, max, feather }))
+}
+
+fn parse_oklab_range(obj: &Map<String, Value>) -> Result<Option<OklabRange>, FsError> {
+    let Some(val) = obj.get("range") else {
+        return Ok(None);
+    };
+    if val.is_null() {
+        return Ok(None);
+    }
+    let range_obj = val
+        .as_object()
+        .ok_or_else(|| invalid("masked.mask.range must be an object or null"))?;
+    Ok(Some(OklabRange {
+        l: parse_range_band(range_obj, "l")?,
+        a: parse_range_band(range_obj, "a")?,
+        b: parse_range_band(range_obj, "b")?,
+    }))
+}
+
+fn parse_masked_params(obj: &Map<String, Value>) -> Result<TypedOp, FsError> {
+    let role = opt_mask_role(obj)?;
+    let opacity = opt_f32(obj, "masked", "opacity", 100.0)?;
+    let invert = opt_bool(obj, "masked", "invert", false)?;
+
+    let mask_obj = obj
+        .get("mask")
+        .and_then(Value::as_object)
+        .ok_or_else(|| invalid("masked.mask must be an object"))?;
+    let shapes_arr = mask_obj
+        .get("shapes")
+        .and_then(Value::as_array)
+        .ok_or_else(|| invalid("masked.mask.shapes must be an array"))?;
+    if shapes_arr.len() > MAX_MASK_SHAPES {
+        return Err(invalid(format!(
+            "masked.mask.shapes may contain at most {MAX_MASK_SHAPES} entries (got {})",
+            shapes_arr.len()
+        )));
+    }
+    let mut shapes = Vec::with_capacity(shapes_arr.len());
+    for (i, item) in shapes_arr.iter().enumerate() {
+        shapes.push(parse_mask_shape(item, i)?);
+    }
+    let range = parse_oklab_range(mask_obj)?;
+
+    let ops_arr = obj
+        .get("ops")
+        .and_then(Value::as_array)
+        .ok_or_else(|| invalid("masked.ops must be an array"))?;
+    if ops_arr.len() > MAX_MASK_SUB_OPS {
+        return Err(invalid(format!(
+            "masked.ops may contain at most {MAX_MASK_SUB_OPS} entries (got {})",
+            ops_arr.len()
+        )));
+    }
+    let mut sub_ops = Vec::with_capacity(ops_arr.len());
+    for (i, item) in ops_arr.iter().enumerate() {
+        let raw_sub: sidecar::EditOp = serde_json::from_value(item.clone())
+            .map_err(|e| invalid(format!("masked.ops[{i}] invalid edit op: {e}")))?;
+        let parsed = parse_op(&raw_sub)?;
+        if !parsed.kind.is_allowed_in_mask() {
+            return Err(invalid(format!(
+                "masked.ops[{i}]: op {:?} is not allowed inside a mask",
+                parsed.kind.op_name()
+            )));
+        }
+        sub_ops.push(parsed);
+    }
+
+    Ok(TypedOp::Masked {
+        role,
+        opacity,
+        invert,
+        mask: MaskDefinition { shapes, range },
+        ops: sub_ops,
+    })
+}
+
+fn validate_mask_definition(mask: &MaskDefinition) -> Result<(), FsError> {
+    if mask.shapes.len() > MAX_MASK_SHAPES {
+        return Err(invalid(format!(
+            "masked.mask.shapes may contain at most {MAX_MASK_SHAPES} entries (got {})",
+            mask.shapes.len()
+        )));
+    }
+    for (i, shape) in mask.shapes.iter().enumerate() {
+        let ctx = format!("masked.mask.shapes[{i}]");
+        if shape.id.trim().is_empty() {
+            return Err(invalid(format!("{ctx}.id must not be empty")));
+        }
+        check_range(&format!("{ctx}.strength"), shape.strength, 0.0, 1.0)?;
+        match &shape.kind {
+            MaskShapeKind::Polygon { points, feather } => {
+                if !(MIN_POLYGON_POINTS..=MAX_POLYGON_POINTS).contains(&points.len()) {
+                    return Err(invalid(format!(
+                        "{ctx}.points must have between {MIN_POLYGON_POINTS} and {MAX_POLYGON_POINTS} points (got {})",
+                        points.len()
+                    )));
+                }
+                for (pi, &[x, y]) in points.iter().enumerate() {
+                    check_range(&format!("{ctx}.points[{pi}].x"), x, -0.25, 1.25)?;
+                    check_range(&format!("{ctx}.points[{pi}].y"), y, -0.25, 1.25)?;
+                }
+                check_range(&format!("{ctx}.feather"), *feather, 0.0, 0.25)?;
+            }
+            MaskShapeKind::Brush {
+                points,
+                radius,
+                softness,
+            } => {
+                if !(MIN_BRUSH_POINTS..=MAX_BRUSH_POINTS).contains(&points.len()) {
+                    return Err(invalid(format!(
+                        "{ctx}.points must have between {MIN_BRUSH_POINTS} and {MAX_BRUSH_POINTS} points (got {})",
+                        points.len()
+                    )));
+                }
+                for (pi, &[x, y]) in points.iter().enumerate() {
+                    check_range(&format!("{ctx}.points[{pi}].x"), x, -0.25, 1.25)?;
+                    check_range(&format!("{ctx}.points[{pi}].y"), y, -0.25, 1.25)?;
+                }
+                check_range(&format!("{ctx}.radius"), *radius, 0.0005, 0.25)?;
+                check_range(&format!("{ctx}.softness"), *softness, 0.0, 1.0)?;
+            }
+            MaskShapeKind::Radial {
+                cx,
+                cy,
+                rx,
+                ry,
+                angle,
+                feather,
+            } => {
+                check_range(&format!("{ctx}.cx"), *cx, -0.5, 1.5)?;
+                check_range(&format!("{ctx}.cy"), *cy, -0.5, 1.5)?;
+                check_range(&format!("{ctx}.rx"), *rx, 0.001, 2.0)?;
+                check_range(&format!("{ctx}.ry"), *ry, 0.001, 2.0)?;
+                check_range(&format!("{ctx}.angle"), *angle, -180.0, 180.0)?;
+                check_range(&format!("{ctx}.feather"), *feather, 0.0, 1.0)?;
+            }
+            MaskShapeKind::Linear { x0, y0, x1, y1 } => {
+                check_range(&format!("{ctx}.x0"), *x0, -0.5, 1.5)?;
+                check_range(&format!("{ctx}.y0"), *y0, -0.5, 1.5)?;
+                check_range(&format!("{ctx}.x1"), *x1, -0.5, 1.5)?;
+                check_range(&format!("{ctx}.y1"), *y1, -0.5, 1.5)?;
+                let dist = (x1 - x0).hypot(y1 - y0);
+                if !dist.is_finite() || dist < 1e-4 {
+                    return Err(invalid(format!(
+                        "{ctx} linear gradient endpoints must be at least 1e-4 apart (got {dist})"
+                    )));
+                }
+            }
+        }
+    }
+    if let Some(range) = &mask.range {
+        if let Some(b) = &range.l {
+            validate_range_band("masked.mask.range.l", b, 0.0, 2.0)?;
+        }
+        if let Some(b) = &range.a {
+            validate_range_band("masked.mask.range.a", b, -0.5, 0.5)?;
+        }
+        if let Some(b) = &range.b {
+            validate_range_band("masked.mask.range.b", b, -0.5, 0.5)?;
+        }
+    }
+    Ok(())
+}
+
+fn validate_range_band(
+    ctx: &str,
+    band: &OklabRangeBand,
+    lo_bound: f32,
+    hi_bound: f32,
+) -> Result<(), FsError> {
+    if let Some(min) = band.min {
+        check_range(&format!("{ctx}.min"), min, lo_bound, hi_bound)?;
+    }
+    if let Some(max) = band.max {
+        check_range(&format!("{ctx}.max"), max, lo_bound, hi_bound)?;
+    }
+    if let (Some(min), Some(max)) = (band.min, band.max)
+        && min > max
+    {
+        return Err(invalid(format!("{ctx}.min ({min}) must be <= max ({max})")));
+    }
+    check_range(&format!("{ctx}.feather"), band.feather, 0.0, 1.0)?;
+    Ok(())
+}
+
+fn canonical_shape_value(shape: &MaskShape, z: fn(f32) -> f32) -> Value {
+    let mut m = Map::new();
+    m.insert("mode".into(), Value::String(shape.mode.as_str().into()));
+    m.insert(
+        "strength".into(),
+        serde_json::to_value(z(shape.strength)).unwrap_or(Value::Null),
+    );
+    match &shape.kind {
+        MaskShapeKind::Polygon { points, feather } => {
+            let pts: Vec<[f32; 2]> = points.iter().map(|&[x, y]| [z(x), z(y)]).collect();
+            m.insert("kind".into(), Value::String("polygon".into()));
+            m.insert(
+                "points".into(),
+                serde_json::to_value(pts).unwrap_or(Value::Null),
+            );
+            m.insert(
+                "feather".into(),
+                serde_json::to_value(z(*feather)).unwrap_or(Value::Null),
+            );
+        }
+        MaskShapeKind::Brush {
+            points,
+            radius,
+            softness,
+        } => {
+            let pts: Vec<[f32; 2]> = points.iter().map(|&[x, y]| [z(x), z(y)]).collect();
+            m.insert("kind".into(), Value::String("brush".into()));
+            m.insert(
+                "points".into(),
+                serde_json::to_value(pts).unwrap_or(Value::Null),
+            );
+            m.insert(
+                "radius".into(),
+                serde_json::to_value(z(*radius)).unwrap_or(Value::Null),
+            );
+            m.insert(
+                "softness".into(),
+                serde_json::to_value(z(*softness)).unwrap_or(Value::Null),
+            );
+        }
+        MaskShapeKind::Radial {
+            cx,
+            cy,
+            rx,
+            ry,
+            angle,
+            feather,
+        } => {
+            m.insert("kind".into(), Value::String("radial".into()));
+            m.insert(
+                "cx".into(),
+                serde_json::to_value(z(*cx)).unwrap_or(Value::Null),
+            );
+            m.insert(
+                "cy".into(),
+                serde_json::to_value(z(*cy)).unwrap_or(Value::Null),
+            );
+            m.insert(
+                "rx".into(),
+                serde_json::to_value(z(*rx)).unwrap_or(Value::Null),
+            );
+            m.insert(
+                "ry".into(),
+                serde_json::to_value(z(*ry)).unwrap_or(Value::Null),
+            );
+            m.insert(
+                "angle".into(),
+                serde_json::to_value(z(*angle)).unwrap_or(Value::Null),
+            );
+            m.insert(
+                "feather".into(),
+                serde_json::to_value(z(*feather)).unwrap_or(Value::Null),
+            );
+        }
+        MaskShapeKind::Linear { x0, y0, x1, y1 } => {
+            m.insert("kind".into(), Value::String("linear".into()));
+            m.insert(
+                "x0".into(),
+                serde_json::to_value(z(*x0)).unwrap_or(Value::Null),
+            );
+            m.insert(
+                "y0".into(),
+                serde_json::to_value(z(*y0)).unwrap_or(Value::Null),
+            );
+            m.insert(
+                "x1".into(),
+                serde_json::to_value(z(*x1)).unwrap_or(Value::Null),
+            );
+            m.insert(
+                "y1".into(),
+                serde_json::to_value(z(*y1)).unwrap_or(Value::Null),
+            );
+        }
+    }
+    Value::Object(m)
+}
+
+fn canonical_range_band_value(band: &OklabRangeBand, z: fn(f32) -> f32) -> Value {
+    let mut m = Map::new();
+    if let Some(min) = band.min {
+        m.insert(
+            "min".into(),
+            serde_json::to_value(z(min)).unwrap_or(Value::Null),
+        );
+    }
+    if let Some(max) = band.max {
+        m.insert(
+            "max".into(),
+            serde_json::to_value(z(max)).unwrap_or(Value::Null),
+        );
+    }
+    m.insert(
+        "feather".into(),
+        serde_json::to_value(z(band.feather)).unwrap_or(Value::Null),
+    );
+    Value::Object(m)
+}
+
+fn canonical_range_value(range: &OklabRange, z: fn(f32) -> f32) -> Value {
+    let mut m = Map::new();
+    if let Some(b) = range.l.as_ref().filter(|b| b.is_active()) {
+        m.insert("l".into(), canonical_range_band_value(b, z));
+    }
+    if let Some(b) = range.a.as_ref().filter(|b| b.is_active()) {
+        m.insert("a".into(), canonical_range_band_value(b, z));
+    }
+    if let Some(b) = range.b.as_ref().filter(|b| b.is_active()) {
+        m.insert("b".into(), canonical_range_band_value(b, z));
+    }
+    Value::Object(m)
 }
 
 #[cfg(test)]
@@ -813,5 +1608,211 @@ mod tests {
             known_edit_hash(&[a.clone(), b.clone()]),
             known_edit_hash(&[b, a])
         );
+    }
+
+    #[test]
+    fn parses_neutralize_and_masked_ops_with_defaults_and_forward_compat() {
+        let neut = raw_op("n1", "neutralize", true, json!({ "yellowReduce": 35 }));
+        let parsed_n = parse_op(&neut).unwrap();
+        assert_eq!(
+            parsed_n.kind,
+            TypedOp::Neutralize {
+                yellow_reduce: 35.0,
+                red_reduce: 0.0,
+                floor_b: 0.0,
+                warmth_preserve: DEFAULT_NEUTRALIZE_WARMTH_PRESERVE,
+                lift: 0.0,
+            }
+        );
+
+        let masked = raw_op(
+            "m1",
+            "masked",
+            true,
+            json!({
+                "role": "teeth",
+                "mask": {
+                    "shapes": [
+                        {
+                            "id": "sh_1",
+                            "kind": "polygon",
+                            "points": [[0.2, 0.2], [0.8, 0.2], [0.5, 0.8]]
+                        },
+                        {
+                            "id": "sh_2",
+                            "kind": "brush",
+                            "mode": "subtract",
+                            "radius": 0.01,
+                            "points": [[0.5, 0.5]]
+                        }
+                    ],
+                    "range": {
+                        "l": { "min": 0.24, "max": 0.94, "feather": 0.08 },
+                        "a": { "max": 0.072 }
+                    }
+                },
+                "ops": [
+                    {
+                        "id": "sub_1",
+                        "op": "neutralize",
+                        "enabled": true,
+                        "params": { "yellowReduce": 35, "floorB": 0.041, "lift": 15 }
+                    },
+                    {
+                        "id": "sub_future",
+                        "op": "futureLocalMagic",
+                        "enabled": true,
+                        "params": { "level": 3 }
+                    }
+                ]
+            }),
+        );
+        let parsed_m = parse_op(&masked).unwrap();
+        assert!(parsed_m.kind.is_known());
+        if let TypedOp::Masked {
+            role,
+            opacity,
+            invert,
+            mask,
+            ops,
+        } = &parsed_m.kind
+        {
+            assert_eq!(*role, Some(MaskRole::Teeth));
+            assert_eq!(*opacity, 100.0);
+            assert!(!*invert);
+            assert_eq!(mask.shapes.len(), 2);
+            assert_eq!(ops.len(), 2);
+            assert!(!ops[1].kind.is_known());
+        } else {
+            panic!("expected TypedOp::Masked");
+        }
+    }
+
+    #[test]
+    fn rejects_forbidden_sub_ops_and_invalid_mask_params() {
+        let valid_mask = json!({
+            "shapes": [{ "id": "s1", "kind": "radial", "cx": 0.5, "cy": 0.5, "rx": 0.2, "ry": 0.2 }]
+        });
+        let forbidden = [
+            json!({"id": "x", "op": "crop", "enabled": true, "params": {"x": 0, "y": 0, "width": 0.5, "height": 0.5}}),
+            json!({"id": "x", "op": "rotate", "enabled": true, "params": {"degrees": 90}}),
+            json!({"id": "x", "op": "flip", "enabled": true, "params": {"horizontal": true, "vertical": false}}),
+            json!({"id": "x", "op": "masked", "enabled": true, "params": {"mask": {"shapes": []}, "ops": []}}),
+        ];
+        for bad_sub in forbidden {
+            let op = raw_op(
+                "m1",
+                "masked",
+                true,
+                json!({ "mask": valid_mask, "ops": [bad_sub] }),
+            );
+            assert_eq!(parse_op(&op).unwrap_err().code, FsErrorCode::InvalidSidecar);
+        }
+
+        let bad_masks = [
+            // polygon too few points
+            json!({ "mask": { "shapes": [{ "id": "s", "kind": "polygon", "points": [[0.1, 0.1], [0.2, 0.2]] }] }, "ops": [] }),
+            // polygon out-of-range coord
+            json!({ "mask": { "shapes": [{ "id": "s", "kind": "polygon", "points": [[-0.5, 0.1], [0.2, 0.2], [0.3, 0.3]] }] }, "ops": [] }),
+            // brush empty points
+            json!({ "mask": { "shapes": [{ "id": "s", "kind": "brush", "radius": 0.01, "points": [] }] }, "ops": [] }),
+            // brush radius too small
+            json!({ "mask": { "shapes": [{ "id": "s", "kind": "brush", "radius": 0.0001, "points": [[0.5, 0.5]] }] }, "ops": [] }),
+            // linear zero length
+            json!({ "mask": { "shapes": [{ "id": "s", "kind": "linear", "x0": 0.5, "y0": 0.5, "x1": 0.5, "y1": 0.5 }] }, "ops": [] }),
+            // range min > max
+            json!({ "mask": { "shapes": [], "range": { "l": { "min": 0.8, "max": 0.2 } } }, "ops": [] }),
+            // range a out of [-0.5, 0.5]
+            json!({ "mask": { "shapes": [], "range": { "a": { "max": 0.9 } } }, "ops": [] }),
+            // opacity out of range
+            json!({ "opacity": 120, "mask": valid_mask, "ops": [] }),
+            // unknown role
+            json!({ "role": "hair", "mask": valid_mask, "ops": [] }),
+            // shape missing id
+            json!({ "mask": { "shapes": [{ "id": " ", "kind": "radial", "cx": 0.5, "cy": 0.5, "rx": 0.2, "ry": 0.2 }] }, "ops": [] }),
+        ];
+        for params in bad_masks {
+            let op = raw_op("m_bad", "masked", true, params);
+            assert_eq!(
+                parse_op(&op).unwrap_err().code,
+                FsErrorCode::InvalidSidecar,
+                "{op:?}"
+            );
+        }
+
+        // > 32 shapes rejected
+        let many_shapes: Vec<Value> = (0..33)
+            .map(|i| json!({"id": format!("s{i}"), "kind": "radial", "cx": 0.5, "cy": 0.5, "rx": 0.1, "ry": 0.1}))
+            .collect();
+        let too_many = raw_op(
+            "m_many",
+            "masked",
+            true,
+            json!({"mask": {"shapes": many_shapes}, "ops": []}),
+        );
+        assert_eq!(
+            parse_op(&too_many).unwrap_err().code,
+            FsErrorCode::InvalidSidecar
+        );
+    }
+
+    #[test]
+    fn masked_hash_ignores_ui_metadata_and_inactive_masks() {
+        let make = |label: Option<&str>, role: &str, sid: &str, sub_id: &str| sidecar::EditOp {
+            id: "m1".into(),
+            op: "masked".into(),
+            enabled: true,
+            label: label.map(Into::into),
+            params: json!({
+                "role": role,
+                "opacity": 100,
+                "invert": false,
+                "mask": {
+                    "shapes": [{ "id": sid, "kind": "radial", "cx": 0.5, "cy": 0.5, "rx": 0.2, "ry": 0.2 }]
+                },
+                "ops": [{ "id": sub_id, "op": "exposure", "enabled": true, "params": { "ev": 0.5 } }]
+            }),
+            extra: BTreeMap::new(),
+        };
+        let h1 = known_edit_hash(&[make(Some("Teeth"), "teeth", "s1", "sub1")]).unwrap();
+        let h2 = known_edit_hash(&[make(Some("Renamed"), "custom", "s99", "sub99")]).unwrap();
+        assert_eq!(h1, h2, "UI metadata must not invalidate edit hash");
+
+        // Inactive masks (opacity 0, no active shapes & no range, no active sub-ops) -> None.
+        let empty_mask = raw_op(
+            "m_empty",
+            "masked",
+            true,
+            json!({
+                "opacity": 100,
+                "mask": { "shapes": [] },
+                "ops": [{ "id": "sub1", "op": "exposure", "enabled": true, "params": { "ev": 0.5 } }]
+            }),
+        );
+        assert_eq!(known_edit_hash(&[empty_mask]), None);
+
+        let zero_opacity = raw_op(
+            "m_zero",
+            "masked",
+            true,
+            json!({
+                "opacity": 0,
+                "mask": { "shapes": [{ "id": "s1", "kind": "radial", "cx": 0.5, "cy": 0.5, "rx": 0.2, "ry": 0.2 }] },
+                "ops": [{ "id": "sub1", "op": "exposure", "enabled": true, "params": { "ev": 0.5 } }]
+            }),
+        );
+        assert_eq!(known_edit_hash(&[zero_opacity]), None);
+
+        // Pure range mask (no shapes, active range) IS hashed!
+        let pure_range = raw_op(
+            "m_range",
+            "masked",
+            true,
+            json!({
+                "mask": { "shapes": [], "range": { "l": { "min": 0.65, "feather": 0.1 } } },
+                "ops": [{ "id": "sub1", "op": "contrast", "enabled": true, "params": { "value": 20 } }]
+            }),
+        );
+        assert!(known_edit_hash(&[pure_range]).is_some());
     }
 }

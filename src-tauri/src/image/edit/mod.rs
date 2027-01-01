@@ -10,6 +10,8 @@
 pub mod color;
 pub mod curves;
 pub mod geometry;
+pub mod mask;
+pub mod oklab;
 pub mod ops;
 pub mod sharpen;
 
@@ -20,7 +22,10 @@ use color::{PreparedPointOp, apply_point_batch};
 use ops::{ParsedOp, TypedOp, active_known_ops, parse_ops};
 use std::sync::Mutex;
 
-pub use ops::{CropAspect, is_known_op, known_edit_hash, parse_op};
+pub use ops::{
+    CropAspect, MaskCombineMode, MaskDefinition, MaskRole, MaskShape, MaskShapeKind, OklabRange,
+    OklabRangeBand, is_known_op, known_edit_hash, parse_op,
+};
 
 /// Pixel threshold above which strips are processed across worker threads via `std::thread::scope`.
 pub const PARALLEL_THRESHOLD: usize = 512_000;
@@ -267,6 +272,13 @@ pub fn apply_ops(mut img: WorkingImage, ops: &[TypedOp], quality: RenderQuality)
                 ..
             } => geometry::crop(img, *x, *y, *width, *height, *angle, quality),
             TypedOp::Sharpen { amount, radius } => sharpen::sharpen(img, *amount, *radius),
+            TypedOp::Masked {
+                opacity,
+                invert,
+                mask,
+                ops,
+                ..
+            } => mask::apply_masked(img, *opacity, *invert, mask, ops),
             TypedOp::Unknown(_) => img,
             _ => unreachable!("all point-wise ops handled by PreparedPointOp::from_typed"),
         };
@@ -299,7 +311,7 @@ pub fn apply_sidecar_ops(
     Ok(apply_parsed_ops(img, &parsed, quality))
 }
 
-fn run_point_batch(data: &mut [[f32; 3]], ops: &[PreparedPointOp]) {
+pub(crate) fn run_point_batch(data: &mut [[f32; 3]], ops: &[PreparedPointOp]) {
     if data.len() < PARALLEL_THRESHOLD {
         apply_point_batch(data, ops);
         return;
@@ -433,6 +445,41 @@ mod tests {
                 amount: 0.0,
                 radius: 1.0,
             },
+            TypedOp::Neutralize {
+                yellow_reduce: 0.0,
+                red_reduce: 0.0,
+                floor_b: 0.04,
+                warmth_preserve: 40.0,
+                lift: 0.0,
+            },
+            TypedOp::Masked {
+                role: None,
+                opacity: 0.0,
+                invert: false,
+                mask: MaskDefinition {
+                    shapes: vec![MaskShape {
+                        id: "s1".into(),
+                        enabled: true,
+                        mode: MaskCombineMode::Add,
+                        strength: 1.0,
+                        kind: MaskShapeKind::Radial {
+                            cx: 0.5,
+                            cy: 0.5,
+                            rx: 0.3,
+                            ry: 0.3,
+                            angle: 0.0,
+                            feather: 0.5,
+                        },
+                    }],
+                    range: None,
+                },
+                ops: vec![ParsedOp {
+                    id: "sub1".into(),
+                    enabled: true,
+                    label: None,
+                    kind: TypedOp::Exposure { ev: 2.0 },
+                }],
+            },
         ];
         for op in identity_ops {
             let out =
@@ -526,6 +573,20 @@ mod tests {
             TypedOp::Sharpen {
                 amount: 100.0,
                 radius: 3.0,
+            },
+            TypedOp::Neutralize {
+                yellow_reduce: 100.0,
+                red_reduce: 100.0,
+                floor_b: 0.0,
+                warmth_preserve: 0.0,
+                lift: 100.0,
+            },
+            TypedOp::Neutralize {
+                yellow_reduce: 100.0,
+                red_reduce: 100.0,
+                floor_b: 0.25,
+                warmth_preserve: 100.0,
+                lift: -100.0,
             },
         ];
         for op in extreme_ops {

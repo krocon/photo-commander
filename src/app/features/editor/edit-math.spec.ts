@@ -37,7 +37,7 @@ describe('edit-math golden vector parity with Rust (A54)', () => {
 
   it('loads all golden reference cases', () => {
     expect(GOLDEN.version).toBe(1);
-    expect(GOLDEN.cases.length).toBeGreaterThanOrEqual(20);
+    expect(GOLDEN.cases.length).toBeGreaterThanOrEqual(35);
   });
 
   for (const vec of GOLDEN.cases) {

@@ -39,7 +39,7 @@
       "name": "white_balance_warm_magenta",
       "quality": "high",
       "ops": [
-        {"enabled": true, "id": "op_01", "op": "whiteBalance", "params": {"temperature": 35, "tint": 20}}
+        {"enabled":true,"id":"op_01","op":"whiteBalance","params":{"temperature":35,"tint":20}}
       ],
       "expected": {
         "width": 8,
@@ -60,7 +60,7 @@
       "name": "white_balance_cool_green",
       "quality": "high",
       "ops": [
-        {"enabled": true, "id": "op_01", "op": "whiteBalance", "params": {"temperature": -40, "tint": -25}}
+        {"enabled":true,"id":"op_01","op":"whiteBalance","params":{"temperature":-40,"tint":-25}}
       ],
       "expected": {
         "width": 8,
@@ -81,7 +81,7 @@
       "name": "exposure_up",
       "quality": "high",
       "ops": [
-        {"enabled": true, "id": "op_01", "op": "exposure", "params": {"ev": 0.75}}
+        {"enabled":true,"id":"op_01","op":"exposure","params":{"ev":0.75}}
       ],
       "expected": {
         "width": 8,
@@ -102,7 +102,7 @@
       "name": "exposure_down",
       "quality": "high",
       "ops": [
-        {"enabled": true, "id": "op_01", "op": "exposure", "params": {"ev": -1.25}}
+        {"enabled":true,"id":"op_01","op":"exposure","params":{"ev":-1.25}}
       ],
       "expected": {
         "width": 8,
@@ -123,7 +123,7 @@
       "name": "brightness_lift",
       "quality": "high",
       "ops": [
-        {"enabled": true, "id": "op_01", "op": "brightness", "params": {"value": 35}}
+        {"enabled":true,"id":"op_01","op":"brightness","params":{"value":35}}
       ],
       "expected": {
         "width": 8,
@@ -144,7 +144,7 @@
       "name": "contrast_boost",
       "quality": "high",
       "ops": [
-        {"enabled": true, "id": "op_01", "op": "contrast", "params": {"value": 40}}
+        {"enabled":true,"id":"op_01","op":"contrast","params":{"value":40}}
       ],
       "expected": {
         "width": 8,
@@ -165,7 +165,7 @@
       "name": "highlights_recover",
       "quality": "high",
       "ops": [
-        {"enabled": true, "id": "op_01", "op": "highlights", "params": {"value": -65}}
+        {"enabled":true,"id":"op_01","op":"highlights","params":{"value":-65}}
       ],
       "expected": {
         "width": 8,
@@ -186,7 +186,7 @@
       "name": "shadows_lift",
       "quality": "high",
       "ops": [
-        {"enabled": true, "id": "op_01", "op": "shadows", "params": {"value": 60}}
+        {"enabled":true,"id":"op_01","op":"shadows","params":{"value":60}}
       ],
       "expected": {
         "width": 8,
@@ -207,7 +207,7 @@
       "name": "whites_push",
       "quality": "high",
       "ops": [
-        {"enabled": true, "id": "op_01", "op": "whites", "params": {"value": 50}}
+        {"enabled":true,"id":"op_01","op":"whites","params":{"value":50}}
       ],
       "expected": {
         "width": 8,
@@ -228,7 +228,7 @@
       "name": "blacks_lift",
       "quality": "high",
       "ops": [
-        {"enabled": true, "id": "op_01", "op": "blacks", "params": {"value": 45}}
+        {"enabled":true,"id":"op_01","op":"blacks","params":{"value":45}}
       ],
       "expected": {
         "width": 8,
@@ -249,7 +249,7 @@
       "name": "curves_master_and_rgb",
       "quality": "high",
       "ops": [
-        {"enabled": true, "id": "op_01", "op": "curves", "params": {"blue": [[0.0, 0.0], [0.5, 0.42], [1.0, 0.92]], "master": [[0.0, 0.0], [0.25, 0.18], [0.75, 0.82], [1.0, 1.0]], "red": [[0.0, 0.05], [0.5, 0.58], [1.0, 1.0]]}}
+        {"enabled":true,"id":"op_01","op":"curves","params":{"blue":[[0,0],[0.5,0.42],[1,0.92]],"master":[[0,0],[0.25,0.18],[0.75,0.82],[1,1]],"red":[[0,0.05],[0.5,0.58],[1,1]]}}
       ],
       "expected": {
         "width": 8,
@@ -270,7 +270,7 @@
       "name": "saturation_boost",
       "quality": "high",
       "ops": [
-        {"enabled": true, "id": "op_01", "op": "saturation", "params": {"value": 45}}
+        {"enabled":true,"id":"op_01","op":"saturation","params":{"value":45}}
       ],
       "expected": {
         "width": 8,
@@ -291,7 +291,7 @@
       "name": "vibrance_boost",
       "quality": "high",
       "ops": [
-        {"enabled": true, "id": "op_01", "op": "vibrance", "params": {"value": 65}}
+        {"enabled":true,"id":"op_01","op":"vibrance","params":{"value":65}}
       ],
       "expected": {
         "width": 8,
@@ -312,7 +312,7 @@
       "name": "monochrome_warm_filter",
       "quality": "high",
       "ops": [
-        {"enabled": true, "id": "op_01", "op": "monochrome", "params": {"blue": 0.1, "green": 0.4, "red": 0.5}}
+        {"enabled":true,"id":"op_01","op":"monochrome","params":{"blue":0.1,"green":0.4,"red":0.5}}
       ],
       "expected": {
         "width": 8,
@@ -333,7 +333,7 @@
       "name": "rotate_90",
       "quality": "high",
       "ops": [
-        {"enabled": true, "id": "op_01", "op": "rotate", "params": {"degrees": 90}}
+        {"enabled":true,"id":"op_01","op":"rotate","params":{"degrees":90}}
       ],
       "expected": {
         "width": 8,
@@ -354,7 +354,7 @@
       "name": "flip_horizontal",
       "quality": "high",
       "ops": [
-        {"enabled": true, "id": "op_01", "op": "flip", "params": {"horizontal": true, "vertical": false}}
+        {"enabled":true,"id":"op_01","op":"flip","params":{"horizontal":true,"vertical":false}}
       ],
       "expected": {
         "width": 8,
@@ -375,7 +375,7 @@
       "name": "crop_straight",
       "quality": "high",
       "ops": [
-        {"enabled": true, "id": "op_01", "op": "crop", "params": {"angle": 0.0, "aspect": "free", "height": 0.5, "width": 0.75, "x": 0.125, "y": 0.25}}
+        {"enabled":true,"id":"op_01","op":"crop","params":{"angle":0,"aspect":"free","height":0.5,"width":0.75,"x":0.125,"y":0.25}}
       ],
       "expected": {
         "width": 6,
@@ -392,7 +392,7 @@
       "name": "crop_angled_fast",
       "quality": "fast",
       "ops": [
-        {"enabled": true, "id": "op_01", "op": "crop", "params": {"angle": 12.5, "aspect": "1:1", "height": 0.75, "width": 0.75, "x": 0.125, "y": 0.125}}
+        {"enabled":true,"id":"op_01","op":"crop","params":{"angle":12.5,"aspect":"1:1","height":0.75,"width":0.75,"x":0.125,"y":0.125}}
       ],
       "expected": {
         "width": 6,
@@ -411,7 +411,7 @@
       "name": "crop_angled_high",
       "quality": "high",
       "ops": [
-        {"enabled": true, "id": "op_01", "op": "crop", "params": {"angle": 12.5, "aspect": "1:1", "height": 0.75, "width": 0.75, "x": 0.125, "y": 0.125}}
+        {"enabled":true,"id":"op_01","op":"crop","params":{"angle":12.5,"aspect":"1:1","height":0.75,"width":0.75,"x":0.125,"y":0.125}}
       ],
       "expected": {
         "width": 6,
@@ -430,7 +430,7 @@
       "name": "sharpen_medium",
       "quality": "high",
       "ops": [
-        {"enabled": true, "id": "op_01", "op": "sharpen", "params": {"amount": 65, "radius": 1.5}}
+        {"enabled":true,"id":"op_01","op":"sharpen","params":{"amount":65,"radius":1.5}}
       ],
       "expected": {
         "width": 8,
@@ -451,12 +451,12 @@
       "name": "chain_full",
       "quality": "high",
       "ops": [
-        {"enabled": true, "id": "op_01", "op": "whiteBalance", "params": {"temperature": 18, "tint": -8}},
-        {"enabled": true, "id": "op_02", "op": "exposure", "params": {"ev": 0.35}},
-        {"enabled": true, "id": "op_03", "op": "contrast", "params": {"value": 25}},
-        {"enabled": true, "id": "op_04", "op": "curves", "params": {"master": [[0.0, 0.0], [0.25, 0.2], [0.75, 0.8], [1.0, 1.0]]}},
-        {"enabled": true, "id": "op_05", "op": "monochrome", "params": {"blue": 0.1, "green": 0.55, "red": 0.35}},
-        {"enabled": true, "id": "op_06", "op": "crop", "params": {"angle": 0.0, "height": 0.75, "width": 0.75, "x": 0.125, "y": 0.125}}
+        {"enabled":true,"id":"op_01","op":"whiteBalance","params":{"temperature":18,"tint":-8}},
+        {"enabled":true,"id":"op_02","op":"exposure","params":{"ev":0.35}},
+        {"enabled":true,"id":"op_03","op":"contrast","params":{"value":25}},
+        {"enabled":true,"id":"op_04","op":"curves","params":{"master":[[0,0],[0.25,0.2],[0.75,0.8],[1,1]]}},
+        {"enabled":true,"id":"op_05","op":"monochrome","params":{"blue":0.1,"green":0.55,"red":0.35}},
+        {"enabled":true,"id":"op_06","op":"crop","params":{"angle":0,"height":0.75,"width":0.75,"x":0.125,"y":0.125}}
       ],
       "expected": {
         "width": 6,
@@ -475,11 +475,11 @@
       "name": "chain_contrast_deleted",
       "quality": "high",
       "ops": [
-        {"enabled": true, "id": "op_01", "op": "whiteBalance", "params": {"temperature": 18, "tint": -8}},
-        {"enabled": true, "id": "op_02", "op": "exposure", "params": {"ev": 0.35}},
-        {"enabled": true, "id": "op_04", "op": "curves", "params": {"master": [[0.0, 0.0], [0.25, 0.2], [0.75, 0.8], [1.0, 1.0]]}},
-        {"enabled": true, "id": "op_05", "op": "monochrome", "params": {"blue": 0.1, "green": 0.55, "red": 0.35}},
-        {"enabled": true, "id": "op_06", "op": "crop", "params": {"angle": 0.0, "height": 0.75, "width": 0.75, "x": 0.125, "y": 0.125}}
+        {"enabled":true,"id":"op_01","op":"whiteBalance","params":{"temperature":18,"tint":-8}},
+        {"enabled":true,"id":"op_02","op":"exposure","params":{"ev":0.35}},
+        {"enabled":true,"id":"op_04","op":"curves","params":{"master":[[0,0],[0.25,0.2],[0.75,0.8],[1,1]]}},
+        {"enabled":true,"id":"op_05","op":"monochrome","params":{"blue":0.1,"green":0.55,"red":0.35}},
+        {"enabled":true,"id":"op_06","op":"crop","params":{"angle":0,"height":0.75,"width":0.75,"x":0.125,"y":0.125}}
       ],
       "expected": {
         "width": 6,
@@ -498,8 +498,8 @@
       "name": "chain_rotate_and_crop",
       "quality": "high",
       "ops": [
-        {"enabled": true, "id": "op_01", "op": "rotate", "params": {"degrees": 90}},
-        {"enabled": true, "id": "op_02", "op": "crop", "params": {"angle": 0.0, "height": 0.75, "width": 0.5, "x": 0.25, "y": 0.0}}
+        {"enabled":true,"id":"op_01","op":"rotate","params":{"degrees":90}},
+        {"enabled":true,"id":"op_02","op":"crop","params":{"angle":0,"height":0.75,"width":0.5,"x":0.25,"y":0}}
       ],
       "expected": {
         "width": 4,
@@ -518,7 +518,7 @@
       "name": "chain_rotate_deleted_before_crop",
       "quality": "high",
       "ops": [
-        {"enabled": true, "id": "op_02", "op": "crop", "params": {"angle": 0.0, "height": 0.75, "width": 0.5, "x": 0.25, "y": 0.0}}
+        {"enabled":true,"id":"op_02","op":"crop","params":{"angle":0,"height":0.75,"width":0.5,"x":0.25,"y":0}}
       ],
       "expected": {
         "width": 4,
@@ -530,6 +530,213 @@
           [135,165,135], [185,170,125], [110,150,160], [165,125,175],
           [28,34,42], [45,32,24], [22,48,30], [15,20,55],
           [252,232,220], [228,248,232], [242,238,200], [215,225,240]
+        ]
+      }
+    },
+    {
+      "name": "neutralize_candlelight_warmth",
+      "quality": "high",
+      "ops": [
+        {"enabled":true,"id":"op_01","op":"neutralize","params":{"floorB":0.041,"lift":15,"redReduce":0,"warmthPreserve":40,"yellowReduce":35}}
+      ],
+      "expected": {
+        "width": 8,
+        "height": 8,
+        "pixels": [
+          [4,4,4], [39,39,39], [76,76,76], [111,111,111], [148,148,148], [183,183,183], [219,219,219], [250,250,250],
+          [252,32,62], [0,255,107], [0,15,255], [1,255,255], [255,10,255], [239,255,123], [0,0,0], [255,255,255],
+          [238,201,178], [223,179,156], [213,167,142], [194,144,121], [169,121,99], [142,98,79], [113,77,61], [87,57,45],
+          [122,147,177], [162,132,142], [135,167,140], [183,172,137], [112,152,162], [167,127,177], [202,156,157], [147,167,202],
+          [10,14,20], [20,16,12], [31,37,45], [48,35,28], [25,51,34], [18,23,58], [61,51,43], [38,55,71],
+          [248,240,228], [235,244,252], [252,232,221], [228,248,232], [239,238,207], [215,225,240], [238,218,230], [246,246,246],
+          [23,23,23], [230,230,230], [23,23,23], [230,230,230], [219,49,67], [0,203,99], [42,64,223], [228,213,110],
+          [7,9,11], [178,94,67], [43,142,182], [153,63,163], [79,163,82], [198,123,99], [82,112,193], [249,251,253]
+        ]
+      }
+    },
+    {
+      "name": "neutralize_red_and_lift",
+      "quality": "high",
+      "ops": [
+        {"enabled":true,"id":"op_01","op":"neutralize","params":{"floorB":0.015,"lift":25,"redReduce":35,"warmthPreserve":30,"yellowReduce":20}}
+      ],
+      "expected": {
+        "width": 8,
+        "height": 8,
+        "pixels": [
+          [5,5,5], [41,41,41], [78,78,78], [113,113,113], [149,149,149], [184,184,184], [219,219,219], [250,250,250],
+          [236,77,51], [0,255,84], [0,23,255], [1,255,255], [232,83,255], [245,255,95], [0,0,0], [255,255,255],
+          [234,203,177], [220,183,154], [210,170,140], [190,148,119], [166,125,97], [140,102,79], [111,81,62], [86,61,47],
+          [123,148,178], [158,136,144], [136,168,141], [185,173,135], [113,153,163], [160,132,179], [196,161,159], [148,168,203],
+          [11,15,21], [21,18,14], [33,39,48], [49,38,31], [26,54,37], [19,25,61], [62,54,46], [40,57,74],
+          [247,240,230], [235,244,252], [249,233,222], [228,248,233], [240,238,206], [215,225,240], [234,220,230], [246,246,246],
+          [24,24,24], [230,230,230], [24,24,24], [230,230,230], [205,77,62], [0,203,88], [43,66,226], [233,212,90],
+          [8,10,12], [172,102,61], [45,144,184], [141,77,166], [85,164,74], [192,130,95], [84,114,194], [249,251,253]
+        ]
+      }
+    },
+    {
+      "name": "masked_polygon_teeth_range",
+      "quality": "high",
+      "ops": [
+        {"enabled":true,"id":"op_m1","label":"Teeth","op":"masked","params":{"invert":false,"mask":{"range":{"a":{"feather":0.025,"max":0.072},"l":{"feather":0.08,"max":0.94,"min":0.24}},"shapes":[{"enabled":true,"feather":0.06,"id":"sh_1","kind":"polygon","mode":"add","points":[[0.15,0.15],[0.85,0.15],[0.85,0.85],[0.15,0.85]],"strength":1}]},"opacity":100,"ops":[{"enabled":true,"id":"sub_1","op":"neutralize","params":{"floorB":0.03,"lift":30,"redReduce":0,"warmthPreserve":35,"yellowReduce":65}}],"role":"teeth"}}
+      ],
+      "expected": {
+        "width": 8,
+        "height": 8,
+        "pixels": [
+          [4,4,4], [36,36,36], [73,73,73], [109,109,109], [146,146,146], [182,182,182], [219,219,219], [250,250,250],
+          [255,0,0], [0,255,144], [0,24,255], [1,255,255], [255,0,255], [248,255,86], [0,0,0], [255,255,255],
+          [240,200,170], [221,181,165], [211,169,155], [192,146,134], [168,123,112], [142,101,91], [114,80,70], [85,54,38],
+          [120,145,175], [164,134,144], [135,169,146], [181,174,150], [114,154,164], [168,128,178], [202,158,160], [145,165,200],
+          [8,12,18], [18,14,10], [32,38,46], [49,36,30], [26,54,39], [16,22,57], [63,54,48], [35,52,68],
+          [248,240,228], [235,244,252], [251,232,222], [228,248,232], [239,238,208], [215,225,240], [238,218,230], [246,246,246],
+          [20,20,20], [230,230,230], [21,21,21], [230,230,230], [220,40,40], [6,204,124], [43,67,226], [240,210,40],
+          [6,8,10], [180,90,40], [40,140,180], [150,60,160], [90,160,50], [200,120,80], [80,110,190], [249,251,253]
+        ]
+      }
+    },
+    {
+      "name": "masked_brush_add_subtract",
+      "quality": "high",
+      "ops": [
+        {"enabled":true,"id":"op_m2","op":"masked","params":{"invert":false,"mask":{"shapes":[{"enabled":true,"id":"sh_1","kind":"brush","mode":"add","points":[[0.2,0.2],[0.8,0.8]],"radius":0.22,"softness":0.5,"strength":1},{"enabled":true,"id":"sh_2","kind":"brush","mode":"subtract","points":[[0.5,0.5]],"radius":0.16,"softness":0.4,"strength":1}]},"opacity":100,"ops":[{"enabled":true,"id":"sub_1","op":"exposure","params":{"ev":0.8}}]}}
+      ],
+      "expected": {
+        "width": 8,
+        "height": 8,
+        "pixels": [
+          [4,4,4], [47,47,47], [81,81,81], [109,109,109], [146,146,146], [182,182,182], [219,219,219], [250,250,250],
+          [255,0,0], [0,255,0], [0,0,255], [0,255,255], [255,0,255], [255,255,0], [0,0,0], [255,255,255],
+          [255,220,188], [255,228,186], [255,212,167], [249,183,140], [188,131,96], [142,95,68], [112,74,52], [85,54,38],
+          [120,145,175], [177,144,155], [174,212,174], [185,170,125], [110,150,160], [183,139,194], [200,155,155], [145,165,200],
+          [8,12,18], [18,14,10], [32,39,48], [45,32,24], [22,48,30], [23,29,73], [65,54,45], [35,52,68],
+          [248,240,228], [235,244,252], [252,232,220], [252,255,255], [255,255,255], [255,255,255], [255,255,255], [255,255,255],
+          [20,20,20], [230,230,230], [20,20,20], [230,230,230], [243,45,45], [54,255,79], [54,79,255], [255,255,52],
+          [6,8,10], [180,90,40], [40,140,180], [150,60,160], [90,160,50], [220,133,89], [101,138,235], [255,255,255]
+        ]
+      }
+    },
+    {
+      "name": "masked_radial_vignette_invert",
+      "quality": "high",
+      "ops": [
+        {"enabled":true,"id":"op_m3","op":"masked","params":{"invert":true,"mask":{"shapes":[{"angle":25,"cx":0.5,"cy":0.5,"enabled":true,"feather":0.6,"id":"sh_1","kind":"radial","mode":"add","rx":0.42,"ry":0.36,"strength":1}]},"opacity":100,"ops":[{"enabled":true,"id":"sub_1","op":"exposure","params":{"ev":-0.9}}]}}
+      ],
+      "expected": {
+        "width": 8,
+        "height": 8,
+        "pixels": [
+          [2,2,2], [25,25,25], [53,53,53], [81,81,81], [109,109,109], [137,137,137], [166,166,166], [190,190,190],
+          [193,0,0], [0,193,0], [0,0,197], [0,206,206], [201,0,201], [193,193,0], [0,0,0], [193,193,193],
+          [182,151,128], [178,140,114], [198,152,119], [191,139,106], [164,114,83], [124,82,58], [83,54,37], [62,38,26],
+          [89,109,132], [135,110,118], [134,164,134], [185,170,125], [110,150,160], [162,123,172], [165,127,127], [109,124,151],
+          [4,6,11], [13,9,7], [27,33,41], [45,32,24], [22,48,30], [15,20,54], [48,39,32], [24,37,49],
+          [188,182,173], [179,185,192], [220,203,192], [221,240,225], [237,233,196], [198,207,221], [189,173,182], [186,186,186],
+          [12,12,12], [174,174,174], [12,12,12], [181,181,181], [177,30,30], [28,154,44], [28,43,166], [182,159,28],
+          [3,4,5], [136,66,28], [28,105,136], [112,43,120], [66,120,35], [151,89,58], [58,82,143], [189,190,192]
+        ]
+      }
+    },
+    {
+      "name": "masked_linear_sky_range",
+      "quality": "high",
+      "ops": [
+        {"enabled":true,"id":"op_m4","op":"masked","params":{"invert":false,"mask":{"range":{"b":{"feather":0.04,"max":0.02}},"shapes":[{"enabled":true,"id":"sh_1","kind":"linear","mode":"add","strength":1,"x0":0.5,"x1":0.5,"y0":0,"y1":0.75}]},"opacity":100,"ops":[{"enabled":true,"id":"sub_1","op":"exposure","params":{"ev":-0.5}},{"enabled":true,"id":"sub_2","op":"saturation","params":{"value":25}}],"role":"sky"}}
+      ],
+      "expected": {
+        "width": 8,
+        "height": 8,
+        "pixels": [
+          [3,3,3], [31,31,31], [64,64,64], [96,96,96], [129,129,129], [161,161,161], [194,194,194], [221,221,221],
+          [255,0,0], [0,255,0], [0,0,242], [0,229,229], [239,0,239], [255,255,0], [0,0,0], [230,230,230],
+          [240,200,169], [225,178,145], [215,165,130], [195,142,108], [170,118,86], [142,95,68], [112,74,51], [84,53,37],
+          [112,138,168], [154,124,134], [132,163,132], [185,170,125], [101,143,153], [158,117,168], [196,150,150], [136,157,192],
+          [8,12,18], [18,14,10], [27,33,41], [45,32,23], [21,48,29], [14,19,54], [57,47,39], [34,51,67],
+          [248,240,228], [234,243,251], [252,232,220], [228,248,232], [242,238,200], [214,224,239], [237,217,229], [245,245,245],
+          [20,20,20], [230,230,230], [20,20,20], [230,230,230], [220,40,40], [40,200,60], [40,60,220], [240,210,40],
+          [6,8,10], [180,90,40], [40,140,180], [150,60,160], [90,160,50], [200,120,80], [80,110,190], [249,251,253]
+        ]
+      }
+    },
+    {
+      "name": "masked_pure_range_only",
+      "quality": "high",
+      "ops": [
+        {"enabled":true,"id":"op_m5","op":"masked","params":{"invert":false,"mask":{"range":{"l":{"feather":0.1,"min":0.6}},"shapes":[]},"opacity":100,"ops":[{"enabled":true,"id":"sub_1","op":"contrast","params":{"value":35}}]}}
+      ],
+      "expected": {
+        "width": 8,
+        "height": 8,
+        "pixels": [
+          [4,4,4], [36,36,36], [73,73,73], [108,108,108], [156,156,156], [216,216,216], [255,255,255], [255,255,255],
+          [255,0,0], [0,255,0], [0,0,255], [0,255,255], [255,0,255], [255,255,0], [0,0,0], [255,255,255],
+          [255,245,197], [255,210,156], [255,188,132], [237,151,96], [186,115,72], [143,94,66], [112,74,52], [85,54,38],
+          [116,154,200], [176,131,146], [140,188,140], [221,197,123], [101,162,177], [184,124,200], [245,172,172], [156,188,245],
+          [8,12,18], [18,14,10], [28,34,42], [45,32,24], [22,48,30], [15,20,55], [58,48,40], [35,52,68],
+          [255,255,255], [255,255,255], [255,255,255], [255,255,255], [255,255,245], [255,255,255], [255,255,255], [255,255,255],
+          [20,20,20], [255,255,255], [20,20,20], [255,255,255], [233,31,31], [0,245,18], [40,60,220], [255,255,0],
+          [6,8,10], [190,84,33], [26,144,198], [150,59,161], [73,176,22], [239,116,56], [76,108,198], [255,255,255]
+        ]
+      }
+    },
+    {
+      "name": "masked_with_sharpen",
+      "quality": "high",
+      "ops": [
+        {"enabled":true,"id":"op_m6","op":"masked","params":{"invert":false,"mask":{"shapes":[{"enabled":true,"feather":0.05,"id":"sh_1","kind":"polygon","mode":"add","points":[[0.1,0.1],[0.9,0.1],[0.9,0.9],[0.1,0.9]],"strength":1}]},"opacity":85,"ops":[{"enabled":true,"id":"sub_1","op":"brightness","params":{"value":15}},{"enabled":true,"id":"sub_2","op":"sharpen","params":{"amount":60,"radius":1.2}}]}}
+      ],
+      "expected": {
+        "width": 8,
+        "height": 8,
+        "pixels": [
+          [4,4,4], [35,35,35], [73,73,73], [109,109,109], [147,147,147], [182,182,182], [220,220,220], [250,250,250],
+          [255,0,0], [105,255,105], [0,0,241], [111,255,255], [246,0,246], [255,255,121], [0,0,0], [255,255,255],
+          [241,201,171], [235,192,161], [229,183,151], [202,149,112], [179,126,91], [141,84,37], [115,68,31], [84,53,37],
+          [121,146,176], [172,142,152], [154,182,154], [205,192,152], [129,167,177], [182,144,191], [220,181,181], [146,166,201],
+          [8,12,18], [3,2,1], [6,8,11], [13,7,5], [4,14,6], [2,3,17], [19,14,10], [34,51,67],
+          [249,241,229], [254,255,255], [255,254,244], [248,255,252], [255,255,227], [236,245,255], [255,240,250], [247,247,247],
+          [19,19,19], [255,255,255], [3,3,3], [255,255,255], [211,10,10], [69,214,85], [10,20,210], [240,210,41],
+          [6,8,10], [180,90,39], [41,141,181], [150,59,160], [91,161,51], [200,121,81], [79,110,190], [249,251,253]
+        ]
+      }
+    },
+    {
+      "name": "masked_intersect_and_monochrome",
+      "quality": "high",
+      "ops": [
+        {"enabled":true,"id":"op_m7","op":"masked","params":{"invert":false,"mask":{"shapes":[{"angle":0,"cx":0.5,"cy":0.5,"enabled":true,"feather":0.4,"id":"sh_1","kind":"radial","mode":"add","rx":0.45,"ry":0.45,"strength":1},{"enabled":true,"id":"sh_2","kind":"linear","mode":"intersect","strength":1,"x0":0,"x1":1,"y0":0.5,"y1":0.5}]},"opacity":75,"ops":[{"enabled":true,"id":"sub_1","op":"monochrome","params":{"blue":0.11,"green":0.59,"red":0.3}}]}}
+      ],
+      "expected": {
+        "width": 8,
+        "height": 8,
+        "pixels": [
+          [4,4,4], [36,36,36], [73,73,73], [109,109,109], [146,146,146], [182,182,182], [219,219,219], [250,250,250],
+          [255,0,0], [4,255,4], [10,10,223], [112,231,231], [229,53,229], [253,253,70], [0,0,0], [255,255,255],
+          [240,200,170], [214,181,160], [194,172,159], [178,148,131], [159,122,102], [137,97,76], [111,74,53], [85,54,38],
+          [120,145,175], [149,136,140], [146,158,146], [178,170,147], [120,147,154], [161,128,170], [198,156,156], [145,165,200],
+          [8,12,18], [16,14,13], [31,33,37], [41,33,29], [28,45,33], [16,20,51], [58,48,41], [35,52,68],
+          [248,240,228], [237,243,249], [243,235,230], [234,245,236], [240,237,211], [217,225,237], [238,218,230], [246,246,246],
+          [20,20,20], [230,230,230], [20,20,20], [230,230,230], [198,59,59], [56,196,70], [40,60,220], [240,210,40],
+          [6,8,10], [180,90,40], [40,140,180], [150,60,160], [90,160,50], [200,120,80], [80,110,190], [249,251,253]
+        ]
+      }
+    },
+    {
+      "name": "masked_after_nonsquare_crop",
+      "quality": "high",
+      "ops": [
+        {"enabled":true,"id":"op_01","op":"crop","params":{"angle":0,"height":0.5,"width":1,"x":0,"y":0}},
+        {"enabled":true,"id":"op_m8","op":"masked","params":{"invert":false,"mask":{"shapes":[{"angle":30,"cx":0.5,"cy":0.5,"enabled":true,"feather":0.5,"id":"sh_1","kind":"radial","mode":"add","rx":0.35,"ry":0.4,"strength":1},{"enabled":true,"id":"sh_2","kind":"brush","mode":"add","points":[[0.15,0.5]],"radius":0.12,"softness":0.5,"strength":0.8}]},"opacity":90,"ops":[{"enabled":true,"id":"sub_1","op":"exposure","params":{"ev":0.6}}]}}
+      ],
+      "expected": {
+        "width": 8,
+        "height": 4,
+        "pixels": [
+          [4,4,4], [36,36,36], [78,78,78], [118,118,118], [146,146,146], [182,182,182], [219,219,219], [250,250,250],
+          [255,0,0], [0,255,0], [0,0,255], [0,255,255], [255,0,255], [255,255,0], [0,0,0], [255,255,255],
+          [244,204,173], [255,202,165], [227,174,137], [231,169,129], [202,141,103], [167,112,81], [112,74,52], [85,54,38],
+          [120,145,175], [160,130,140], [135,165,135], [185,170,125], [119,162,173], [176,133,187], [200,155,155], [145,165,200]
         ]
       }
     }

@@ -48,6 +48,83 @@ export interface EditOp {
   readonly [extra: string]: unknown;
 }
 
+/** Optional UI workflow role on a `masked` op (design 009 §2 E36, excluded from `editHash`). */
+export type MaskRole = 'teeth' | 'eyes' | 'sky' | 'custom';
+export type MaskCombineMode = 'add' | 'subtract' | 'intersect';
+
+export interface MaskShapeBase {
+  readonly id: string;
+  readonly enabled?: boolean;
+  readonly mode?: MaskCombineMode;
+  readonly strength?: number;
+}
+
+export interface MaskPolygonShape extends MaskShapeBase {
+  readonly kind: 'polygon';
+  readonly points: readonly (readonly [number, number])[];
+  readonly feather?: number;
+}
+
+export interface MaskBrushShape extends MaskShapeBase {
+  readonly kind: 'brush';
+  readonly points: readonly (readonly [number, number])[];
+  readonly radius: number;
+  readonly softness?: number;
+}
+
+export interface MaskRadialShape extends MaskShapeBase {
+  readonly kind: 'radial';
+  readonly cx: number;
+  readonly cy: number;
+  readonly rx: number;
+  readonly ry: number;
+  readonly angle?: number;
+  readonly feather?: number;
+}
+
+export interface MaskLinearShape extends MaskShapeBase {
+  readonly kind: 'linear';
+  readonly x0: number;
+  readonly y0: number;
+  readonly x1: number;
+  readonly y1: number;
+}
+
+export type MaskShape = MaskPolygonShape | MaskBrushShape | MaskRadialShape | MaskLinearShape;
+
+export interface OklabRangeBand {
+  readonly min?: number | null;
+  readonly max?: number | null;
+  readonly feather?: number;
+}
+
+export interface OklabRange {
+  readonly l?: OklabRangeBand | null;
+  readonly a?: OklabRangeBand | null;
+  readonly b?: OklabRangeBand | null;
+}
+
+export interface MaskDefinition {
+  readonly shapes: readonly MaskShape[];
+  readonly range?: OklabRange | null;
+}
+
+export interface MaskedOpParams {
+  readonly role?: MaskRole | null;
+  readonly opacity?: number;
+  readonly invert?: boolean;
+  readonly mask: MaskDefinition;
+  readonly ops: readonly EditOp[];
+}
+
+export interface NeutralizeOpParams {
+  readonly yellowReduce?: number;
+  readonly redReduce?: number;
+  readonly floorB?: number;
+  readonly warmthPreserve?: number;
+  readonly lift?: number;
+}
+
 /** Full photo or variant sidecar loaded by `get_sidecar` / saved by `save_sidecar`. */
 export interface PhotoSidecar {
   readonly source: string;

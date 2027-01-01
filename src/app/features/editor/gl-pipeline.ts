@@ -1,8 +1,9 @@
 /**
- * WebGL2 live rendering pipeline (`A54`): uploads the unedited working image (`1600u`/`2560u`)
- * once into a GPU texture and executes the ordered `EditOp[]` action chain using ping-pong
- * framebuffers (RGBA16F when `EXT_color_buffer_float` is available, else RGBA8) for 60 fps
- * editing with zero server roundtrips.
+ * WebGL2 live rendering pipeline (`A54`, `A67`): uploads the unedited working image
+ * (`1600u`/`2560u`) once into a GPU texture and executes the ordered `EditOp[]` action chain
+ * using ping-pong framebuffers (RGBA16F when `EXT_color_buffer_float` is available, else RGBA8),
+ * multi-pass cached mask accumulation (`R16F`/`R8` FBOs in <= 64-point chunks), and live
+ * effective-mask overlay rendering (`E37`).
  *
  * Formulas and constants mirror `src-tauri/src/image/edit/` and `edit-math.ts` verbatim.
  */
@@ -20,6 +21,7 @@ import {
   DEFAULT_MONO_BLUE,
   DEFAULT_MONO_GREEN,
   DEFAULT_MONO_RED,
+  DEFAULT_NEUTRALIZE_WARMTH_PRESERVE,
   effectiveSharpenSigma,
   gaussianHalfKernel,
   HIGHLIGHTS_EV_PER_UNIT,
@@ -28,6 +30,17 @@ import {
   LUMA_B,
   LUMA_G,
   LUMA_R,
+  MaskOverlayOptions,
+  NEUTRALIZE_HI_0,
+  NEUTRALIZE_HI_1,
+  NEUTRALIZE_LIFT_SCALE,
+  NEUTRALIZE_LO_0,
+  NEUTRALIZE_LO_1,
+  NEUTRALIZE_RED_SCALE,
+  NEUTRALIZE_YELLOW_SCALE,
+  ParsedMaskRange,
+  ParsedMaskShape,
+  parseMaskSpec,
   SHADOWS_EV_PER_UNIT,
   SHADOWS_HI,
   SHADOWS_LO,
@@ -45,10 +58,25 @@ export interface RenderedSize {
   readonly height: number;
 }
 
+const MAX_MASK_POINTS_PER_PASS = 64;
+const MAX_CACHED_MASKS = 8;
+
 /** Formats a JS number as a valid GLSL ES 3.00 float literal (always includes a decimal point). */
 export function glslFloat(n: number): string {
   const s = String(n);
   return s.includes('.') || s.includes('e') || s.includes('E') ? s : `${s}.0`;
+}
+
+/**
+ * Deterministic cache key for a mask's geometry (`A67`): depends only on dimensions and active
+ * shapes so dragging color/tone/opacity/range sliders reuses the cached mask texture at 60 fps.
+ */
+export function maskGeometryCacheKey(
+  width: number,
+  height: number,
+  shapes: readonly ParsedMaskShape[],
+): string {
+  return `${width}x${height}:${JSON.stringify(shapes)}`;
 }
 
 const VERT_SRC = `#version 300 es
@@ -81,10 +109,46 @@ vec3 linearToSrgb(vec3 c) {
 float luma(vec3 c) {
   return dot(c, LUMA);
 }
+float cbrtPos(float x) {
+  return x <= 0.0 ? 0.0 : pow(x, 1.0 / 3.0);
+}
+vec3 linearRgbToOklab(vec3 c) {
+  vec3 p = max(c, vec3(0.0));
+  float l = 0.4122214708 * p.r + 0.5363325363 * p.g + 0.0514459929 * p.b;
+  float m = 0.2119034982 * p.r + 0.6806995451 * p.g + 0.1073969566 * p.b;
+  float s = 0.0883024619 * p.r + 0.2817188376 * p.g + 0.6299787005 * p.b;
+  float lp = cbrtPos(l);
+  float mp = cbrtPos(m);
+  float sp = cbrtPos(s);
+  return vec3(
+    0.2104542553 * lp + 0.7936177850 * mp - 0.0040720468 * sp,
+    1.9779984951 * lp - 2.4285922050 * mp + 0.4505937099 * sp,
+    0.0259040371 * lp + 0.7827717662 * mp - 0.8086757660 * sp
+  );
+}
+vec3 oklabToLinearRgb(vec3 lab) {
+  float lp = lab.x + 0.3963377774 * lab.y + 0.2158037573 * lab.z;
+  float mp = lab.x - 0.1055613458 * lab.y - 0.0638541728 * lab.z;
+  float sp = lab.x - 0.0894841775 * lab.y - 1.2914855480 * lab.z;
+  float l = lp * lp * lp;
+  float m = mp * mp * mp;
+  float s = sp * sp * sp;
+  return max(vec3(
+    4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s,
+    -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
+    -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s
+  ), vec3(0.0));
+}
+float evalRangeBand(float x, vec4 band, float feather) {
+  float f = max(feather, 1e-5);
+  float w = 1.0;
+  if (band.x > 0.5) w *= smoothstep(band.y - f, band.y + f, x);
+  if (band.z > 0.5) w *= 1.0 - smoothstep(band.w - f, band.w + f, x);
+  return w;
+}
 `;
 
 // Point-wise single-op shader (opType dispatched by uniform, operating in linear RGB).
-// Input/output textures are encoded as linear RGB when uFloatTarget==1, or sRGB when uFloatTarget==0.
 const POINT_FRAG_SRC = `#version 300 es
 precision highp float;
 in vec2 vUv;
@@ -103,38 +167,30 @@ void main() {
   if (uInputSrgb == 1) c = srgbToLinear(c);
 
   if (uOp == 1) {
-    // whiteBalance: uP0.rgb = normalized gains
     c = max(c * uP0.rgb, vec3(0.0));
   } else if (uOp == 2) {
-    // exposure: uP0.x = 2^ev
     c = max(c * uP0.x, vec3(0.0));
   } else if (uOp == 3) {
-    // brightness: uP0.x = value / 100
     vec3 v = linearToSrgb(c);
     vec3 u = 2.0 * v - 1.0;
     vec3 bell = 1.0 - u * u;
     c = srgbToLinear(clamp(v + ${glslFloat(BRIGHTNESS_BELL)} * uP0.x * bell + ${glslFloat(BRIGHTNESS_SHIFT)} * uP0.x, 0.0, 1.0));
   } else if (uOp == 4) {
-    // contrast: uP0.x = tan(...)
     vec3 v = linearToSrgb(c);
     c = srgbToLinear(clamp((v - 0.5) * uP0.x + 0.5, 0.0, 1.0));
   } else if (uOp == 5) {
-    // highlights: uP0.x = value * 0.015
     float yp = linearToSrgbCh(luma(c));
     float w = smoothstep(${glslFloat(HIGHLIGHTS_LO)}, ${glslFloat(HIGHLIGHTS_HI)}, yp);
     c = max(c * exp2(w * uP0.x), vec3(0.0));
   } else if (uOp == 6) {
-    // shadows: uP0.x = value * 0.015
     float yp = linearToSrgbCh(luma(c));
     float w = 1.0 - smoothstep(${glslFloat(SHADOWS_LO)}, ${glslFloat(SHADOWS_HI)}, yp);
     c = max(c * exp2(w * uP0.x), vec3(0.0));
   } else if (uOp == 7) {
-    // whites: uP0.x = value * 0.008
     float yp = linearToSrgbCh(luma(c));
     float w = smoothstep(${glslFloat(WHITES_LO)}, ${glslFloat(WHITES_HI)}, yp);
     c = max(c * exp2(w * uP0.x), vec3(0.0));
   } else if (uOp == 8) {
-    // blacks: uP0.x = (value / 100) * 0.15
     float yp = linearToSrgbCh(luma(c));
     float w = 1.0 - smoothstep(${glslFloat(BLACKS_LO)}, ${glslFloat(BLACKS_HI)}, yp);
     float shift = w * uP0.x;
@@ -142,18 +198,15 @@ void main() {
     if (c.g <= 1.0) c.g = srgbToLinearCh(clamp(linearToSrgbCh(c.g) + shift, 0.0, 1.0));
     if (c.b <= 1.0) c.b = srgbToLinearCh(clamp(linearToSrgbCh(c.b) + shift, 0.0, 1.0));
   } else if (uOp == 9) {
-    // curves: uCurveLut holds combined master + R/G/B in RGBA8 (1024x1)
     vec3 s = linearToSrgb(c);
     float r = texture(uCurveLut, vec2((s.r * ${glslFloat(CURVE_LUT_LEN - 1)} + 0.5) / ${glslFloat(CURVE_LUT_LEN)}, 0.5)).r;
     float g = texture(uCurveLut, vec2((s.g * ${glslFloat(CURVE_LUT_LEN - 1)} + 0.5) / ${glslFloat(CURVE_LUT_LEN)}, 0.5)).g;
     float b = texture(uCurveLut, vec2((s.b * ${glslFloat(CURVE_LUT_LEN - 1)} + 0.5) / ${glslFloat(CURVE_LUT_LEN)}, 0.5)).b;
     c = srgbToLinear(vec3(r, g, b));
   } else if (uOp == 10) {
-    // saturation: uP0.x = 1 + value / 100
     float y = luma(c);
     c = max(vec3(y) + (c - vec3(y)) * uP0.x, vec3(0.0));
   } else if (uOp == 11) {
-    // vibrance: uP0.x = value / 100
     vec3 s = linearToSrgb(c);
     float maxC = max(max(s.r, s.g), s.b);
     float minC = min(min(s.r, s.g), s.b);
@@ -165,10 +218,18 @@ void main() {
     float y = luma(c);
     c = max(vec3(y) + (c - vec3(y)) * factor, vec3(0.0));
   } else if (uOp == 12) {
-    // monochrome: uP0.rgb = normalized weights
     vec3 s = linearToSrgb(c);
     float y = clamp(dot(uP0.rgb, s), 0.0, 1.0);
     c = vec3(srgbToLinearCh(y));
+  } else if (uOp == 13) {
+    // neutralize: uP0 = (yellowFactor, redFactor, bTarget, liftFactor)
+    vec3 lab = linearRgbToOklab(c);
+    float bOut = lab.z - max(lab.z - uP0.z, 0.0) * uP0.x;
+    float aOut = lab.y - max(lab.y, 0.0) * uP0.y;
+    float wLo = smoothstep(${glslFloat(NEUTRALIZE_LO_0)}, ${glslFloat(NEUTRALIZE_LO_1)}, lab.x);
+    float wHi = 1.0 - smoothstep(${glslFloat(NEUTRALIZE_HI_0)}, ${glslFloat(NEUTRALIZE_HI_1)}, lab.x);
+    float lOut = max(lab.x + uP0.w * wLo * wHi * (1.0 - min(lab.x, 1.0)), 0.0);
+    c = oklabToLinearRgb(vec3(lOut, aOut, bOut));
   }
 
   if (uOutputSrgb == 1) c = linearToSrgb(c);
@@ -176,12 +237,13 @@ void main() {
 }
 `;
 
-// Geometry shader: rotate (90/180/270), flip (H/V), crop + straighten angle, or plain blit.
+// Geometry shader: rotate (90/180/270), flip (H/V), crop + straighten angle, or final presentation blit with optional mask overlay.
 const GEOM_FRAG_SRC = `#version 300 es
 precision highp float;
 in vec2 vUv;
 out vec4 outColor;
 uniform sampler2D uTex;
+uniform sampler2D uOverlayTex;
 uniform int uInputSrgb;
 uniform int uOutputSrgb;
 uniform int uMode; // 0=blit, 1=rot90, 2=rot180, 3=rot270, 4=flip, 5=crop
@@ -189,6 +251,7 @@ uniform vec2 uSrcSize;
 uniform vec2 uDstSize;
 uniform vec4 uCrop; // (x0, y0, cosT, sinT) or (flipH, flipV, 0, 0)
 uniform int uFlipY; // 1 when presenting to screen (WebGL origin bottom-left vs image top-left)
+uniform int uOverlayStyle; // 0=none, 1=red, 2=cyan, 3=alpha
 ${COMMON_GLSL}
 
 void main() {
@@ -197,12 +260,10 @@ void main() {
   vec2 sampleUv = uv;
 
   if (uMode == 1) {
-    // 90 deg CW: (dx, dy) <- (dy, h - 1 - dx)
     sampleUv = vec2(uv.y, 1.0 - uv.x);
   } else if (uMode == 2) {
     sampleUv = vec2(1.0 - uv.x, 1.0 - uv.y);
   } else if (uMode == 3) {
-    // 270 deg CW: (dx, dy) <- (w - 1 - dy, dx)
     sampleUv = vec2(1.0 - uv.y, uv.x);
   } else if (uMode == 4) {
     if (uCrop.x > 0.5) sampleUv.x = 1.0 - sampleUv.x;
@@ -220,6 +281,17 @@ void main() {
   vec3 color = texture(uTex, clamp(sampleUv, vec2(0.0), vec2(1.0))).rgb;
   if (uInputSrgb == 1) color = srgbToLinear(color);
   if (uOutputSrgb == 1) color = linearToSrgb(color);
+
+  if (uOverlayStyle > 0) {
+    float w = clamp(texture(uOverlayTex, clamp(uv, vec2(0.0), vec2(1.0))).r, 0.0, 1.0);
+    if (uOverlayStyle == 3) {
+      color = vec3(w);
+    } else if (w > 0.0) {
+      vec3 tint = uOverlayStyle == 1 ? vec3(0.95, 0.15, 0.15) : vec3(0.10, 0.85, 0.95);
+      color = mix(color, tint, w * 0.55);
+    }
+  }
+
   outColor = vec4(color, 1.0);
 }
 `;
@@ -232,7 +304,7 @@ out vec4 outColor;
 uniform sampler2D uTex;
 uniform int uInputSrgb;
 uniform int uOutputSrgb;
-uniform int uPass; // 0 = horiz blur of luma stored in alpha, 1 = vertical blur + unsharp
+uniform int uPass;
 uniform vec2 uTexel;
 uniform int uHalf;
 uniform float uWeights[49];
@@ -270,12 +342,168 @@ void main() {
 }
 `;
 
+// Multi-pass analytical SDF mask accumulation shader (R16F/R8 FBO, <= 64 points per draw call, A67).
+const MASK_SHAPE_FRAG_SRC = `#version 300 es
+precision highp float;
+in vec2 vUv;
+out vec4 outColor;
+uniform sampler2D uPrevMask;
+uniform sampler2D uShapeTex;
+uniform vec2 uAspectScale;
+uniform int uShapeKind; // 1=polygon, 2=brush, 3=radial, 4=linear, 5=shapeTex
+uniform int uCombineMode; // 0=add, 1=subtract, 2=intersect, 3=maxRaw
+uniform float uStrength;
+uniform int uPointCount;
+uniform vec2 uPoints[${MAX_MASK_POINTS_PER_PASS}];
+uniform vec4 uP0;
+uniform vec4 uP1;
+
+float evalPolygon(vec2 p, float feather) {
+  float dSq = 1e20;
+  bool inside = false;
+  vec2 qj = uPoints[uPointCount - 1];
+  for (int i = 0; i < ${MAX_MASK_POINTS_PER_PASS}; i++) {
+    if (i >= uPointCount) break;
+    vec2 qi = uPoints[i];
+    vec2 e = qi - qj;
+    vec2 w = p - qj;
+    float denom = dot(e, e);
+    float t = denom > 1e-12 ? clamp(dot(w, e) / denom, 0.0, 1.0) : 0.0;
+    vec2 b = w - e * t;
+    dSq = min(dSq, dot(b, b));
+    bvec3 c = bvec3(p.y >= qj.y, p.y < qi.y, e.x * w.y > e.y * w.x);
+    if (all(c) || all(not(c))) inside = !inside;
+    qj = qi;
+  }
+  float d = inside ? -sqrt(dSq) : sqrt(dSq);
+  if (feather <= 1e-6) return d <= 0.0 ? 1.0 : 0.0;
+  return 1.0 - smoothstep(-feather, feather, d);
+}
+
+float evalBrush(vec2 p, float radius, float rIn) {
+  float dSq = 1e20;
+  if (uPointCount == 1) {
+    vec2 diff = p - uPoints[0];
+    dSq = dot(diff, diff);
+  } else {
+    for (int i = 0; i < ${MAX_MASK_POINTS_PER_PASS - 1}; i++) {
+      if (i >= uPointCount - 1) break;
+      vec2 a = uPoints[i];
+      vec2 b = uPoints[i + 1];
+      vec2 e = b - a;
+      vec2 w = p - a;
+      float denom = dot(e, e);
+      float t = denom > 1e-12 ? clamp(dot(w, e) / denom, 0.0, 1.0) : 0.0;
+      vec2 diff = w - e * t;
+      dSq = min(dSq, dot(diff, diff));
+    }
+  }
+  float d = sqrt(dSq);
+  if ((radius - rIn) <= 1e-6) return d <= radius ? 1.0 : 0.0;
+  return 1.0 - smoothstep(rIn, radius, d);
+}
+
+void main() {
+  float prev = texture(uPrevMask, vUv).r;
+  vec2 p = vUv * uAspectScale;
+  float s = 0.0;
+
+  if (uShapeKind == 1) {
+    s = evalPolygon(p, uP0.x);
+  } else if (uShapeKind == 2) {
+    s = evalBrush(p, uP0.x, uP0.y);
+  } else if (uShapeKind == 3) {
+    vec2 d = p - uP0.xy;
+    float vx = uP1.x * d.x + uP1.y * d.y;
+    float vy = -uP1.y * d.x + uP1.x * d.y;
+    float e = length(vec2(vx * uP0.z, vy * uP0.w));
+    float feather = uP1.z;
+    s = feather <= 1e-6 ? (e <= 1.0 ? 1.0 : 0.0) : (1.0 - smoothstep(1.0 - feather, 1.0, e));
+  } else if (uShapeKind == 4) {
+    vec2 a = uP0.xy;
+    vec2 ab = uP0.zw;
+    float t = dot(p - a, ab) * uP1.x;
+    s = 1.0 - smoothstep(0.0, 1.0, t);
+  } else if (uShapeKind == 5) {
+    s = texture(uShapeTex, vUv).r;
+  }
+
+  float m = prev;
+  if (uCombineMode == 3) {
+    m = max(prev, s);
+  } else {
+    float v = clamp(s * uStrength, 0.0, 1.0);
+    if (uCombineMode == 0) {
+      m = max(prev, v);
+    } else if (uCombineMode == 1) {
+      m = prev * (1.0 - v);
+    } else if (uCombineMode == 2) {
+      m = prev * v;
+    }
+  }
+  outColor = vec4(m, 0.0, 0.0, 1.0);
+}
+`;
+
+// Evaluates OklabRange on original pixel, computes effective mask weight w_eff, and blends inner result (or writes w_eff for overlay).
+const MASK_COMPOSITE_FRAG_SRC = `#version 300 es
+precision highp float;
+in vec2 vUv;
+out vec4 outColor;
+uniform sampler2D uOrigTex;
+uniform sampler2D uInnerTex;
+uniform sampler2D uMaskTex;
+uniform int uOrigSrgb;
+uniform int uInnerSrgb;
+uniform int uOutputSrgb;
+uniform int uHasGeoMask;
+uniform int uInvertMask;
+uniform float uOpacity;
+uniform int uHasRange;
+uniform vec4 uRangeL;
+uniform vec4 uRangeA;
+uniform vec4 uRangeB;
+uniform vec3 uRangeFeather;
+uniform int uOutputMaskOnly;
+${COMMON_GLSL}
+
+void main() {
+  vec3 cIn = texture(uOrigTex, vUv).rgb;
+  if (uOrigSrgb == 1) cIn = srgbToLinear(cIn);
+
+  float m = uHasGeoMask == 1 ? texture(uMaskTex, vUv).r : 1.0;
+  if (uInvertMask == 1) m = 1.0 - m;
+
+  float wRange = 1.0;
+  if (uHasRange == 1 && m > 0.0) {
+    vec3 lab = linearRgbToOklab(cIn);
+    wRange *= evalRangeBand(lab.x, uRangeL, uRangeFeather.x);
+    wRange *= evalRangeBand(lab.y, uRangeA, uRangeFeather.y);
+    wRange *= evalRangeBand(lab.z, uRangeB, uRangeFeather.z);
+  }
+
+  float wEff = clamp(m * wRange * uOpacity, 0.0, 1.0);
+  if (uOutputMaskOnly == 1) {
+    outColor = vec4(wEff, 0.0, 0.0, 1.0);
+    return;
+  }
+
+  vec3 cInner = texture(uInnerTex, vUv).rgb;
+  if (uInnerSrgb == 1) cInner = srgbToLinear(cInner);
+  vec3 res = mix(cIn, cInner, wEff);
+  if (uOutputSrgb == 1) res = linearToSrgb(res);
+  outColor = vec4(res, 1.0);
+}
+`;
+
 /** Exported for unit-test static validation of GLSL ES 3.00 syntax. */
 export const GLSL_SHADERS = {
   vert: VERT_SRC,
   point: POINT_FRAG_SRC,
   geom: GEOM_FRAG_SRC,
   sharpen: SHARPEN_FRAG_SRC,
+  maskShape: MASK_SHAPE_FRAG_SRC,
+  maskComposite: MASK_COMPOSITE_FRAG_SRC,
 } as const;
 
 interface FboSlot {
@@ -285,27 +513,41 @@ interface FboSlot {
   height: number;
 }
 
+interface CachedMaskEntry {
+  key: string;
+  slot: FboSlot;
+}
+
 function numParam(p: Record<string, unknown>, key: string, fallback = 0): number {
   const v = p[key];
   return typeof v === 'number' && Number.isFinite(v) ? v : fallback;
 }
 
 /**
- * WebGL2 live photo renderer. Call `setSource(img)` once per photo, then `render(ops)` on every
- * slider/curve change. Always call `dispose()` on destroy.
+ * WebGL2 live photo renderer. Call `setSource(img)` once per photo, then `render(ops, overlay?)`
+ * on every slider/curve/mask change. Always call `dispose()` on destroy.
  */
 export class GlEditPipeline {
   private readonly gl: WebGL2RenderingContext;
   private floatTargets: boolean;
+  private floatMaskTargets: boolean;
   private readonly pointProg: WebGLProgram;
   private readonly geomProg: WebGLProgram;
   private readonly sharpenProg: WebGLProgram;
+  private readonly maskShapeProg: WebGLProgram;
+  private readonly maskCompositeProg: WebGLProgram;
   private readonly vao: WebGLVertexArrayObject;
   private readonly curveTex: WebGLTexture;
+  private readonly dummyMaskTex: WebGLTexture;
   private srcTex: WebGLTexture | null = null;
   private srcWidth = 0;
   private srcHeight = 0;
-  private slots: [FboSlot | null, FboSlot | null] = [null, null];
+  /** 3 color FBO slots allow ping-pong inside `masked.ops` without clobbering `uOrigTex`. */
+  private slots: [FboSlot | null, FboSlot | null, FboSlot | null] = [null, null, null];
+  /** Mask FBO work slots: [0..1] main accumulation ping-pong, [2..3] >64-pt brush scratch, [4..5] overlay ping-pong. */
+  private maskSlots: (FboSlot | null)[] = [null, null, null, null, null, null];
+  private readonly maskCache = new Map<string, CachedMaskEntry>();
+  private readonly pointBuf = new Float32Array(MAX_MASK_POINTS_PER_PASS * 2);
   private lost = false;
   private readonly onLost: (e: Event) => void;
 
@@ -316,34 +558,20 @@ export class GlEditPipeline {
   ) {
     this.gl = gl;
     this.floatTargets = gl.getExtension('EXT_color_buffer_float') !== null;
+    this.floatMaskTargets = this.floatTargets;
     if (this.floatTargets) {
       gl.getExtension('OES_texture_float_linear');
     }
     this.pointProg = compileProgram(gl, VERT_SRC, POINT_FRAG_SRC);
     this.geomProg = compileProgram(gl, VERT_SRC, GEOM_FRAG_SRC);
     this.sharpenProg = compileProgram(gl, VERT_SRC, SHARPEN_FRAG_SRC);
+    this.maskShapeProg = compileProgram(gl, VERT_SRC, MASK_SHAPE_FRAG_SRC);
+    this.maskCompositeProg = compileProgram(gl, VERT_SRC, MASK_COMPOSITE_FRAG_SRC);
     const vao = gl.createVertexArray();
     if (!vao) throw new Error('WebGL2 VAO creation failed');
     this.vao = vao;
-    const curveTex = gl.createTexture();
-    if (!curveTex) throw new Error('WebGL2 curve texture failed');
-    this.curveTex = curveTex;
-    gl.bindTexture(gl.TEXTURE_2D, curveTex);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-    gl.texImage2D(
-      gl.TEXTURE_2D,
-      0,
-      gl.RGBA8,
-      1,
-      1,
-      0,
-      gl.RGBA,
-      gl.UNSIGNED_BYTE,
-      new Uint8Array([0, 0, 0, 255]),
-    );
+    this.curveTex = create1x1Tex(gl, gl.RGBA8, gl.RGBA, new Uint8Array([0, 0, 0, 255]));
+    this.dummyMaskTex = create1x1Tex(gl, gl.R8, gl.RED, new Uint8Array([0]));
     this.onLost = (e: Event) => {
       e.preventDefault();
       this.lost = true;
@@ -378,6 +606,7 @@ export class GlEditPipeline {
     const width = image instanceof HTMLImageElement ? image.naturalWidth : image.width;
     const height = image instanceof HTMLImageElement ? image.naturalHeight : image.height;
     if (this.srcTex) gl.deleteTexture(this.srcTex);
+    this.clearMaskCache();
     const tex = gl.createTexture();
     if (!tex) throw new Error('WebGL2 source texture failed');
     gl.bindTexture(gl.TEXTURE_2D, tex);
@@ -393,67 +622,192 @@ export class GlEditPipeline {
     return { width, height };
   }
 
-  render(ops: readonly EditOp[]): RenderedSize | null {
+  render(ops: readonly EditOp[], overlay?: MaskOverlayOptions | null): RenderedSize | null {
     if (this.isLost() || !this.srcTex || this.srcWidth <= 0 || this.srcHeight <= 0) return null;
     const gl = this.gl;
     gl.bindVertexArray(this.vao);
 
     let curTex = this.srcTex;
+    let curSlot = -1; // -1 means srcTex; otherwise 0, 1, or 2
     let curW = this.srcWidth;
     let curH = this.srcHeight;
     let curIsSrgb = true;
-    let slotIdx = 0;
 
     const targetIsSrgb = !this.floatTargets;
 
-    const nextSlot = (w: number, h: number): FboSlot => {
-      const idx = slotIdx;
-      slotIdx = 1 - slotIdx;
-      return this.ensureSlot(idx, w, h);
+    let overlaySlotIdx = -1; // 4 or 5 when an effective overlay texture is active
+    let overlayW = 0;
+    let overlayH = 0;
+
+    const pickSlotExcluding = (
+      excludeA: number,
+      excludeB: number,
+      w: number,
+      h: number,
+    ): { idx: number; slot: FboSlot } => {
+      for (let idx = 0; idx < 3; idx++) {
+        if (idx !== excludeA && idx !== excludeB) {
+          return { idx, slot: this.ensureColorSlot(idx, w, h) };
+        }
+      }
+      return { idx: 0, slot: this.ensureColorSlot(0, w, h) };
+    };
+
+    const transformOverlayGeom = (
+      mode: number,
+      outW: number,
+      outH: number,
+      crop: [number, number, number, number],
+    ): void => {
+      if (overlaySlotIdx < 0) return;
+      const srcOverlay = this.maskSlots[overlaySlotIdx];
+      if (!srcOverlay) return;
+      const nextIdx = overlaySlotIdx === 4 ? 5 : 4;
+      const dst = this.ensureMaskSlot(nextIdx, outW, outH);
+      this.drawGeom(
+        srcOverlay.tex,
+        dst.fbo,
+        overlayW,
+        overlayH,
+        outW,
+        outH,
+        mode,
+        crop,
+        false,
+        false,
+        false,
+        null,
+        0,
+      );
+      overlaySlotIdx = nextIdx;
+      overlayW = outW;
+      overlayH = outH;
     };
 
     for (const op of ops) {
-      if (!op.enabled) continue;
       const p = op.params ?? {};
 
-      // Point ops
+      // Capture effective overlay mask even if the masked op itself is temporarily disabled.
+      if (overlay && op.id === overlay.opId && op.op === 'masked') {
+        const spec = parseMaskSpec(p);
+        if (spec && spec.opacity > 0 && (spec.shapes.length > 0 || spec.range)) {
+          const geoTex =
+            spec.shapes.length > 0 ? this.getOrBuildGeoMask(op.id, curW, curH, spec.shapes) : null;
+          const dst = this.ensureMaskSlot(4, curW, curH);
+          this.drawMaskComposite(
+            curTex,
+            curTex,
+            geoTex,
+            dst.fbo,
+            curW,
+            curH,
+            curIsSrgb,
+            curIsSrgb,
+            false,
+            spec.invert,
+            spec.opacity / 100,
+            spec.range,
+            true,
+          );
+          overlaySlotIdx = 4;
+          overlayW = curW;
+          overlayH = curH;
+        }
+      }
+
+      if (!op.enabled) continue;
+
+      if (op.op === 'masked') {
+        const spec = parseMaskSpec(p);
+        if (!spec || spec.opacity <= 0 || spec.subOps.length === 0) continue;
+        if (spec.shapes.length === 0 && !spec.range) continue;
+
+        const geoTex =
+          spec.shapes.length > 0 ? this.getOrBuildGeoMask(op.id, curW, curH, spec.shapes) : null;
+
+        // Run inner sub-ops ping-ponging across the two color slots NOT holding `origTex`.
+        const origTex = curTex;
+        const origSlot = curSlot;
+        const origIsSrgb = curIsSrgb;
+        let innerTex = origTex;
+        let innerSlot = origSlot;
+        let innerIsSrgb = origIsSrgb;
+        let anyInnerApplied = false;
+
+        for (const sub of spec.subOps) {
+          const pointSpec = buildPointUniforms(sub);
+          if (pointSpec) {
+            const next = pickSlotExcluding(origSlot, innerSlot, curW, curH);
+            this.drawPoint(
+              innerTex,
+              next.slot.fbo,
+              curW,
+              curH,
+              innerIsSrgb,
+              targetIsSrgb,
+              pointSpec,
+            );
+            innerTex = next.slot.tex;
+            innerSlot = next.idx;
+            innerIsSrgb = targetIsSrgb;
+            anyInnerApplied = true;
+            continue;
+          }
+          if (sub.op === 'sharpen') {
+            const sp = sub.params ?? {};
+            const amount = numParam(sp, 'amount', 0);
+            const radius = numParam(sp, 'radius', 1);
+            if (amount <= 0) continue;
+            const mid = pickSlotExcluding(origSlot, innerSlot, curW, curH);
+            const dst = pickSlotExcluding(origSlot, mid.idx, curW, curH);
+            this.drawSharpen(
+              innerTex,
+              mid.slot.fbo,
+              dst.slot.fbo,
+              curW,
+              curH,
+              innerIsSrgb,
+              targetIsSrgb,
+              amount,
+              radius,
+            );
+            innerTex = dst.slot.tex;
+            innerSlot = dst.idx;
+            innerIsSrgb = targetIsSrgb;
+            anyInnerApplied = true;
+          }
+        }
+
+        if (!anyInnerApplied) continue;
+
+        const out = pickSlotExcluding(origSlot, innerSlot, curW, curH);
+        this.drawMaskComposite(
+          origTex,
+          innerTex,
+          geoTex,
+          out.slot.fbo,
+          curW,
+          curH,
+          origIsSrgb,
+          innerIsSrgb,
+          targetIsSrgb,
+          spec.invert,
+          spec.opacity / 100,
+          spec.range,
+          false,
+        );
+        curTex = out.slot.tex;
+        curSlot = out.idx;
+        curIsSrgb = targetIsSrgb;
+        continue;
+      }
+
       const pointSpec = buildPointUniforms(op);
       if (pointSpec) {
-        const dst = nextSlot(curW, curH);
-        gl.bindFramebuffer(gl.FRAMEBUFFER, dst.fbo);
-        gl.viewport(0, 0, curW, curH);
-        gl.useProgram(this.pointProg);
-        gl.activeTexture(gl.TEXTURE0);
-        gl.bindTexture(gl.TEXTURE_2D, curTex);
-        gl.uniform1i(gl.getUniformLocation(this.pointProg, 'uTex'), 0);
-        gl.activeTexture(gl.TEXTURE1);
-        gl.bindTexture(gl.TEXTURE_2D, this.curveTex);
-        if (pointSpec.curveTex) {
-          gl.texImage2D(
-            gl.TEXTURE_2D,
-            0,
-            gl.RGBA8,
-            CURVE_LUT_LEN,
-            1,
-            0,
-            gl.RGBA,
-            gl.UNSIGNED_BYTE,
-            pointSpec.curveTex,
-          );
-        }
-        gl.uniform1i(gl.getUniformLocation(this.pointProg, 'uCurveLut'), 1);
-        gl.uniform1i(gl.getUniformLocation(this.pointProg, 'uInputSrgb'), curIsSrgb ? 1 : 0);
-        gl.uniform1i(gl.getUniformLocation(this.pointProg, 'uOutputSrgb'), targetIsSrgb ? 1 : 0);
-        gl.uniform1i(gl.getUniformLocation(this.pointProg, 'uOp'), pointSpec.code);
-        gl.uniform4f(
-          gl.getUniformLocation(this.pointProg, 'uP0'),
-          pointSpec.p0[0],
-          pointSpec.p0[1],
-          pointSpec.p0[2],
-          pointSpec.p0[3],
-        );
-        gl.drawArrays(gl.TRIANGLES, 0, 3);
-        curTex = dst.tex;
+        const dst = pickSlotExcluding(curSlot, -1, curW, curH);
+        this.drawPoint(curTex, dst.slot.fbo, curW, curH, curIsSrgb, targetIsSrgb, pointSpec);
+        curTex = dst.slot.tex;
+        curSlot = dst.idx;
         curIsSrgb = targetIsSrgb;
         continue;
       }
@@ -464,10 +818,10 @@ export class GlEditPipeline {
         if (mode === 0) continue;
         const outW = mode === 2 ? curW : curH;
         const outH = mode === 2 ? curH : curW;
-        const dst = nextSlot(outW, outH);
+        const dst = pickSlotExcluding(curSlot, -1, outW, outH);
         this.drawGeom(
           curTex,
-          dst.fbo,
+          dst.slot.fbo,
           curW,
           curH,
           outW,
@@ -477,8 +831,12 @@ export class GlEditPipeline {
           curIsSrgb,
           targetIsSrgb,
           false,
+          null,
+          0,
         );
-        curTex = dst.tex;
+        transformOverlayGeom(mode, outW, outH, [0, 0, 0, 0]);
+        curTex = dst.slot.tex;
+        curSlot = dst.idx;
         curW = outW;
         curH = outH;
         curIsSrgb = targetIsSrgb;
@@ -489,21 +847,26 @@ export class GlEditPipeline {
         const fh = Boolean(p['horizontal']);
         const fv = Boolean(p['vertical']);
         if (!fh && !fv) continue;
-        const dst = nextSlot(curW, curH);
+        const dst = pickSlotExcluding(curSlot, -1, curW, curH);
+        const crop: [number, number, number, number] = [fh ? 1 : 0, fv ? 1 : 0, 0, 0];
         this.drawGeom(
           curTex,
-          dst.fbo,
+          dst.slot.fbo,
           curW,
           curH,
           curW,
           curH,
           4,
-          [fh ? 1 : 0, fv ? 1 : 0, 0, 0],
+          crop,
           curIsSrgb,
           targetIsSrgb,
           false,
+          null,
+          0,
         );
-        curTex = dst.tex;
+        transformOverlayGeom(4, curW, curH, crop);
+        curTex = dst.slot.tex;
+        curSlot = dst.idx;
         curIsSrgb = targetIsSrgb;
         continue;
       }
@@ -525,21 +888,31 @@ export class GlEditPipeline {
           continue;
         }
         const theta = (angle * Math.PI) / 180;
-        const dst = nextSlot(bounds.width, bounds.height);
+        const crop: [number, number, number, number] = [
+          bounds.x0,
+          bounds.y0,
+          Math.cos(theta),
+          Math.sin(theta),
+        ];
+        const dst = pickSlotExcluding(curSlot, -1, bounds.width, bounds.height);
         this.drawGeom(
           curTex,
-          dst.fbo,
+          dst.slot.fbo,
           curW,
           curH,
           bounds.width,
           bounds.height,
           5,
-          [bounds.x0, bounds.y0, Math.cos(theta), Math.sin(theta)],
+          crop,
           curIsSrgb,
           targetIsSrgb,
           false,
+          null,
+          0,
         );
-        curTex = dst.tex;
+        transformOverlayGeom(5, bounds.width, bounds.height, crop);
+        curTex = dst.slot.tex;
+        curSlot = dst.idx;
         curW = bounds.width;
         curH = bounds.height;
         curIsSrgb = targetIsSrgb;
@@ -550,49 +923,54 @@ export class GlEditPipeline {
         const amount = numParam(p, 'amount', 0);
         const radius = numParam(p, 'radius', 1);
         if (amount <= 0) continue;
-        const sigma = effectiveSharpenSigma(radius, curW, curH);
-        const kernel = gaussianHalfKernel(sigma);
-        const half = Math.min(kernel.length - 1, 48);
-        const padded = new Float32Array(49);
-        padded.set(kernel.subarray(0, half + 1));
-        const strength = (amount / 100) * SHARPEN_MAX_STRENGTH;
-
-        const mid = nextSlot(curW, curH);
-        gl.bindFramebuffer(gl.FRAMEBUFFER, mid.fbo);
-        gl.viewport(0, 0, curW, curH);
-        gl.useProgram(this.sharpenProg);
-        gl.activeTexture(gl.TEXTURE0);
-        gl.bindTexture(gl.TEXTURE_2D, curTex);
-        gl.uniform1i(gl.getUniformLocation(this.sharpenProg, 'uTex'), 0);
-        gl.uniform1i(gl.getUniformLocation(this.sharpenProg, 'uInputSrgb'), curIsSrgb ? 1 : 0);
-        gl.uniform1i(gl.getUniformLocation(this.sharpenProg, 'uOutputSrgb'), 0);
-        gl.uniform1i(gl.getUniformLocation(this.sharpenProg, 'uPass'), 0);
-        gl.uniform2f(gl.getUniformLocation(this.sharpenProg, 'uTexel'), 1 / curW, 1 / curH);
-        gl.uniform1i(gl.getUniformLocation(this.sharpenProg, 'uHalf'), half);
-        gl.uniform1fv(gl.getUniformLocation(this.sharpenProg, 'uWeights'), padded);
-        gl.uniform1f(gl.getUniformLocation(this.sharpenProg, 'uStrength'), strength);
-        gl.drawArrays(gl.TRIANGLES, 0, 3);
-
-        const dst = nextSlot(curW, curH);
-        gl.bindFramebuffer(gl.FRAMEBUFFER, dst.fbo);
-        gl.viewport(0, 0, curW, curH);
-        gl.activeTexture(gl.TEXTURE0);
-        gl.bindTexture(gl.TEXTURE_2D, mid.tex);
-        gl.uniform1i(gl.getUniformLocation(this.sharpenProg, 'uInputSrgb'), 0);
-        gl.uniform1i(gl.getUniformLocation(this.sharpenProg, 'uOutputSrgb'), targetIsSrgb ? 1 : 0);
-        gl.uniform1i(gl.getUniformLocation(this.sharpenProg, 'uPass'), 1);
-        gl.drawArrays(gl.TRIANGLES, 0, 3);
-        curTex = dst.tex;
+        const mid = pickSlotExcluding(curSlot, -1, curW, curH);
+        const dst = pickSlotExcluding(mid.idx, -1, curW, curH);
+        this.drawSharpen(
+          curTex,
+          mid.slot.fbo,
+          dst.slot.fbo,
+          curW,
+          curH,
+          curIsSrgb,
+          targetIsSrgb,
+          amount,
+          radius,
+        );
+        curTex = dst.slot.tex;
+        curSlot = dst.idx;
         curIsSrgb = targetIsSrgb;
       }
     }
 
-    // Final presentation blit to canvas (sRGB, Y-flipped to image coordinates)
+    // Final presentation blit to canvas (sRGB, Y-flipped to image coordinates, optional overlay)
     if (this.canvas.width !== curW || this.canvas.height !== curH) {
       this.canvas.width = curW;
       this.canvas.height = curH;
     }
-    this.drawGeom(curTex, null, curW, curH, curW, curH, 0, [0, 0, 0, 0], curIsSrgb, true, true);
+    const overlayStyleCode =
+      overlay && overlaySlotIdx >= 0 && overlayW === curW && overlayH === curH
+        ? overlay.style === 'red'
+          ? 1
+          : overlay.style === 'cyan'
+            ? 2
+            : 3
+        : 0;
+    const overlayTex = overlayStyleCode > 0 ? (this.maskSlots[overlaySlotIdx]?.tex ?? null) : null;
+    this.drawGeom(
+      curTex,
+      null,
+      curW,
+      curH,
+      curW,
+      curH,
+      0,
+      [0, 0, 0, 0],
+      curIsSrgb,
+      true,
+      true,
+      overlayTex,
+      overlayStyleCode,
+    );
     gl.bindVertexArray(null);
     return { width: curW, height: curH };
   }
@@ -602,7 +980,7 @@ export class GlEditPipeline {
     this.canvas.removeEventListener('webglcontextlost', this.onLost);
     if (this.srcTex) gl.deleteTexture(this.srcTex);
     this.srcTex = null;
-    for (let i = 0; i < 2; i++) {
+    for (let i = 0; i < this.slots.length; i++) {
       const slot = this.slots[i];
       if (slot) {
         gl.deleteFramebuffer(slot.fbo);
@@ -610,11 +988,431 @@ export class GlEditPipeline {
         this.slots[i] = null;
       }
     }
+    for (let i = 0; i < this.maskSlots.length; i++) {
+      const slot = this.maskSlots[i];
+      if (slot) {
+        gl.deleteFramebuffer(slot.fbo);
+        gl.deleteTexture(slot.tex);
+        this.maskSlots[i] = null;
+      }
+    }
+    this.clearMaskCache();
     gl.deleteTexture(this.curveTex);
+    gl.deleteTexture(this.dummyMaskTex);
     gl.deleteVertexArray(this.vao);
     gl.deleteProgram(this.pointProg);
     gl.deleteProgram(this.geomProg);
     gl.deleteProgram(this.sharpenProg);
+    gl.deleteProgram(this.maskShapeProg);
+    gl.deleteProgram(this.maskCompositeProg);
+  }
+
+  private clearMaskCache(): void {
+    const gl = this.gl;
+    for (const entry of this.maskCache.values()) {
+      gl.deleteFramebuffer(entry.slot.fbo);
+      gl.deleteTexture(entry.slot.tex);
+    }
+    this.maskCache.clear();
+  }
+
+  private getOrBuildGeoMask(
+    opId: string,
+    width: number,
+    height: number,
+    shapes: readonly ParsedMaskShape[],
+  ): WebGLTexture {
+    const key = maskGeometryCacheKey(width, height, shapes);
+    const existing = this.maskCache.get(opId);
+    if (existing && existing.key === key) {
+      return existing.slot.tex;
+    }
+
+    const gl = this.gl;
+    const longSide = Math.max(width, height);
+    const sx = width / longSide;
+    const sy = height / longSide;
+
+    // Accumulate active shapes starting from 0.0 into work slots [0, 1].
+    let curIdx = 0;
+    const initSlot = this.ensureMaskSlot(0, width, height);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, initSlot.fbo);
+    gl.viewport(0, 0, width, height);
+    gl.clearColor(0, 0, 0, 1);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+
+    for (const shape of shapes) {
+      const combineCode = shape.mode === 'add' ? 0 : shape.mode === 'subtract' ? 1 : 2;
+
+      if (shape.kind === 'brush' && shape.points.length > MAX_MASK_POINTS_PER_PASS) {
+        // Multi-pass chunking (<= 64 points per draw call, step 63 so every segment is covered).
+        const rIn = shape.radius * (1 - shape.softness);
+        let scratchIdx = 2;
+        const sInit = this.ensureMaskSlot(2, width, height);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, sInit.fbo);
+        gl.viewport(0, 0, width, height);
+        gl.clearColor(0, 0, 0, 1);
+        gl.clear(gl.COLOR_BUFFER_BIT);
+
+        const step = MAX_MASK_POINTS_PER_PASS - 1;
+        for (let start = 0; start < shape.points.length - 1; start += step) {
+          const end = Math.min(shape.points.length, start + MAX_MASK_POINTS_PER_PASS);
+          const count = end - start;
+          for (let i = 0; i < count; i++) {
+            this.pointBuf[i * 2] = shape.points[start + i][0] * sx;
+            this.pointBuf[i * 2 + 1] = shape.points[start + i][1] * sy;
+          }
+          const nextScratch = scratchIdx === 2 ? 3 : 2;
+          const dstScratch = this.ensureMaskSlot(nextScratch, width, height);
+          this.drawMaskShape(
+            this.maskSlots[scratchIdx]!.tex,
+            this.dummyMaskTex,
+            dstScratch.fbo,
+            width,
+            height,
+            sx,
+            sy,
+            2,
+            3, // maxRaw
+            1.0,
+            count,
+            [shape.radius, rIn, 0, 0],
+            [0, 0, 0, 0],
+          );
+          scratchIdx = nextScratch;
+        }
+
+        const nextIdx = 1 - curIdx;
+        const dst = this.ensureMaskSlot(nextIdx, width, height);
+        this.drawMaskShape(
+          this.maskSlots[curIdx]!.tex,
+          this.maskSlots[scratchIdx]!.tex,
+          dst.fbo,
+          width,
+          height,
+          sx,
+          sy,
+          5, // combineFromTex
+          combineCode,
+          shape.strength,
+          0,
+          [0, 0, 0, 0],
+          [0, 0, 0, 0],
+        );
+        curIdx = nextIdx;
+        continue;
+      }
+
+      const nextIdx = 1 - curIdx;
+      const dst = this.ensureMaskSlot(nextIdx, width, height);
+      const prevTex = this.maskSlots[curIdx]!.tex;
+
+      if (shape.kind === 'polygon') {
+        const count = Math.min(shape.points.length, MAX_MASK_POINTS_PER_PASS);
+        for (let i = 0; i < count; i++) {
+          this.pointBuf[i * 2] = shape.points[i][0] * sx;
+          this.pointBuf[i * 2 + 1] = shape.points[i][1] * sy;
+        }
+        this.drawMaskShape(
+          prevTex,
+          this.dummyMaskTex,
+          dst.fbo,
+          width,
+          height,
+          sx,
+          sy,
+          1,
+          combineCode,
+          shape.strength,
+          count,
+          [shape.feather, 0, 0, 0],
+          [0, 0, 0, 0],
+        );
+      } else if (shape.kind === 'brush') {
+        const count = Math.min(shape.points.length, MAX_MASK_POINTS_PER_PASS);
+        for (let i = 0; i < count; i++) {
+          this.pointBuf[i * 2] = shape.points[i][0] * sx;
+          this.pointBuf[i * 2 + 1] = shape.points[i][1] * sy;
+        }
+        this.drawMaskShape(
+          prevTex,
+          this.dummyMaskTex,
+          dst.fbo,
+          width,
+          height,
+          sx,
+          sy,
+          2,
+          combineCode,
+          shape.strength,
+          count,
+          [shape.radius, shape.radius * (1 - shape.softness), 0, 0],
+          [0, 0, 0, 0],
+        );
+      } else if (shape.kind === 'radial') {
+        const ax = Math.max(shape.rx * sx, 1e-6);
+        const ay = Math.max(shape.ry * sy, 1e-6);
+        const theta = (shape.angle * Math.PI) / 180;
+        this.drawMaskShape(
+          prevTex,
+          this.dummyMaskTex,
+          dst.fbo,
+          width,
+          height,
+          sx,
+          sy,
+          3,
+          combineCode,
+          shape.strength,
+          0,
+          [shape.cx * sx, shape.cy * sy, 1 / ax, 1 / ay],
+          [Math.cos(theta), Math.sin(theta), shape.feather, 0],
+        );
+      } else {
+        const abx = (shape.x1 - shape.x0) * sx;
+        const aby = (shape.y1 - shape.y0) * sy;
+        const invLenSq = 1 / Math.max(abx * abx + aby * aby, 1e-12);
+        this.drawMaskShape(
+          prevTex,
+          this.dummyMaskTex,
+          dst.fbo,
+          width,
+          height,
+          sx,
+          sy,
+          4,
+          combineCode,
+          shape.strength,
+          0,
+          [shape.x0 * sx, shape.y0 * sy, abx, aby],
+          [invLenSq, 0, 0, 0],
+        );
+      }
+      curIdx = nextIdx;
+    }
+
+    // Store the resulting FBO in `maskCache` (swapping out any prior cached slot into work pool).
+    const finalSlot = this.maskSlots[curIdx]!;
+    if (existing) {
+      this.maskSlots[curIdx] = existing.slot;
+      this.maskCache.set(opId, { key, slot: finalSlot });
+    } else {
+      if (this.maskCache.size >= MAX_CACHED_MASKS) {
+        const oldestKey = this.maskCache.keys().next().value;
+        if (oldestKey !== undefined) {
+          const oldest = this.maskCache.get(oldestKey)!;
+          this.maskCache.delete(oldestKey);
+          this.maskSlots[curIdx] = oldest.slot;
+        } else {
+          this.maskSlots[curIdx] = null;
+        }
+      } else {
+        this.maskSlots[curIdx] = null;
+      }
+      this.maskCache.set(opId, { key, slot: finalSlot });
+    }
+    return finalSlot.tex;
+  }
+
+  private drawMaskShape(
+    prevMaskTex: WebGLTexture,
+    shapeTex: WebGLTexture,
+    dstFbo: WebGLFramebuffer,
+    w: number,
+    h: number,
+    sx: number,
+    sy: number,
+    shapeKind: number,
+    combineMode: number,
+    strength: number,
+    pointCount: number,
+    p0: [number, number, number, number],
+    p1: [number, number, number, number],
+  ): void {
+    const gl = this.gl;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, dstFbo);
+    gl.viewport(0, 0, w, h);
+    gl.useProgram(this.maskShapeProg);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, prevMaskTex);
+    gl.uniform1i(gl.getUniformLocation(this.maskShapeProg, 'uPrevMask'), 0);
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, shapeTex);
+    gl.uniform1i(gl.getUniformLocation(this.maskShapeProg, 'uShapeTex'), 1);
+    gl.uniform2f(gl.getUniformLocation(this.maskShapeProg, 'uAspectScale'), sx, sy);
+    gl.uniform1i(gl.getUniformLocation(this.maskShapeProg, 'uShapeKind'), shapeKind);
+    gl.uniform1i(gl.getUniformLocation(this.maskShapeProg, 'uCombineMode'), combineMode);
+    gl.uniform1f(gl.getUniformLocation(this.maskShapeProg, 'uStrength'), strength);
+    gl.uniform1i(gl.getUniformLocation(this.maskShapeProg, 'uPointCount'), pointCount);
+    if (pointCount > 0) {
+      gl.uniform2fv(gl.getUniformLocation(this.maskShapeProg, 'uPoints'), this.pointBuf);
+    }
+    gl.uniform4f(gl.getUniformLocation(this.maskShapeProg, 'uP0'), p0[0], p0[1], p0[2], p0[3]);
+    gl.uniform4f(gl.getUniformLocation(this.maskShapeProg, 'uP1'), p1[0], p1[1], p1[2], p1[3]);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+  }
+
+  private drawMaskComposite(
+    origTex: WebGLTexture,
+    innerTex: WebGLTexture,
+    geoMaskTex: WebGLTexture | null,
+    dstFbo: WebGLFramebuffer,
+    w: number,
+    h: number,
+    origSrgb: boolean,
+    innerSrgb: boolean,
+    outputSrgb: boolean,
+    invert: boolean,
+    opacity: number,
+    range: ParsedMaskRange | null,
+    outputMaskOnly: boolean,
+  ): void {
+    const gl = this.gl;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, dstFbo);
+    gl.viewport(0, 0, w, h);
+    gl.useProgram(this.maskCompositeProg);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, origTex);
+    gl.uniform1i(gl.getUniformLocation(this.maskCompositeProg, 'uOrigTex'), 0);
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, innerTex);
+    gl.uniform1i(gl.getUniformLocation(this.maskCompositeProg, 'uInnerTex'), 1);
+    gl.activeTexture(gl.TEXTURE2);
+    gl.bindTexture(gl.TEXTURE_2D, geoMaskTex ?? this.dummyMaskTex);
+    gl.uniform1i(gl.getUniformLocation(this.maskCompositeProg, 'uMaskTex'), 2);
+    gl.uniform1i(gl.getUniformLocation(this.maskCompositeProg, 'uOrigSrgb'), origSrgb ? 1 : 0);
+    gl.uniform1i(gl.getUniformLocation(this.maskCompositeProg, 'uInnerSrgb'), innerSrgb ? 1 : 0);
+    gl.uniform1i(gl.getUniformLocation(this.maskCompositeProg, 'uOutputSrgb'), outputSrgb ? 1 : 0);
+    gl.uniform1i(gl.getUniformLocation(this.maskCompositeProg, 'uHasGeoMask'), geoMaskTex ? 1 : 0);
+    gl.uniform1i(gl.getUniformLocation(this.maskCompositeProg, 'uInvertMask'), invert ? 1 : 0);
+    gl.uniform1f(gl.getUniformLocation(this.maskCompositeProg, 'uOpacity'), opacity);
+    gl.uniform1i(gl.getUniformLocation(this.maskCompositeProg, 'uHasRange'), range ? 1 : 0);
+    const rl = packRangeBand(range?.l ?? null);
+    const ra = packRangeBand(range?.a ?? null);
+    const rb = packRangeBand(range?.b ?? null);
+    gl.uniform4f(
+      gl.getUniformLocation(this.maskCompositeProg, 'uRangeL'),
+      rl[0],
+      rl[1],
+      rl[2],
+      rl[3],
+    );
+    gl.uniform4f(
+      gl.getUniformLocation(this.maskCompositeProg, 'uRangeA'),
+      ra[0],
+      ra[1],
+      ra[2],
+      ra[3],
+    );
+    gl.uniform4f(
+      gl.getUniformLocation(this.maskCompositeProg, 'uRangeB'),
+      rb[0],
+      rb[1],
+      rb[2],
+      rb[3],
+    );
+    gl.uniform3f(
+      gl.getUniformLocation(this.maskCompositeProg, 'uRangeFeather'),
+      range?.l?.feather ?? 0.05,
+      range?.a?.feather ?? 0.05,
+      range?.b?.feather ?? 0.05,
+    );
+    gl.uniform1i(
+      gl.getUniformLocation(this.maskCompositeProg, 'uOutputMaskOnly'),
+      outputMaskOnly ? 1 : 0,
+    );
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+  }
+
+  private drawPoint(
+    srcTex: WebGLTexture,
+    dstFbo: WebGLFramebuffer,
+    w: number,
+    h: number,
+    inputSrgb: boolean,
+    outputSrgb: boolean,
+    pointSpec: PointUniforms,
+  ): void {
+    const gl = this.gl;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, dstFbo);
+    gl.viewport(0, 0, w, h);
+    gl.useProgram(this.pointProg);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, srcTex);
+    gl.uniform1i(gl.getUniformLocation(this.pointProg, 'uTex'), 0);
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, this.curveTex);
+    if (pointSpec.curveTex) {
+      gl.texImage2D(
+        gl.TEXTURE_2D,
+        0,
+        gl.RGBA8,
+        CURVE_LUT_LEN,
+        1,
+        0,
+        gl.RGBA,
+        gl.UNSIGNED_BYTE,
+        pointSpec.curveTex,
+      );
+    }
+    gl.uniform1i(gl.getUniformLocation(this.pointProg, 'uCurveLut'), 1);
+    gl.uniform1i(gl.getUniformLocation(this.pointProg, 'uInputSrgb'), inputSrgb ? 1 : 0);
+    gl.uniform1i(gl.getUniformLocation(this.pointProg, 'uOutputSrgb'), outputSrgb ? 1 : 0);
+    gl.uniform1i(gl.getUniformLocation(this.pointProg, 'uOp'), pointSpec.code);
+    gl.uniform4f(
+      gl.getUniformLocation(this.pointProg, 'uP0'),
+      pointSpec.p0[0],
+      pointSpec.p0[1],
+      pointSpec.p0[2],
+      pointSpec.p0[3],
+    );
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+  }
+
+  private drawSharpen(
+    srcTex: WebGLTexture,
+    midFbo: WebGLFramebuffer,
+    dstFbo: WebGLFramebuffer,
+    w: number,
+    h: number,
+    inputSrgb: boolean,
+    outputSrgb: boolean,
+    amount: number,
+    radius: number,
+  ): void {
+    const gl = this.gl;
+    const sigma = effectiveSharpenSigma(radius, w, h);
+    const kernel = gaussianHalfKernel(sigma);
+    const half = Math.min(kernel.length - 1, 48);
+    const padded = new Float32Array(49);
+    padded.set(kernel.subarray(0, half + 1));
+    const strength = (amount / 100) * SHARPEN_MAX_STRENGTH;
+
+    gl.bindFramebuffer(gl.FRAMEBUFFER, midFbo);
+    gl.viewport(0, 0, w, h);
+    gl.useProgram(this.sharpenProg);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, srcTex);
+    gl.uniform1i(gl.getUniformLocation(this.sharpenProg, 'uTex'), 0);
+    gl.uniform1i(gl.getUniformLocation(this.sharpenProg, 'uInputSrgb'), inputSrgb ? 1 : 0);
+    gl.uniform1i(gl.getUniformLocation(this.sharpenProg, 'uOutputSrgb'), 0);
+    gl.uniform1i(gl.getUniformLocation(this.sharpenProg, 'uPass'), 0);
+    gl.uniform2f(gl.getUniformLocation(this.sharpenProg, 'uTexel'), 1 / w, 1 / h);
+    gl.uniform1i(gl.getUniformLocation(this.sharpenProg, 'uHalf'), half);
+    gl.uniform1fv(gl.getUniformLocation(this.sharpenProg, 'uWeights'), padded);
+    gl.uniform1f(gl.getUniformLocation(this.sharpenProg, 'uStrength'), strength);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+    // Find the texture attached to `midFbo` by looking up slots.
+    const midSlot = this.slots.find((s) => s?.fbo === midFbo);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, dstFbo);
+    gl.viewport(0, 0, w, h);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, midSlot!.tex);
+    gl.uniform1i(gl.getUniformLocation(this.sharpenProg, 'uInputSrgb'), 0);
+    gl.uniform1i(gl.getUniformLocation(this.sharpenProg, 'uOutputSrgb'), outputSrgb ? 1 : 0);
+    gl.uniform1i(gl.getUniformLocation(this.sharpenProg, 'uPass'), 1);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
 
   private drawGeom(
@@ -629,6 +1427,8 @@ export class GlEditPipeline {
     inputSrgb: boolean,
     outputSrgb: boolean,
     flipY: boolean,
+    overlayTex: WebGLTexture | null,
+    overlayStyle: number,
   ): void {
     const gl = this.gl;
     gl.bindFramebuffer(gl.FRAMEBUFFER, dstFbo);
@@ -637,6 +1437,9 @@ export class GlEditPipeline {
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, srcTex);
     gl.uniform1i(gl.getUniformLocation(this.geomProg, 'uTex'), 0);
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, overlayTex ?? this.dummyMaskTex);
+    gl.uniform1i(gl.getUniformLocation(this.geomProg, 'uOverlayTex'), 1);
     gl.uniform1i(gl.getUniformLocation(this.geomProg, 'uInputSrgb'), inputSrgb ? 1 : 0);
     gl.uniform1i(gl.getUniformLocation(this.geomProg, 'uOutputSrgb'), outputSrgb ? 1 : 0);
     gl.uniform1i(gl.getUniformLocation(this.geomProg, 'uMode'), mode);
@@ -644,10 +1447,11 @@ export class GlEditPipeline {
     gl.uniform2f(gl.getUniformLocation(this.geomProg, 'uDstSize'), dstW, dstH);
     gl.uniform4f(gl.getUniformLocation(this.geomProg, 'uCrop'), crop[0], crop[1], crop[2], crop[3]);
     gl.uniform1i(gl.getUniformLocation(this.geomProg, 'uFlipY'), flipY ? 1 : 0);
+    gl.uniform1i(gl.getUniformLocation(this.geomProg, 'uOverlayStyle'), overlayStyle);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
 
-  private ensureSlot(index: number, width: number, height: number): FboSlot {
+  private ensureColorSlot(index: number, width: number, height: number): FboSlot {
     const existing = this.slots[index];
     if (existing && existing.width === width && existing.height === height) return existing;
     const gl = this.gl;
@@ -691,6 +1495,65 @@ export class GlEditPipeline {
     this.slots[index] = slot;
     return slot;
   }
+
+  private ensureMaskSlot(index: number, width: number, height: number): FboSlot {
+    const existing = this.maskSlots[index];
+    if (existing && existing.width === width && existing.height === height) return existing;
+    const gl = this.gl;
+    if (existing) {
+      gl.deleteFramebuffer(existing.fbo);
+      gl.deleteTexture(existing.tex);
+    }
+    const tex = gl.createTexture();
+    const fbo = gl.createFramebuffer();
+    if (!tex || !fbo) throw new Error('WebGL2 mask FBO allocation failed');
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    if (this.floatMaskTargets) {
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.R16F, width, height, 0, gl.RED, gl.HALF_FLOAT, null);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+      if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) {
+        this.floatMaskTargets = false;
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, width, height, 0, gl.RED, gl.UNSIGNED_BYTE, null);
+        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+      }
+    } else {
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, width, height, 0, gl.RED, gl.UNSIGNED_BYTE, null);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+    }
+    const slot: FboSlot = { fbo, tex, width, height };
+    this.maskSlots[index] = slot;
+    return slot;
+  }
+}
+
+function packRangeBand(
+  band: { readonly min: number | null; readonly max: number | null } | null,
+): [number, number, number, number] {
+  if (!band) return [0, 0, 0, 0];
+  return [band.min !== null ? 1 : 0, band.min ?? 0, band.max !== null ? 1 : 0, band.max ?? 0];
+}
+
+function create1x1Tex(
+  gl: WebGL2RenderingContext,
+  internalFormat: number,
+  format: number,
+  data: Uint8Array,
+): WebGLTexture {
+  const tex = gl.createTexture();
+  if (!tex) throw new Error('WebGL2 texture creation failed');
+  gl.bindTexture(gl.TEXTURE_2D, tex);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  gl.texImage2D(gl.TEXTURE_2D, 0, internalFormat, 1, 1, 0, format, gl.UNSIGNED_BYTE, data);
+  return tex;
 }
 
 interface PointUniforms {
@@ -758,6 +1621,23 @@ function buildPointUniforms(op: EditOp): PointUniforms | null {
       const sum = r + g + b;
       if (!Number.isFinite(sum) || sum <= 0) return null;
       return { code: 12, p0: [r / sum, g / sum, b / sum, 0] };
+    }
+    case 'neutralize': {
+      const yellowReduce = numParam(p, 'yellowReduce', 0);
+      const redReduce = numParam(p, 'redReduce', 0);
+      const floorB = numParam(p, 'floorB', 0);
+      const warmthPreserve = numParam(p, 'warmthPreserve', DEFAULT_NEUTRALIZE_WARMTH_PRESERVE);
+      const lift = numParam(p, 'lift', 0);
+      if (yellowReduce === 0 && redReduce === 0 && lift === 0) return null;
+      return {
+        code: 13,
+        p0: [
+          (yellowReduce / 100) * NEUTRALIZE_YELLOW_SCALE,
+          (redReduce / 100) * NEUTRALIZE_RED_SCALE,
+          floorB * (warmthPreserve / 100),
+          (lift / 100) * NEUTRALIZE_LIFT_SCALE,
+        ],
+      };
     }
     default:
       return null;

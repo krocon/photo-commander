@@ -5,6 +5,7 @@
 //! fallback replicate these operations to `<= 1/255` (`A54`).
 
 use super::curves::PreparedCurves;
+use super::oklab::{PreparedNeutralize, apply_neutralize};
 use super::ops::TypedOp;
 use super::{linear_to_srgb, srgb_to_linear};
 
@@ -91,6 +92,7 @@ pub enum PreparedPointOp {
     Saturation(f32),
     Vibrance(f32),
     Monochrome([f32; 3]),
+    Neutralize(PreparedNeutralize),
 }
 
 impl PreparedPointOp {
@@ -198,10 +200,27 @@ impl PreparedPointOp {
                     Some(Some(Self::Monochrome([red / sum, green / sum, blue / sum])))
                 }
             }
+            TypedOp::Neutralize {
+                yellow_reduce,
+                red_reduce,
+                floor_b,
+                warmth_preserve,
+                lift,
+            } => Some(
+                PreparedNeutralize::from_params(
+                    *yellow_reduce,
+                    *red_reduce,
+                    *floor_b,
+                    *warmth_preserve,
+                    *lift,
+                )
+                .map(Self::Neutralize),
+            ),
             TypedOp::Rotate { .. }
             | TypedOp::Flip { .. }
             | TypedOp::Crop { .. }
             | TypedOp::Sharpen { .. }
+            | TypedOp::Masked { .. }
             | TypedOp::Unknown(_) => None,
         }
     }
@@ -335,6 +354,7 @@ impl PreparedPointOp {
                 let lin = srgb_to_linear(y);
                 [lin, lin, lin]
             }
+            Self::Neutralize(p) => apply_neutralize(c, *p),
         }
     }
 }

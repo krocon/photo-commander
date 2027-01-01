@@ -1,5 +1,6 @@
 import { createLiveEditPipeline } from './canvas-pipeline';
-import { GLSL_SHADERS, glslFloat } from './gl-pipeline';
+import { parseMaskSpec } from './edit-math';
+import { GLSL_SHADERS, glslFloat, maskGeometryCacheKey } from './gl-pipeline';
 
 describe('gl-pipeline GLSL ES 3.00 safety & fallback', () => {
   it('formats all interpolated JS numbers as GLSL float literals (never bare ints)', () => {
@@ -10,6 +11,9 @@ describe('gl-pipeline GLSL ES 3.00 safety & fallback', () => {
   });
 
   it('never passes bare integer literals to float GLSL built-ins like smoothstep()', () => {
+    expect(Object.keys(GLSL_SHADERS)).toEqual(
+      expect.arrayContaining(['vert', 'point', 'geom', 'sharpen', 'maskShape', 'maskComposite']),
+    );
     for (const [name, src] of Object.entries(GLSL_SHADERS)) {
       // Every smoothstep(a, b, x) argument that is a numeric literal must contain a decimal point.
       for (const m of src.matchAll(/smoothstep\(([^)]+)\)/g)) {
@@ -20,9 +24,77 @@ describe('gl-pipeline GLSL ES 3.00 safety & fallback', () => {
           }
         }
       }
-      // Every vec3(...) constructor with numeric literals must use floats
       expect(src, name).toContain('#version 300 es');
     }
+  });
+
+  it('keeps mask geometry cache key stable across slider changes and updates when shapes change (A67)', () => {
+    const baseSpec = parseMaskSpec({
+      opacity: 100,
+      mask: {
+        shapes: [
+          {
+            id: 'sh_1',
+            kind: 'polygon',
+            points: [
+              [0.2, 0.2],
+              [0.8, 0.2],
+              [0.5, 0.8],
+            ],
+            feather: 0.004,
+          },
+        ],
+      },
+      ops: [{ id: 's1', op: 'neutralize', enabled: true, params: { yellowReduce: 35 } }],
+    })!;
+    const sliderDraggedSpec = parseMaskSpec({
+      opacity: 60,
+      invert: true,
+      mask: {
+        shapes: [
+          {
+            id: 'sh_1',
+            kind: 'polygon',
+            points: [
+              [0.2, 0.2],
+              [0.8, 0.2],
+              [0.5, 0.8],
+            ],
+            feather: 0.004,
+          },
+        ],
+        range: { l: { min: 0.24, max: 0.94, feather: 0.08 } },
+      },
+      ops: [{ id: 's1', op: 'neutralize', enabled: true, params: { yellowReduce: 80, lift: 25 } }],
+    })!;
+    const movedShapeSpec = parseMaskSpec({
+      opacity: 100,
+      mask: {
+        shapes: [
+          {
+            id: 'sh_1',
+            kind: 'polygon',
+            points: [
+              [0.25, 0.2],
+              [0.8, 0.2],
+              [0.5, 0.8],
+            ],
+            feather: 0.004,
+          },
+        ],
+      },
+      ops: [],
+    })!;
+
+    expect(maskGeometryCacheKey(1600, 1200, baseSpec.shapes)).toBe(
+      maskGeometryCacheKey(1600, 1200, sliderDraggedSpec.shapes),
+    );
+    expect(maskGeometryCacheKey(1600, 1200, baseSpec.shapes)).not.toBe(
+      maskGeometryCacheKey(1600, 1200, movedShapeSpec.shapes),
+    );
+    expect(maskGeometryCacheKey(1600, 1200, baseSpec.shapes)).not.toBe(
+      maskGeometryCacheKey(800, 600, baseSpec.shapes),
+    );
   });
 
   it('falls back to Canvas2D without locking the display canvas if WebGL2 fails during init', () => {
