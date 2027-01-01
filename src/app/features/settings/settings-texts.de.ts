@@ -10,6 +10,15 @@ function amount(settings: number, shortcuts: number): string {
 export const SETTINGS_TEXTS_DE: Translation<SettingsTextsEn> = {
   title: 'Einstellungen',
   close: 'Schließen',
+  searchLabel: 'Einstellungen durchsuchen',
+  searchPlaceholder: 'Einstellungen durchsuchen …',
+  clearSearch: 'Suche löschen',
+  categories: 'Einstellungskategorien',
+  dataCategory: 'Daten & Sicherung',
+  changedMark: 'Geänderte Werte',
+  noResults: (query) => `Keine Einstellungen für „${query}“ gefunden.`,
+  searchResults: (count) =>
+    count === 1 ? '1 passende Einstellung' : `${num(count)} passende Einstellungen`,
   sections: {
     general: 'Allgemein',
     library: 'Ordner',

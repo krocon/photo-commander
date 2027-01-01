@@ -142,10 +142,10 @@ describe('keymap', () => {
     }
   });
 
-  it('binds editor shortcuts in viewer context without conflicting with global keys (E28–E31)', () => {
+  it('binds editor shortcuts without conflicting with global keys (E28–E31)', () => {
     for (const os of SYSTEMS) {
       const k = buildKeymap(os);
-      expect(k.byContext.viewer.get('e')).toBe('editor.toggle');
+      expect(k.byContext.global.get('e')).toBe('editor.toggle');
       expect(k.byContext.viewer.get('c')).toBe('editor.crop');
       expect(k.byContext.viewer.get('q')).toBe('editor.spotHeal');
       expect(k.byContext.viewer.get('Shift+q')).toBe('editor.spotPins');

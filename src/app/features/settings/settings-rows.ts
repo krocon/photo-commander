@@ -45,6 +45,9 @@ export const NOT_SHOWN: readonly SettingKey[] = [
   'layout.sidebar',
   'layout.inspector',
   'layout.sidebarWidth',
+  'layout.inspectorWidth',
+  'layout.inspectorHistogram',
+  'editor.soloSections',
 ];
 
 /** Where the settings of a section are kept: a spec checks that no section mixes both. */

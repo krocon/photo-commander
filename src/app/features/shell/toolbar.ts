@@ -142,6 +142,7 @@ export class Toolbar {
         'photos.analyzeEyes',
         'photos.compareSelected',
         'view.loupe',
+        'editor.toggle',
         'view.inspector',
         'grid.stackVariants',
         'view.fit',

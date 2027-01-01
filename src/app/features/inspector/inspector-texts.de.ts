@@ -5,8 +5,12 @@ import type { InspectorTextsEn } from './inspector-texts';
 export const INSPECTOR_TEXTS_DE: Translation<InspectorTextsEn> = {
   region: 'Foto-Info',
   close: 'Foto-Info schließen',
+  inspectorWidth: 'Breite des rechten Bereichs',
+  px: (n) => `${n} px`,
   nothing: 'Geh auf ein Foto, dann stehen hier seine Angaben.',
   histogram: 'RGB-Histogramm',
+  histogramTitle: 'Histogramm',
+  histogramToggle: 'Histogramm ein- oder ausblenden',
   noHistogram: 'Kein Histogramm für dieses Foto.',
 
   name: 'Dateiname',

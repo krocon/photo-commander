@@ -5,8 +5,12 @@ import { INSPECTOR_TEXTS_DE } from './inspector-texts.de';
 const EN = {
   region: 'Photo info',
   close: 'Close photo info',
+  inspectorWidth: 'Width of the right panel',
+  px: (n: number) => `${n} px`,
   nothing: 'Go to a photo to see its details here.',
   histogram: 'RGB histogram',
+  histogramTitle: 'Histogram',
+  histogramToggle: 'Show or hide histogram',
   noHistogram: 'No histogram for this photo.',
 
   name: 'File name',

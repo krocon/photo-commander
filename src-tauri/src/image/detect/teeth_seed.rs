@@ -357,22 +357,25 @@ pub fn detect_teeth_from_seed(
     }
     let l_p18 = percentile(&mut arch_l.clone(), 0.18);
     let l_p90 = percentile(&mut arch_l, 0.90);
-    let range_l_min = round4(l_p18.clamp(0.10, 0.88));
+    // Offset `l.min` cleanly below lit teeth (`l_p18`) so `eval_range_band`'s symmetric
+    // `smoothstep(lo - f, lo + f, L)` reaches full weight 1.0 across enamel while still blocking
+    // dark crevices and oral-cavity shadows (`L <= ~0.25`).
+    let range_l_feather = round4(((l_p90 - l_p18) * 0.16).clamp(0.04, 0.07));
+    let range_l_min = round4((l_p18 - 0.18).clamp(0.18, 0.55));
     // Sclera white-point upper luminance guard when available (Design 009 §5.2): protect specular
-    // highlights without ever clipping lit enamel (l_p90) when eyes are shaded or squinting.
+    // highlights without attenuating normal bright enamel.
     let range_l_max = match prior.and_then(|p| p.sclera_ref) {
         Some((l_sclera, _)) => {
-            let sclera_cap = l_sclera + 0.16;
-            let enamel_floor = (l_p90 + 0.06).max(0.88);
+            let sclera_cap = l_sclera + 0.20;
+            let enamel_floor = (l_p90 + 0.08).max(0.92);
             round4(
                 sclera_cap
                     .max(enamel_floor)
-                    .clamp((range_l_min + 0.08).min(0.94), 0.96),
+                    .clamp((range_l_min + 0.10).min(0.95), 0.97),
             )
         }
-        None => 0.94f32,
+        None => 0.97f32,
     };
-    let range_l_feather = round4(((l_p90 - l_p18) * 0.22).clamp(0.05, 0.12));
 
     let a_teeth_med = percentile(&mut arch_a.clone(), 0.50);
     let a_teeth_p90 = percentile(&mut arch_a, 0.90);
@@ -394,11 +397,11 @@ pub fn detect_teeth_from_seed(
     };
 
     let range_a_max = round4(
-        (0.55 * a_teeth_p90 + 0.45 * a_ring_p25)
-            .max(a_teeth_p90 + 0.004)
+        (0.45 * a_teeth_p90 + 0.55 * a_ring_p25)
+            .max(a_teeth_p90 + 0.016)
             .clamp(-0.20, 0.25),
     );
-    let range_a_feather = 0.025f32;
+    let range_a_feather = 0.02f32;
 
     // Median Oklab `b` on lit enamel pixels (L >= l_p18) -> ambient floorB.
     let mut enamel_b: Vec<f32> = arch_indices
@@ -410,11 +413,12 @@ pub fn detect_teeth_from_seed(
         enamel_b.push(b_seed);
     }
     let median_b_teeth = percentile(&mut enamel_b, 0.50);
-    let mut floor_b = (median_b_teeth * 0.85).clamp(0.0, 0.08);
+    // Keep a gentle ambient warmth floor without locking yellow enamel stains in place.
+    let mut floor_b = (median_b_teeth * 0.45).clamp(0.0, 0.045);
     if let Some((_, b_sclera)) = prior.and_then(|p| p.sclera_ref) {
-        // Blend tooth ambient floor with sclera white-point reference from the same face (M4).
-        let sclera_floor = b_sclera.clamp(0.0, 0.08);
-        floor_b = (0.60 * floor_b + 0.40 * sclera_floor).clamp(0.0, 0.08);
+        // Prefer the face's sclera white-point reference over stained enamel.
+        let sclera_floor = b_sclera.clamp(0.0, 0.045);
+        floor_b = (0.35 * floor_b + 0.65 * sclera_floor).clamp(0.0, 0.045);
     }
     let floor_b = round4(floor_b);
 
@@ -1045,6 +1049,40 @@ mod tests {
         let a_band = range.a.expect("range.a calibrated");
         assert!(l_band.min.unwrap() >= 0.10 && l_band.min.unwrap() <= 0.88);
         assert!(a_band.max.unwrap() > -0.1 && a_band.max.unwrap() < 0.18);
+
+        // Applying the default suggested op must visibly brighten & neutralize yellow enamel
+        // while keeping dark crevices and red lips protected.
+        let before = img.clone();
+        let typed = parse_op(&op).unwrap().kind;
+        let after =
+            crate::image::edit::apply_ops(img, &[typed], crate::image::edit::RenderQuality::High);
+        let tooth_idx = (156usize * 400) + 195; // lit tooth enamel (x=190 is a dark vertical crevice)
+        let crevice_idx = (156usize * 400) + 190;
+        let lip_idx = (146usize * 400) + 200;
+        let lab_before = crate::image::edit::oklab::linear_rgb_to_oklab(before.data[tooth_idx]);
+        let lab_after = crate::image::edit::oklab::linear_rgb_to_oklab(after.data[tooth_idx]);
+        assert!(
+            lab_after[2] < lab_before[2] - 0.02,
+            "expected clear yellow reduction: before={} after={}",
+            lab_before[2],
+            lab_after[2]
+        );
+        assert!(
+            lab_after[0] > lab_before[0] + 0.035,
+            "expected visible brightness lift: before={} after={}",
+            lab_before[0],
+            lab_after[0]
+        );
+        let crevice_diff = (after.data[crevice_idx][0] - before.data[crevice_idx][0]).abs();
+        assert!(
+            crevice_diff < 1e-4,
+            "dark crevice should stay protected: diff={crevice_diff}"
+        );
+        let lip_diff = (after.data[lip_idx][0] - before.data[lip_idx][0]).abs();
+        assert!(
+            lip_diff < 0.02,
+            "red lips should stay protected: diff={lip_diff}"
+        );
     }
 
     #[test]

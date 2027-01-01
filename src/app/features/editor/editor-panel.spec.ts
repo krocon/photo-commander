@@ -70,4 +70,72 @@ describe('EditorPanel compare controls', () => {
     fixture.detectChanges();
     expect(editor.effectiveCompareMode()).toBe('split');
   });
+
+  it('groups tools into 4 sub-tabs, starts with only Light open, supports solo mode & active dots', async () => {
+    const { fixture, el, editor } = await setup();
+    const subTabs = () => Array.from(el.querySelectorAll<HTMLButtonElement>('.sub-tab'));
+    const heads = () =>
+      Array.from(el.querySelectorAll<HTMLButtonElement>('section.group > .group-head')).map((b) =>
+        b.textContent?.trim(),
+      );
+
+    expect(subTabs().map((b) => b.textContent?.trim())).toEqual([
+      'Basic',
+      'Portrait',
+      'Retouch',
+      'Masks',
+    ]);
+    expect(heads()).toEqual([
+      'Light',
+      'Color',
+      'Color grading',
+      'Tone curve',
+      'Geometry',
+      'Details',
+    ]);
+
+    // Only Light is open initially; footer stays fixed outside scroll pane
+    const expanded = () =>
+      Array.from(el.querySelectorAll<HTMLButtonElement>('section.group > .group-head')).map((b) =>
+        b.getAttribute('aria-expanded'),
+      );
+    expect(expanded()).toEqual(['true', 'false', 'false', 'false', 'false', 'false']);
+    expect(el.querySelector('.panel-scroll .panel-actions')).toBeNull();
+    expect(el.querySelector('.panel-actions')).not.toBeNull();
+
+    // Solo mode collapses sibling sections when opening another
+    el.querySelector<HTMLButtonElement>('.solo-btn')!.click();
+    fixture.detectChanges();
+    expect(editor.soloSections()).toBe(true);
+    el.querySelectorAll<HTMLButtonElement>('section.group > .group-head')[1].click();
+    fixture.detectChanges();
+    expect(expanded()).toEqual(['false', 'true', 'false', 'false', 'false', 'false']);
+
+    // Active edit dot appears on modified section & sub-tab
+    editor.updateSlider('exposure', { ev: 0.5 });
+    fixture.detectChanges();
+    expect(subTabs()[0].querySelector('.active-dot')).not.toBeNull();
+    expect(
+      el
+        .querySelectorAll<HTMLButtonElement>('section.group > .group-head')[0]
+        .querySelector('.active-dot'),
+    ).not.toBeNull();
+
+    // Keyboard arrow navigation switches sub-tabs cleanly
+    subTabs()[0].dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+    fixture.detectChanges();
+    expect(editor.editSubTab()).toBe('portrait');
+    expect(heads()).toEqual(['Portrait', 'Background & bokeh', 'Face contours']);
+
+    // Store helpers automatically route to the matching sub-tab
+    editor.openSpotHeal();
+    fixture.detectChanges();
+    expect(editor.editSubTab()).toBe('retouch');
+    expect(heads()).toEqual(['Spot heal', 'Hair & line heal']);
+
+    editor.openMasksSection();
+    fixture.detectChanges();
+    expect(editor.editSubTab()).toBe('masks');
+    expect(el.querySelector('app-mask-panel')).not.toBeNull();
+  });
 });

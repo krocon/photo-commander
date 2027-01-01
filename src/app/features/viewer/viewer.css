@@ -96,10 +96,50 @@ app-filmstrip {
   column-gap: var(--space-3);
 }
 
+.bar-end {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-inline-start: auto;
+  flex-shrink: 0;
+}
+
+.edit-btn {
+  flex-shrink: 0;
+  gap: var(--space-1);
+  padding: 0 var(--space-2);
+  border-color: color-mix(in srgb, var(--pc-overlay-blue) 65%, transparent);
+  background: color-mix(in srgb, var(--pc-overlay-blue) 22%, var(--color-viewer-bg));
+  color: var(--color-viewer-text);
+  font-weight: 600;
+
+  app-icon {
+    color: var(--pc-overlay-blue);
+  }
+
+  &:hover:not(:disabled, [aria-disabled='true']) {
+    border-color: var(--pc-overlay-blue);
+    background: color-mix(in srgb, var(--pc-overlay-blue) 34%, var(--color-viewer-bg));
+  }
+
+  &[aria-pressed='true'] {
+    border-color: var(--pc-overlay-blue);
+    background: var(--pc-overlay-blue);
+    color: var(--color-viewer-bg);
+
+    app-icon {
+      color: currentcolor;
+    }
+
+    &:hover:not(:disabled, [aria-disabled='true']) {
+      background: color-mix(in srgb, var(--pc-overlay-blue) 88%, var(--color-viewer-text));
+    }
+  }
+}
+
 .close-btn {
   flex-shrink: 0;
   gap: var(--space-1);
-  margin-inline-start: auto;
   padding: 0 var(--space-2);
   border-color: color-mix(in srgb, var(--color-viewer-text) 38%, transparent);
   background: color-mix(in srgb, var(--color-viewer-text) 16%, var(--color-viewer-bg));
@@ -214,6 +254,12 @@ app-filmstrip {
 @media (forced-colors: active) {
   .dot {
     forced-color-adjust: none;
+  }
+
+  .edit-btn[aria-pressed='true'] {
+    border-color: Highlight;
+    background: Highlight;
+    color: HighlightText;
   }
 }
 

@@ -166,6 +166,38 @@ describe('Inspector', () => {
     renameBtn.click();
     expect(TestBed.inject(DialogService).open()).toBe('renameVariant');
   });
+
+  it('supports resizing via the left splitter and collapsing the histogram', async () => {
+    const { el, fixture } = await setup();
+    const layout = TestBed.inject(LayoutStore);
+    const splitter = el.querySelector<HTMLElement>('.splitter')!;
+    expect(splitter).not.toBeNull();
+    expect(layout.inspectorWidth()).toBe(320);
+
+    // ArrowLeft on the left-edge splitter widens the right panel; ArrowRight narrows it
+    splitter.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'ArrowLeft', shiftKey: true, bubbles: true }),
+    );
+    await fixture.whenStable();
+    expect(layout.inspectorWidth()).toBe(370);
+    expect(el.style.width).toBe('370px');
+
+    splitter.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+    await fixture.whenStable();
+    expect(layout.inspectorWidth()).toBe(320);
+
+    // Collapsing the histogram hides <app-histogram> and persists the toggle
+    const histToggle = el.querySelector<HTMLButtonElement>('.histogram-toggle')!;
+    expect(el.querySelector('app-histogram')).not.toBeNull();
+    histToggle.click();
+    await fixture.whenStable();
+    expect(layout.inspectorHistogram()).toBe(false);
+    expect(el.querySelector('app-histogram')).toBeNull();
+    histToggle.click();
+    await fixture.whenStable();
+    expect(layout.inspectorHistogram()).toBe(true);
+    expect(el.querySelector('app-histogram')).not.toBeNull();
+  });
 });
 
 describe('Histogram', () => {

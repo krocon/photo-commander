@@ -13,9 +13,43 @@ import {
   DEFAULT_MONO_RED,
 } from './edit-math';
 import { EDITOR_TEXTS } from './editor-texts';
-import { EditorStore } from './editor.store';
+import { EditorStore, EditSubTab } from './editor.store';
 import { MaskPanel } from './mask-panel';
 import { PortraitPanel } from './portrait-panel';
+
+const SUB_TABS: readonly {
+  readonly id: EditSubTab;
+  readonly labelKey: 'subTabBasic' | 'subTabPortrait' | 'subTabRetouch' | 'subTabMasks';
+}[] = [
+  { id: 'basic', labelKey: 'subTabBasic' },
+  { id: 'portrait', labelKey: 'subTabPortrait' },
+  { id: 'retouch', labelKey: 'subTabRetouch' },
+  { id: 'masks', labelKey: 'subTabMasks' },
+];
+
+const LIGHT_OPS = new Set([
+  'exposure',
+  'brightness',
+  'contrast',
+  'highlights',
+  'shadows',
+  'whites',
+  'blacks',
+]);
+const COLOR_OPS = new Set(['whiteBalance', 'vibrance', 'saturation', 'monochrome']);
+const GEOMETRY_OPS = new Set(['rotate', 'flip', 'crop']);
+const PORTRAIT_MASK_ROLES = new Set(['teeth', 'eyes']);
+const PORTRAIT_RETOUCH_ROLES = new Set([
+  'skin',
+  'underEyes',
+  'wrinkles',
+  'iris',
+  'lips',
+  'dodge',
+  'burn',
+  'glasses',
+  'catchlight',
+]);
 
 interface SliderDef {
   readonly op: KnownOpType;
@@ -198,12 +232,148 @@ export class EditorPanel {
   protected readonly lightSliders = LIGHT_SLIDERS;
   protected readonly colorSliders = COLOR_SLIDERS;
   protected readonly sharpenSliders = SHARPEN_SLIDERS;
+  protected readonly subTabs = SUB_TABS;
 
+  // Start with only Light expanded so basic controls fit without scrolling.
   protected readonly openLight = signal(true);
-  protected readonly openColor = signal(true);
+  protected readonly openColor = signal(false);
   protected readonly openCurves = signal(false);
-  protected readonly openGeometry = signal(true);
+  protected readonly openGeometry = signal(false);
   protected readonly openDetails = signal(false);
+
+  protected readonly hasLight = computed(() =>
+    this.editor.ops().some((o) => o.enabled && LIGHT_OPS.has(o.op)),
+  );
+  protected readonly hasColor = computed(() =>
+    this.editor.ops().some((o) => o.enabled && COLOR_OPS.has(o.op)),
+  );
+  protected readonly hasColorGrading = computed(() =>
+    this.editor.ops().some((o) => o.enabled && o.op === 'colorGrading'),
+  );
+  protected readonly hasCurves = computed(() =>
+    this.editor.ops().some((o) => o.enabled && o.op === 'curves'),
+  );
+  protected readonly hasGeometry = computed(() =>
+    this.editor.ops().some((o) => o.enabled && GEOMETRY_OPS.has(o.op)),
+  );
+  protected readonly hasDetails = computed(() =>
+    this.editor.ops().some((o) => o.enabled && o.op === 'sharpen'),
+  );
+  protected readonly hasPortrait = computed(() =>
+    this.editor.ops().some((o) => {
+      if (!o.enabled) return false;
+      if (o.op === 'skinSmooth' || o.op === 'skinTone' || o.op === 'wrinkleReduce') return true;
+      if (o.op !== 'masked') return false;
+      const role = typeof o.params['role'] === 'string' ? o.params['role'] : '';
+      const retouch = typeof o.params['retouchRole'] === 'string' ? o.params['retouchRole'] : '';
+      return PORTRAIT_MASK_ROLES.has(role) || PORTRAIT_RETOUCH_ROLES.has(retouch);
+    }),
+  );
+  protected readonly hasBokeh = computed(() =>
+    this.editor.ops().some((o) => o.enabled && o.op === 'portraitBokeh'),
+  );
+  protected readonly hasContour = computed(() =>
+    this.editor.ops().some((o) => o.enabled && o.op === 'faceContour'),
+  );
+  protected readonly hasSpotHeal = computed(() =>
+    this.editor.ops().some((o) => o.enabled && o.op === 'spotHeal'),
+  );
+  protected readonly hasLineHeal = computed(() =>
+    this.editor.ops().some((o) => o.enabled && o.op === 'lineHeal'),
+  );
+  protected readonly hasMasks = computed(() =>
+    this.editor.ops().some((o) => o.enabled && o.op === 'masked'),
+  );
+
+  protected readonly subTabActive = computed<Record<EditSubTab, boolean>>(() => ({
+    basic:
+      this.hasLight() ||
+      this.hasColor() ||
+      this.hasColorGrading() ||
+      this.hasCurves() ||
+      this.hasGeometry() ||
+      this.hasDetails(),
+    portrait: this.hasPortrait() || this.hasBokeh() || this.hasContour(),
+    retouch: this.hasSpotHeal() || this.hasLineHeal(),
+    masks: this.hasMasks(),
+  }));
+
+  protected selectSubTab(tab: EditSubTab): void {
+    this.editor.setEditSubTab(tab);
+  }
+
+  protected onSubTabKey(e: KeyboardEvent, index: number): void {
+    if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    const last = this.subTabs.length - 1;
+    const next = {
+      ArrowLeft: index === 0 ? last : index - 1,
+      ArrowRight: index === last ? 0 : index + 1,
+      Home: 0,
+      End: last,
+    }[e.key];
+    if (next === undefined) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const target = this.subTabs[next];
+    this.editor.setEditSubTab(target.id);
+    const parent = (e.currentTarget as HTMLElement).parentElement;
+    parent?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[next]?.focus();
+  }
+
+  protected toggleBasicSection(
+    section: 'light' | 'color' | 'grading' | 'curves' | 'geometry' | 'details',
+  ): void {
+    const solo = this.editor.soloSections();
+    const signals = {
+      light: this.openLight,
+      color: this.openColor,
+      grading: this.editor.colorGradingSectionOpen,
+      curves: this.openCurves,
+      geometry: this.openGeometry,
+      details: this.openDetails,
+    } as const;
+    const nextOpen = !signals[section]();
+    if (solo && nextOpen) {
+      for (const [k, sig] of Object.entries(signals)) {
+        sig.set(k === section);
+      }
+    } else {
+      signals[section].set(nextOpen);
+    }
+  }
+
+  protected togglePortraitSection(section: 'portrait' | 'bokeh' | 'contour'): void {
+    const solo = this.editor.soloSections();
+    const signals = {
+      portrait: this.editor.portraitSectionOpen,
+      bokeh: this.editor.bokehSectionOpen,
+      contour: this.editor.contourSectionOpen,
+    } as const;
+    const nextOpen = !signals[section]();
+    if (solo && nextOpen) {
+      for (const [k, sig] of Object.entries(signals)) {
+        sig.set(k === section);
+      }
+    } else {
+      signals[section].set(nextOpen);
+    }
+  }
+
+  protected toggleRetouchSection(section: 'spot' | 'line'): void {
+    const solo = this.editor.soloSections();
+    const signals = {
+      spot: this.editor.spotSectionOpen,
+      line: this.editor.lineHealSectionOpen,
+    } as const;
+    const nextOpen = !signals[section]();
+    if (solo && nextOpen) {
+      for (const [k, sig] of Object.entries(signals)) {
+        sig.set(k === section);
+      }
+    } else {
+      signals[section].set(nextOpen);
+    }
+  }
 
   private releaseTogglesOriginalOff = false;
 

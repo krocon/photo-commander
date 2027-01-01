@@ -4,6 +4,7 @@ import { fakes, tick } from '../testing/setup';
 import { App } from './app';
 import { ActionService } from './core/actions/action.service';
 import { BackendStatus } from './core/backend/backend-status';
+import { EditorStore } from './features/editor/editor.store';
 import { LayoutStore } from './features/shell/layout.store';
 import { PhotosStore } from './features/photos/photos.store';
 import { SelectionStore } from './features/photos/selection.store';
@@ -156,5 +157,37 @@ describe('App', () => {
     expect(store.visible()).toHaveLength(12);
     await press('v');
     expect(store.visible()).toHaveLength(13);
+  });
+
+  it('keeps Edit enabled in both the grid toolbar and the large view through the app gate', async () => {
+    const viewer = TestBed.inject(ViewerStore);
+    const editor = TestBed.inject(EditorStore);
+    const layout = TestBed.inject(LayoutStore);
+
+    // Open large view without editor first -> viewer Edit button must be enabled, not aria-disabled
+    await press('d');
+    expect(viewer.open()).toBe(true);
+    const viewerEdit = el<HTMLButtonElement>('app-viewer .edit-btn')!;
+    expect(viewerEdit).not.toBeNull();
+    expect(viewerEdit.hasAttribute('aria-disabled')).toBe(false);
+
+    // Clicking Edit in viewer opens the editor dock; pressing E toggles it off again
+    viewerEdit.click();
+    await settle();
+    expect(editor.active()).toBe(true);
+    expect(layout.inspector()).toBe(true);
+    expect(viewerEdit.getAttribute('aria-pressed')).toBe('true');
+
+    await press('e');
+    expect(editor.active()).toBe(false);
+    expect(viewerEdit.getAttribute('aria-pressed')).toBe('false');
+
+    // Back in the grid, pressing E opens viewer + editor in one step
+    await press('g');
+    expect(viewer.open()).toBe(false);
+    await press('e');
+    expect(viewer.open()).toBe(true);
+    expect(editor.active()).toBe(true);
+    expect(layout.inspector()).toBe(true);
   });
 });

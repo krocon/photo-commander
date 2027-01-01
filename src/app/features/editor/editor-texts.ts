@@ -11,6 +11,19 @@ const EN = {
   tabActions: 'Actions',
   tabActionsCount: (n: number) => `Actions (${num(n)})`,
 
+  // Edit tool sub-tabs & panel UX
+  editSubTabsLabel: 'Edit tool groups',
+  subTabBasic: 'Basic',
+  subTabPortrait: 'Portrait',
+  subTabRetouch: 'Retouch',
+  subTabMasks: 'Masks',
+  soloMode: 'Solo',
+  soloModeHint: 'Solo mode: keep only one section open at a time',
+  sectionActiveHint: 'Has active edits',
+  copyOpsShort: 'Copy',
+  presetsShort: 'Presets',
+  exportShort: 'Export',
+
   // Status & header
   readOnlyNotice: 'Read-only mode — edits cannot be saved.',
   saving: 'Saving…',

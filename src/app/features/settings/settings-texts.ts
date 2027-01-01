@@ -14,6 +14,15 @@ function amount(settings: number, shortcuts: number): string {
 const EN = {
   title: 'Settings',
   close: 'Close',
+  searchLabel: 'Search settings',
+  searchPlaceholder: 'Search settings…',
+  clearSearch: 'Clear search',
+  categories: 'Settings categories',
+  dataCategory: 'Data & backup',
+  changedMark: 'Has custom values',
+  noResults: (query: string) => `No settings match “${query}”.`,
+  searchResults: (count: number) =>
+    count === 1 ? '1 matching setting' : `${num(count)} matching settings`,
   sections: {
     general: 'General',
     library: 'Folders',

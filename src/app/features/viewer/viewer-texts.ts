@@ -6,6 +6,7 @@ import { VIEWER_TEXTS_DE } from './viewer-texts.de';
 const EN = {
   region: (name: string) => `Large view: ${name}`,
   toolbar: 'Photo tools',
+  edit: 'Edit',
   close: 'Close',
   filmstrip: 'Filmstrip',
   count: (at: number, of: number) => `[${num(at)}/${num(of)}]`,

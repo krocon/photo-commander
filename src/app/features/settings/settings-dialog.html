@@ -1,4 +1,33 @@
-<app-modal [heading]="t.title" width="44rem" (closed)="dialogs.close()">
+<app-modal [heading]="t.title" width="60rem" height="76vh" (closed)="dialogs.close()">
+  <div class="search-bar" role="search">
+    <app-icon class="search-lens" name="search" [size]="15" />
+    <input
+      #searchField
+      type="search"
+      class="input search-input"
+      data-autofocus
+      autocomplete="off"
+      autocapitalize="off"
+      spellcheck="false"
+      [placeholder]="t.searchPlaceholder"
+      [attr.aria-label]="t.searchLabel"
+      [value]="query()"
+      (input)="onSearchInput($event)"
+      (keydown)="onSearchKey($event)"
+    />
+    @if (query()) {
+      <button
+        type="button"
+        class="search-clear"
+        [attr.aria-label]="t.clearSearch"
+        [title]="t.clearSearch"
+        (click)="clearSearch()"
+      >
+        <app-icon name="close" [size]="14" />
+      </button>
+    }
+  </div>
+
   @if (problems().length) {
     <div class="problems" role="alert">
       <div>
@@ -9,166 +38,227 @@
       <button type="button" class="btn" (click)="dismiss()">{{ t.dismiss }}</button>
     </div>
   }
-  <div class="scroll">
-    @for (s of sections; track s.id) {
-      <section class="section" [attr.aria-labelledby]="'pc-set-' + s.id">
-        <div class="head">
-          <h3 [id]="'pc-set-' + s.id">{{ t.sections[s.id] }}</h3>
-          @if (web) {
-            <span class="hint">{{ t.scopes[s.scope] }}</span>
-          }
-        </div>
-        @for (row of s.rows; track row.key) {
-          @let hintId = hint(row.key) ? 'pc-set-hint-' + row.key : null;
-          <div class="row">
-            <div>
-              <label [for]="'pc-set-' + row.key">{{ t.labels[row.key] }}</label>
-              @if (hintId) {
-                <p class="hint" [id]="hintId">{{ hint(row.key) }}</p>
-              }
-            </div>
-            <div class="control">
-              @switch (row.spec.type) {
-                @case ('bool') {
-                  <input
-                    type="checkbox"
-                    [id]="'pc-set-' + row.key"
-                    [checked]="value(row.key)"
-                    [attr.aria-describedby]="hintId"
-                    (change)="setBool(row.key, $event)"
-                  />
-                }
-                @case ('enum') {
-                  <select
-                    class="input"
-                    [id]="'pc-set-' + row.key"
-                    [attr.aria-describedby]="hintId"
-                    (change)="setEnum(row.key, $event)"
-                  >
-                    @for (v of row.spec.values; track v) {
-                      <option
-                        [value]="v"
-                        [selected]="value(row.key) === v"
-                        [attr.lang]="languageOf(row.key, v) ?? null"
-                      >
-                        {{ option(row.key, v) }}
-                      </option>
-                    }
-                  </select>
-                }
-                @case ('int') {
-                  @if (row.key === 'grid.tileWidth') {
-                    <input
-                      type="range"
-                      step="10"
-                      [id]="'pc-set-' + row.key"
-                      [min]="row.spec.min"
-                      [max]="row.spec.max"
-                      [value]="value(row.key)"
-                      [attr.aria-valuetext]="t.pixels(+value(row.key))"
-                      (input)="setInt(row.key, $event)"
-                    />
-                    <span aria-hidden="true">{{ t.pixels(+value(row.key)) }}</span>
-                  } @else {
-                    <input
-                      class="input number"
-                      type="number"
-                      inputmode="numeric"
-                      step="1"
-                      [id]="'pc-set-' + row.key"
-                      [min]="row.spec.min"
-                      [max]="row.spec.max"
-                      [value]="value(row.key)"
-                      [attr.aria-describedby]="hintId"
-                      (input)="setInt(row.key, $event)"
-                      (blur)="restoreInt(row.key, $event)"
-                    />
-                  }
-                }
-                @case ('string') {
-                  <input
-                    class="input"
-                    type="text"
-                    [id]="'pc-set-' + row.key"
-                    [attr.maxlength]="row.spec.maxLength"
-                    [value]="value(row.key)"
-                    [attr.aria-describedby]="hintId"
-                    (input)="setString(row.key, $event)"
-                    (blur)="restoreString(row.key, $event)"
-                  />
-                }
-              }
-            </div>
-          </div>
-        }
-        @if (s.id === 'cache') {
-          @for (cache of caches; track cache) {
-            <div class="row cache">
-              @if (asking() === cache) {
-                <p id="pc-clear-question">{{ t.clearQuestion[cache] }}</p>
-                <!-- the buttons have the focus, their Esc is handled here -->
-                <div class="control" role="group" (keydown)="onQuestionKey($event)">
-                  <button
-                    type="button"
-                    class="btn primary"
-                    id="pc-clear-yes"
-                    aria-describedby="pc-clear-question"
-                    (click)="clear(cache)"
-                  >
-                    {{ t.clearYes }}
-                  </button>
-                  <button type="button" class="btn" (click)="answered()">{{ t.clearNo }}</button>
-                </div>
-              } @else {
-                <p>
-                  @if (usage(); as u) {
-                    {{ usageOf(cache, u) }}
-                  } @else if (!cacheError()) {
-                    {{ t.measuring }}
-                  }
-                </p>
-                <div class="control">
-                  <button type="button" class="btn" [id]="'pc-clear-' + cache" (click)="ask(cache)">
-                    {{ t.clear[cache] }}
-                  </button>
-                </div>
-              }
-            </div>
-          }
-          @if (cacheError(); as e) {
-            <p class="error" role="alert">{{ e }}</p>
-          }
-        }
-        <!-- not `disabled`: that would drop the focus right after the click -->
+
+  <div class="body">
+    <div class="nav" role="tablist" aria-orientation="vertical" [attr.aria-label]="t.categories">
+      @for (cat of categories; track cat; let idx = $index) {
+        @let selected = !searching() && activeCategory() === cat;
         <button
           type="button"
-          class="btn reset"
-          [attr.aria-label]="t.resetSection(t.sections[s.id])"
-          [attr.aria-disabled]="changed(s.id) ? null : 'true'"
-          (click)="reset(s.id)"
+          role="tab"
+          class="nav-item"
+          [id]="'pc-set-tab-' + cat"
+          [class.dimmed]="searching() && !categoryHasMatches(cat)"
+          [attr.tabindex]="selected || (searching() && idx === 0) ? 0 : -1"
+          [attr.aria-selected]="selected"
+          (click)="selectCategory(cat)"
+          (keydown)="onCategoryKey($event, idx)"
         >
-          {{ t.reset }}
+          <span class="nav-label">{{ categoryLabel(cat) }}</span>
+          @if (categoryChanged(cat)) {
+            <span class="nav-dot" [attr.title]="t.changedMark" aria-hidden="true"></span>
+          }
         </button>
-      </section>
-    }
-    <section class="section" aria-labelledby="pc-set-file">
-      <h3 id="pc-set-file">{{ t.transfer.title }}</h3>
-      <p>{{ t.transfer.intro }}</p>
-      <div class="control transfer">
-        @for (id of transfer; track id) {
-          <button type="button" class="btn" (click)="actions.run(id)">
-            {{ actions.def(id)?.label }}
+      }
+    </div>
+
+    <div class="scroll">
+      @if (searching()) {
+        <p class="search-summary" role="status">
+          {{
+            searchMatchCount() > 0
+              ? t.searchResults(searchMatchCount())
+              : t.noResults(query().trim())
+          }}
+        </p>
+      }
+
+      @for (s of sections; track s.id) {
+        <section
+          class="section"
+          role="tabpanel"
+          [hidden]="!sectionVisible(s.id)"
+          [attr.aria-labelledby]="'pc-set-' + s.id"
+        >
+          <div class="head">
+            <h3 [id]="'pc-set-' + s.id">{{ t.sections[s.id] }}</h3>
+            @if (web) {
+              <span class="hint">{{ t.scopes[s.scope] }}</span>
+            }
+          </div>
+          @for (row of s.rows; track row.key) {
+            @let hintId = hint(row.key) ? 'pc-set-hint-' + row.key : null;
+            <div class="row" [hidden]="!rowMatches(s.id, row.key)">
+              <div>
+                <label [for]="'pc-set-' + row.key">{{ t.labels[row.key] }}</label>
+                @if (hintId) {
+                  <p class="hint" [id]="hintId">{{ hint(row.key) }}</p>
+                }
+              </div>
+              <div class="control">
+                @switch (row.spec.type) {
+                  @case ('bool') {
+                    <input
+                      type="checkbox"
+                      [id]="'pc-set-' + row.key"
+                      [checked]="value(row.key)"
+                      [attr.aria-describedby]="hintId"
+                      (change)="setBool(row.key, $event)"
+                    />
+                  }
+                  @case ('enum') {
+                    <select
+                      class="input"
+                      [id]="'pc-set-' + row.key"
+                      [attr.aria-describedby]="hintId"
+                      (change)="setEnum(row.key, $event)"
+                    >
+                      @for (v of row.spec.values; track v) {
+                        <option
+                          [value]="v"
+                          [selected]="value(row.key) === v"
+                          [attr.lang]="languageOf(row.key, v) ?? null"
+                        >
+                          {{ option(row.key, v) }}
+                        </option>
+                      }
+                    </select>
+                  }
+                  @case ('int') {
+                    @if (row.key === 'grid.tileWidth') {
+                      <input
+                        type="range"
+                        step="10"
+                        [id]="'pc-set-' + row.key"
+                        [min]="row.spec.min"
+                        [max]="row.spec.max"
+                        [value]="value(row.key)"
+                        [attr.aria-valuetext]="t.pixels(+value(row.key))"
+                        (input)="setInt(row.key, $event)"
+                      />
+                      <span aria-hidden="true">{{ t.pixels(+value(row.key)) }}</span>
+                    } @else {
+                      <input
+                        class="input number"
+                        type="number"
+                        inputmode="numeric"
+                        step="1"
+                        [id]="'pc-set-' + row.key"
+                        [min]="row.spec.min"
+                        [max]="row.spec.max"
+                        [value]="value(row.key)"
+                        [attr.aria-describedby]="hintId"
+                        (input)="setInt(row.key, $event)"
+                        (blur)="restoreInt(row.key, $event)"
+                      />
+                    }
+                  }
+                  @case ('string') {
+                    <input
+                      class="input"
+                      type="text"
+                      [id]="'pc-set-' + row.key"
+                      [attr.maxlength]="row.spec.maxLength"
+                      [value]="value(row.key)"
+                      [attr.aria-describedby]="hintId"
+                      (input)="setString(row.key, $event)"
+                      (blur)="restoreString(row.key, $event)"
+                    />
+                  }
+                }
+              </div>
+            </div>
+          }
+          @if (s.id === 'cache') {
+            @for (cache of caches; track cache) {
+              <div class="row cache" [hidden]="!cacheMatches(cache)">
+                @if (asking() === cache) {
+                  <p id="pc-clear-question">{{ t.clearQuestion[cache] }}</p>
+                  <!-- the buttons have the focus, their Esc is handled here -->
+                  <div class="control" role="group" (keydown)="onQuestionKey($event)">
+                    <button
+                      type="button"
+                      class="btn primary"
+                      id="pc-clear-yes"
+                      aria-describedby="pc-clear-question"
+                      (click)="clear(cache)"
+                    >
+                      {{ t.clearYes }}
+                    </button>
+                    <button type="button" class="btn" (click)="answered()">{{ t.clearNo }}</button>
+                  </div>
+                } @else {
+                  <p>
+                    @if (usage(); as u) {
+                      {{ usageOf(cache, u) }}
+                    } @else if (!cacheError()) {
+                      {{ t.measuring }}
+                    }
+                  </p>
+                  <div class="control">
+                    <button
+                      type="button"
+                      class="btn"
+                      [id]="'pc-clear-' + cache"
+                      (click)="ask(cache)"
+                    >
+                      {{ t.clear[cache] }}
+                    </button>
+                  </div>
+                }
+              </div>
+            }
+            @if (cacheError(); as e) {
+              <p class="error" role="alert">{{ e }}</p>
+            }
+          }
+          <!-- not `disabled`: that would drop the focus right after the click -->
+          <button
+            type="button"
+            class="btn reset"
+            [hidden]="searching()"
+            [attr.aria-label]="t.resetSection(t.sections[s.id])"
+            [attr.aria-disabled]="changed(s.id) ? null : 'true'"
+            (click)="reset(s.id)"
+          >
+            {{ t.reset }}
           </button>
-        }
+        </section>
+      }
+
+      <div
+        class="data-panel"
+        role="tabpanel"
+        [hidden]="!dataVisible()"
+        aria-labelledby="pc-set-tab-data"
+      >
+        <section class="section" [hidden]="!transferMatches()" aria-labelledby="pc-set-file">
+          <h3 id="pc-set-file">{{ t.transfer.title }}</h3>
+          <p class="data-intro">{{ t.transfer.intro }}</p>
+          <div class="control transfer">
+            @for (id of transfer; track id) {
+              <button type="button" class="btn" (click)="actions.run(id)">
+                {{ actions.def(id)?.label }}
+              </button>
+            }
+          </div>
+        </section>
+        <section class="section" [hidden]="!readOnlyMatches()" aria-labelledby="pc-set-photos">
+          <h3 id="pc-set-photos">{{ t.readOnlyTitle }}</h3>
+          <p class="data-intro">{{ t.readOnly }}</p>
+        </section>
       </div>
-    </section>
-    <section class="section" aria-labelledby="pc-set-photos">
-      <h3 id="pc-set-photos">{{ t.readOnlyTitle }}</h3>
-      <p>{{ t.readOnly }}</p>
-    </section>
+
+      @if (searching() && searchMatchCount() === 0) {
+        <div class="empty-search">
+          <button type="button" class="btn" (click)="clearSearch()">{{ t.clearSearch }}</button>
+        </div>
+      }
+    </div>
   </div>
+
   <div class="footer">
-    <span role="status">{{ message() }}</span>
+    <span class="footer-status" role="status">{{ message() }}</span>
     <button type="button" class="btn primary" (click)="dialogs.close()">{{ t.close }}</button>
   </div>
 </app-modal>

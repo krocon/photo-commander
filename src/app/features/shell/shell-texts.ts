@@ -25,6 +25,7 @@ const EN = {
     rating: 'Rating',
   },
   view: 'View',
+  edit: 'Edit',
   more: 'More',
   /** `key` is empty when somebody took the shortcut away. */
   panelsHidden: (key: string) =>

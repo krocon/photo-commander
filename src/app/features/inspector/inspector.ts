@@ -4,12 +4,14 @@ import {
   computed,
   inject,
   linkedSignal,
+  signal,
   untracked,
 } from '@angular/core';
 import { ActionService } from '../../core/actions/action.service';
 import { describeFsError, FsError } from '../../core/errors/fs-error';
 import { ImagesApi } from '../../core/photos/images-api';
 import { PhotoEntry, PhotoInfo } from '../../core/photos/photos.models';
+import { DEFAULTS, SCHEMA } from '../../core/settings/settings.models';
 import { COLOR_LABELS, ColorLabel, EMPTY_TAGS, Rating } from '../../core/sidecar/sidecar.models';
 import { SIDECAR_TEXTS } from '../../core/sidecar/sidecar-texts';
 import { ActionButton } from '../../shared/action-button';
@@ -29,6 +31,11 @@ import { exposureLine, infoRows } from './info-rows';
 import { INSPECTOR_TEXTS } from './inspector-texts';
 import { PhotoInfoStore } from './photo-info.store';
 
+const WIDTH_KEY = 'layout.inspectorWidth';
+const { min: MIN_WIDTH, max: MAX_WIDTH } = SCHEMA[WIDTH_KEY] as { min: number; max: number };
+const STEP = 10;
+const LARGE_STEP = 50;
+
 const ACTIONS: readonly { id: string; icon: IconName }[] = [
   { id: 'photo.reveal', icon: 'reveal' },
   { id: 'photo.openExternal', icon: 'external' },
@@ -46,7 +53,11 @@ const ACTIONS: readonly { id: string; icon: IconName }[] = [
   templateUrl: './inspector.html',
   styleUrl: './inspector.css',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  host: { role: 'complementary', '[attr.aria-label]': 't.region' },
+  host: {
+    role: 'complementary',
+    '[attr.aria-label]': 't.region',
+    '[style.width.px]': 'width()',
+  },
 })
 export class Inspector {
   private readonly photos = inject(PhotosStore);
@@ -56,7 +67,7 @@ export class Inspector {
   private readonly images = inject(ImagesApi);
   private readonly store = inject(PhotoInfoStore);
   private readonly actions = inject(ActionService);
-  private readonly layout = inject(LayoutStore);
+  protected readonly layout = inject(LayoutStore);
   protected readonly viewer = inject(ViewerStore);
   protected readonly editor = inject(EditorStore);
   protected readonly t = INSPECTOR_TEXTS;
@@ -65,6 +76,12 @@ export class Inspector {
   protected readonly stars = [1, 2, 3, 4, 5] as const;
   protected readonly colorLabels = COLOR_LABELS;
   protected readonly writable = this.library.writable;
+  protected readonly minWidth = MIN_WIDTH;
+  protected readonly maxWidth = MAX_WIDTH;
+
+  private readonly draggedWidth = signal<number | null>(null);
+  protected readonly width = computed(() => this.draggedWidth() ?? this.layout.inspectorWidth());
+  private drag: { readonly x: number; readonly width: number } | null = null;
 
   protected readonly photo = this.photos.currentPhoto;
   protected readonly activeTab = computed<DockTab>(() =>
@@ -184,6 +201,52 @@ export class Inspector {
 
   private targetIds(photo: PhotoEntry): string[] {
     return this.viewer.open() ? [photo.id] : this.selection.effectiveTargetIds(photo.id);
+  }
+
+  protected onSplitterKey(e: KeyboardEvent): void {
+    const step = e.shiftKey ? LARGE_STEP : STEP;
+    // Left edge of right-hand dock: ArrowLeft widens, ArrowRight narrows.
+    const to = {
+      ArrowLeft: this.width() + step,
+      ArrowRight: this.width() - step,
+      Home: MIN_WIDTH,
+      End: MAX_WIDTH,
+    }[e.key];
+    if (to === undefined || e.altKey || e.ctrlKey || e.metaKey) return;
+    this.layout.setInspectorWidth(to);
+    e.preventDefault();
+    e.stopPropagation();
+  }
+
+  protected onSplitterDown(e: PointerEvent): void {
+    if (e.button !== 0) return;
+    (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
+    this.drag = { x: e.clientX, width: this.width() };
+  }
+
+  protected onSplitterMove(e: PointerEvent): void {
+    if (!this.drag) return;
+    const width = this.drag.width + (this.drag.x - e.clientX);
+    this.draggedWidth.set(Math.round(Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, width))));
+  }
+
+  protected onSplitterUp(): void {
+    const width = this.draggedWidth();
+    if (width !== null) this.layout.setInspectorWidth(width);
+    this.endSplitterDrag();
+  }
+
+  protected endSplitterDrag(): void {
+    this.drag = null;
+    this.draggedWidth.set(null);
+  }
+
+  protected resetWidth(): void {
+    this.layout.setInspectorWidth(DEFAULTS[WIDTH_KEY]);
+  }
+
+  protected toggleHistogram(): void {
+    this.layout.toggleInspectorHistogram();
   }
 
   protected close(): void {

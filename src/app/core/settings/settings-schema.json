@@ -98,6 +98,18 @@
     "default": 240,
     "scope": "device"
   },
+  "layout.inspectorWidth": {
+    "type": "int",
+    "min": 280,
+    "max": 480,
+    "default": 320,
+    "scope": "device"
+  },
+  "layout.inspectorHistogram": {
+    "type": "bool",
+    "default": true,
+    "scope": "device"
+  },
   "viewer.filmstrip": {
     "type": "bool",
     "default": false,
@@ -118,6 +130,11 @@
     "type": "enum",
     "values": ["3", "5", "10"],
     "default": "5",
+    "scope": "device"
+  },
+  "editor.soloSections": {
+    "type": "bool",
+    "default": false,
     "scope": "device"
   },
   "editor.defaultExportFormat": {

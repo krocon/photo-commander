@@ -1050,14 +1050,20 @@ export class FakeSidecarApi extends SidecarApi {
           ops: [
             {
               id: 'sub_1',
+              op: 'exposure',
+              enabled: true,
+              params: { ev: Math.round(0.29 * scale * 100) / 100 },
+            },
+            {
+              id: 'sub_2',
               op: 'neutralize',
               enabled: true,
               params: {
-                yellowReduce: Math.min(100, Math.round(35 * scale)),
-                redReduce: 0,
-                floorB: 0.035,
-                warmthPreserve: 40,
-                lift: Math.min(100, Math.round(15 * scale)),
+                yellowReduce: Math.min(100, Math.round(65 * scale)),
+                redReduce: Math.min(100, Math.round(20 * scale)),
+                floorB: 0.02,
+                warmthPreserve: 20,
+                lift: Math.min(100, Math.round(45 * scale)),
               },
             },
           ],
@@ -1466,14 +1472,20 @@ export class FakeSidecarApi extends SidecarApi {
         ops: [
           {
             id: 'sub_1',
+            op: 'exposure',
+            enabled: true,
+            params: { ev: 0.29 },
+          },
+          {
+            id: 'sub_2',
             op: 'neutralize',
             enabled: true,
             params: {
-              yellowReduce: 35,
-              redReduce: 0,
-              floorB: 0.035,
-              warmthPreserve: 40,
-              lift: 15,
+              yellowReduce: 65,
+              redReduce: 20,
+              floorB: 0.02,
+              warmthPreserve: 20,
+              lift: 45,
             },
           },
         ],

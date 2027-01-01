@@ -34,12 +34,15 @@ export interface SettingsValues {
   'layout.sidebar': boolean;
   'layout.inspector': boolean;
   'layout.sidebarWidth': number;
+  'layout.inspectorWidth': number;
+  'layout.inspectorHistogram': boolean;
   'viewer.filmstrip': boolean;
   'viewer.pinToolbar': boolean;
   /** What `Space` does in the large view (E7). */
   'viewer.space': 'slideshow' | 'next';
   /** Seconds per photo of the slide show. */
   'viewer.interval': '3' | '5' | '10';
+  'editor.soloSections': boolean;
   'editor.defaultExportFormat': 'jpeg' | 'png' | 'webp' | 'tiff';
   'editor.defaultExportQuality': number;
   'editor.defaultExportSubfolder': string;

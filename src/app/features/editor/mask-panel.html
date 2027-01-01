@@ -390,11 +390,11 @@
               <label
                 for="pc-mask-yellow"
                 [title]="t.doubleClickReset"
-                (dblclick)="resetNeutralize('yellowReduce', 35)"
+                (dblclick)="resetTeethYellow()"
               >
                 {{ t.maskTeethYellow }}
               </label>
-              <span class="val" (dblclick)="resetNeutralize('yellowReduce', 35)">
+              <span class="val" (dblclick)="resetTeethYellow()">
                 {{ t.percentInt(np.yellowReduce) }}
               </span>
             </div>
@@ -409,21 +409,17 @@
               (pointerdown)="editor.beginGesture()"
               (pointerup)="editor.commitGesture()"
               (pointercancel)="editor.commitGesture()"
-              (input)="onNeutralizeInput('yellowReduce', $event)"
-              (dblclick)="resetNeutralize('yellowReduce', 35)"
+              (input)="onTeethYellowInput($event)"
+              (dblclick)="resetTeethYellow()"
             />
           </div>
 
           <div class="slider-row">
             <div class="slider-meta">
-              <label
-                for="pc-mask-lift"
-                [title]="t.doubleClickReset"
-                (dblclick)="resetNeutralize('lift', 15)"
-              >
+              <label for="pc-mask-lift" [title]="t.doubleClickReset" (dblclick)="resetTeethLift()">
                 {{ t.maskTeethLift }}
               </label>
-              <span class="val" (dblclick)="resetNeutralize('lift', 15)">
+              <span class="val" (dblclick)="resetTeethLift()">
                 {{ t.signedInt(np.lift) }}
               </span>
             </div>
@@ -438,8 +434,8 @@
               (pointerdown)="editor.beginGesture()"
               (pointerup)="editor.commitGesture()"
               (pointercancel)="editor.commitGesture()"
-              (input)="onNeutralizeInput('lift', $event)"
-              (dblclick)="resetNeutralize('lift', 15)"
+              (input)="onTeethLiftInput($event)"
+              (dblclick)="resetTeethLift()"
             />
           </div>
 
@@ -448,11 +444,11 @@
               <label
                 for="pc-mask-warmth"
                 [title]="t.doubleClickReset"
-                (dblclick)="resetNeutralize('warmthPreserve', 40)"
+                (dblclick)="resetNeutralize('warmthPreserve', 20)"
               >
                 {{ t.maskTeethWarmth }}
               </label>
-              <span class="val" (dblclick)="resetNeutralize('warmthPreserve', 40)">
+              <span class="val" (dblclick)="resetNeutralize('warmthPreserve', 20)">
                 {{ t.percentInt(np.warmthPreserve) }}
               </span>
             </div>
@@ -468,7 +464,7 @@
               (pointerup)="editor.commitGesture()"
               (pointercancel)="editor.commitGesture()"
               (input)="onNeutralizeInput('warmthPreserve', $event)"
-              (dblclick)="resetNeutralize('warmthPreserve', 40)"
+              (dblclick)="resetNeutralize('warmthPreserve', 20)"
             />
           </div>
         </div>

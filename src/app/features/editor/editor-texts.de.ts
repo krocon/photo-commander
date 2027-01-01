@@ -9,6 +9,18 @@ export const EDITOR_TEXTS_DE: Translation<EditorTextsEn> = {
   tabActions: 'Aktionen',
   tabActionsCount: (n) => `Aktionen (${num(n)})`,
 
+  editSubTabsLabel: 'Bearbeitungs-Bereiche',
+  subTabBasic: 'Basis',
+  subTabPortrait: 'Porträt',
+  subTabRetouch: 'Retusche',
+  subTabMasks: 'Masken',
+  soloMode: 'Solo',
+  soloModeHint: 'Solo-Modus: immer nur eine Sektion geöffnet halten',
+  sectionActiveHint: 'Hat aktive Bearbeitungen',
+  copyOpsShort: 'Kopieren',
+  presetsShort: 'Presets',
+  exportShort: 'Export',
+
   readOnlyNotice: 'Nur-Lese-Modus – Bearbeitungen können nicht gespeichert werden.',
   saving: 'Speichere …',
   saved: 'Gespeichert',

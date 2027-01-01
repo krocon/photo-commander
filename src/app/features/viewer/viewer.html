@@ -114,15 +114,20 @@
           <app-action-icon action="photo.openExternal" icon="external" />
         </div>
         <div class="set">
-          <app-action-icon action="editor.toggle" icon="develop" />
           <app-action-icon action="view.inspector" icon="info" />
           <app-action-icon action="view.fullscreen" icon="fullscreen" />
         </div>
       </div>
-      <button type="button" class="btn close-btn" appAction="viewer.close">
-        <app-icon name="close" [size]="15" />
-        <span>{{ t.close }}</span>
-      </button>
+      <div class="bar-end">
+        <button type="button" class="btn edit-btn" appAction="editor.toggle">
+          <app-icon name="develop" [size]="15" />
+          <span>{{ t.edit }}</span>
+        </button>
+        <button type="button" class="btn close-btn" appAction="viewer.close">
+          <app-icon name="close" [size]="15" />
+          <span>{{ t.close }}</span>
+        </button>
+      </div>
     </div>
   }
   <app-viewer-stage (tapped)="tapped()" (contextmenu)="onContextMenu($event)" />

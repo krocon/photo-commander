@@ -71,6 +71,7 @@ const photo = make('global', 'photo');
 const grid = make('grid', 'photos');
 const tree = make('tree', 'tree');
 const viewer = make('viewer', 'viewer');
+const editorGlobal = make('global', 'editor');
 const editor = make('viewer', 'editor');
 const quiet = { palette: false };
 const move = { repeat: true, palette: false };
@@ -202,7 +203,7 @@ export const ACTIONS: readonly ActionDef[] = [
   viewer('viewer.menu', 'Context menu', quiet),
   viewer('viewer.close', 'Back to the grid'),
   // editor (E28–E31, E35–E38, E43, E45, E46)
-  editor('editor.toggle', 'Edit photo'),
+  editorGlobal('editor.toggle', 'Edit photo'),
   editor('editor.portrait', 'Portrait studio'),
   editor('editor.autoHeadshot', 'Auto headshot framing'),
   editor('editor.colorGrading', 'Color grading'),

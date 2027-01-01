@@ -7,6 +7,7 @@ import {
   inject,
   Injector,
   signal,
+  viewChild,
 } from '@angular/core';
 import { ActionService } from '../../core/actions/action.service';
 import { HOST } from '../../core/backend/host';
@@ -24,20 +25,24 @@ import {
 import { SettingsStore } from '../../core/settings/settings.store';
 import { DialogService } from '../../shared/dialog/dialog.service';
 import { Modal } from '../../shared/dialog/modal';
+import { Icon } from '../../shared/icon';
 import { LibraryStore } from '../library/library.store';
 import { scopeOf, Section, SECTION_KEYS, SECTIONS, ShownKey } from './settings-rows';
 import { SETTINGS_TEXTS } from './settings-texts';
 
 const CACHES = ['thumbs', 'previews'] as const;
 type Cache = (typeof CACHES)[number];
+export type SettingsCategory = Section | 'data';
+
+const CATEGORIES: readonly SettingsCategory[] = [...SECTIONS, 'data'];
 
 /**
- * Settings, all on one page. Every change is in force at once, the store writes it a moment
- * later. From comic-commander-tauri `features/settings/settings-dialog.ts`.
+ * Wide, categorized & searchable settings dialog. Every change takes effect immediately and is
+ * persisted debounced by {@link SettingsStore}.
  */
 @Component({
   selector: 'app-settings-dialog',
-  imports: [Modal],
+  imports: [Icon, Modal],
   templateUrl: './settings-dialog.html',
   styleUrl: './settings-dialog.css',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -49,16 +54,29 @@ export class SettingsDialog {
   private readonly library = inject(LibraryStore);
   private readonly injector = inject(Injector);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
+  private readonly searchField = viewChild<ElementRef<HTMLInputElement>>('searchField');
   protected readonly web = inject(HOST) === 'web';
   protected readonly actions = inject(ActionService);
   protected readonly transfer = ['app.exportSettings', 'app.importSettings'] as const;
   protected readonly t = SETTINGS_TEXTS;
   protected readonly caches = CACHES;
+  protected readonly categories = CATEGORIES;
   protected readonly sections = SECTIONS.map((id) => ({
     id,
     scope: scopeOf(id),
     rows: SECTION_KEYS[id].map((key: ShownKey) => ({ key, spec: SCHEMA[key] })),
   }));
+
+  /** Active left-sidebar category (used whenever no search query is active). */
+  protected readonly activeCategory = signal<SettingsCategory>('general');
+  /** Live search query across all settings labels, hints, options and categories. */
+  protected readonly query = signal('');
+
+  /** Normalized multi-word query tokens. */
+  protected readonly queryTerms = computed(() =>
+    this.query().trim().normalize('NFC').toLocaleLowerCase().split(/\s+/).filter(Boolean),
+  );
+  protected readonly searching = computed(() => this.queryTerms().length > 0);
 
   /** For the live region: what a button just did. */
   protected readonly message = signal('');
@@ -77,11 +95,152 @@ export class SettingsDialog {
     ];
   });
 
+  /** Total matching items across all sections while searching. */
+  protected readonly searchMatchCount = computed(() => {
+    const terms = this.queryTerms();
+    if (terms.length === 0) return 0;
+    let count = 0;
+    for (const s of this.sections) {
+      for (const r of s.rows) {
+        if (this.rowMatches(s.id, r.key)) count++;
+      }
+      if (s.id === 'cache') {
+        for (const c of this.caches) {
+          if (this.cacheMatches(c)) count++;
+        }
+      }
+    }
+    if (this.transferMatches()) count++;
+    if (this.readOnlyMatches()) count++;
+    return count;
+  });
+
   constructor() {
     this.api.cacheUsage().then(
       (usage) => this.usage.set(usage),
       (e) => this.cacheError.set(`${this.t.usageFailed} ${describeFsError(toFsError(e))}`),
     );
+  }
+
+  // --- categories & search
+
+  protected categoryLabel(id: SettingsCategory): string {
+    return id === 'data' ? this.t.dataCategory : this.t.sections[id];
+  }
+
+  protected categoryChanged(id: SettingsCategory): boolean {
+    return id !== 'data' && this.changed(id);
+  }
+
+  protected selectCategory(id: SettingsCategory): void {
+    this.activeCategory.set(id);
+    if (this.query()) this.query.set('');
+  }
+
+  protected onCategoryKey(e: KeyboardEvent, index: number): void {
+    if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    const last = this.categories.length - 1;
+    const next = {
+      ArrowUp: index === 0 ? last : index - 1,
+      ArrowDown: index === last ? 0 : index + 1,
+      ArrowLeft: index === 0 ? last : index - 1,
+      ArrowRight: index === last ? 0 : index + 1,
+      Home: 0,
+      End: last,
+    }[e.key];
+    if (next === undefined) return;
+    e.preventDefault();
+    e.stopPropagation();
+    this.selectCategory(this.categories[next]);
+    const list = (e.currentTarget as HTMLElement).parentElement;
+    list?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[next]?.focus();
+  }
+
+  protected onSearchInput(e: Event): void {
+    this.query.set((e.target as HTMLInputElement).value);
+  }
+
+  protected onSearchKey(e: KeyboardEvent): void {
+    if (e.key !== 'Escape' || !this.query()) return;
+    // First Esc clears the search query; second Esc closes the modal.
+    e.preventDefault();
+    e.stopPropagation();
+    this.query.set('');
+  }
+
+  protected clearSearch(): void {
+    this.query.set('');
+    this.searchField()?.nativeElement.focus();
+  }
+
+  protected sectionMatches(id: Section): boolean {
+    if (!this.searching()) return true;
+    const sec = this.sections.find((s) => s.id === id);
+    if (!sec) return false;
+    if (sec.rows.some((r) => this.rowMatches(id, r.key))) return true;
+    return id === 'cache' && this.caches.some((c) => this.cacheMatches(c));
+  }
+
+  protected dataMatches(): boolean {
+    if (!this.searching()) return true;
+    return this.transferMatches() || this.readOnlyMatches();
+  }
+
+  protected categoryHasMatches(id: SettingsCategory): boolean {
+    return id === 'data' ? this.dataMatches() : this.sectionMatches(id);
+  }
+
+  protected sectionVisible(id: Section): boolean {
+    return this.searching() ? this.sectionMatches(id) : this.activeCategory() === id;
+  }
+
+  protected dataVisible(): boolean {
+    return this.searching() ? this.dataMatches() : this.activeCategory() === 'data';
+  }
+
+  protected rowMatches(section: Section, key: ShownKey): boolean {
+    const terms = this.queryTerms();
+    if (terms.length === 0) return true;
+    const spec = SCHEMA[key];
+    const parts: string[] = [this.t.sections[section], this.t.labels[key], this.hint(key)];
+    if (spec.type === 'enum') {
+      for (const v of spec.values) parts.push(this.option(key, v));
+    }
+    return this.matchesTerms(parts, terms);
+  }
+
+  protected cacheMatches(cache: Cache): boolean {
+    const terms = this.queryTerms();
+    if (terms.length === 0) return true;
+    return this.matchesTerms(
+      [this.t.sections.cache, this.t.clear[cache], this.t.clearQuestion[cache]],
+      terms,
+    );
+  }
+
+  protected transferMatches(): boolean {
+    const terms = this.queryTerms();
+    if (terms.length === 0) return true;
+    return this.matchesTerms(
+      [
+        this.t.dataCategory,
+        this.t.transfer.title,
+        this.t.transfer.intro,
+        ...this.transfer.map((id) => this.actions.def(id)?.label ?? ''),
+      ],
+      terms,
+    );
+  }
+
+  protected readOnlyMatches(): boolean {
+    const terms = this.queryTerms();
+    if (terms.length === 0) return true;
+    return this.matchesTerms([this.t.dataCategory, this.t.readOnlyTitle, this.t.readOnly], terms);
+  }
+
+  private matchesTerms(parts: readonly string[], terms: readonly string[]): boolean {
+    const haystack = parts.join(' ').normalize('NFC').toLocaleLowerCase();
+    return terms.every((term) => haystack.includes(term));
   }
 
   // --- rows
@@ -213,7 +372,7 @@ export class SettingsDialog {
   protected dismiss(): void {
     this.store.dismissWarnings();
     // the button is gone, the keyboard must stay in the dialog
-    this.focus('.section select');
+    this.focus('.search-input');
   }
 
   private describe(w: SettingsWarning): string {

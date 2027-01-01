@@ -103,6 +103,18 @@ export class ViewActions {
         enabled: () => photos.visible().length > 0,
         checked: viewer.open,
       },
+      'editor.toggle': {
+        run: () => {
+          if (!viewer.open()) {
+            if (!viewer.show()) return;
+            this.editor.openEditor('edit');
+            return;
+          }
+          this.editor.toggleEditor();
+        },
+        enabled: () => viewer.open() || photos.visible().length > 0,
+        checked: () => viewer.open() && this.editor.active() && layout.inspector(),
+      },
       'view.fullscreen': {
         run: () => fullscreen.toggle(),
         enabled: () => fullscreen.supported,

@@ -75,6 +75,7 @@ const PAIRS: readonly (readonly [text: string, ground: string, min: number])[] =
   ['--pc-overlay-yellow', '--color-badge-bg', 3],
   ['--pc-overlay-green', '--color-badge-bg', 3],
   ['--pc-overlay-blue', '--color-badge-bg', 3],
+  ['--color-viewer-bg', '--pc-overlay-blue', 4.5],
   ['--pc-selected-ring', '--color-grid-bg', 3],
   ['--pc-selected-ring', '--color-tile', 3],
   ['--color-accent-text', '--pc-selected-ring', 4.5],

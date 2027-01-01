@@ -168,7 +168,7 @@ export class Viewer {
   // ---- actions ----------------------------------------------------------------------------
 
   private handlers(): Record<string, ActionHandler> {
-    const { viewer, editor, layout, photos, settings } = this;
+    const { viewer, editor, photos, settings } = this;
     const forward = () => photos.photoIndex() < this.count() - 1;
     const back = () => photos.photoIndex() > 0;
     const next = { run: () => void photos.step(1), enabled: forward };
@@ -240,10 +240,6 @@ export class Viewer {
       'viewer.slideshow': slideshow,
       'viewer.menu': { run: () => this.menuAtCentre() },
       'viewer.close': { run: () => viewer.close() },
-      'editor.toggle': {
-        run: () => editor.toggleEditor(),
-        checked: () => editor.active() && layout.inspector(),
-      },
       'editor.portrait': {
         run: () => editor.openPortraitSection(),
         checked: () => editor.active() && editor.portraitSectionOpen(),

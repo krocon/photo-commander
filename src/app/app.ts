@@ -54,6 +54,7 @@ const WHILE_VIEWING = new Set([
   'view.inspector',
   'view.focusMode',
   'photos.compareSelected',
+  'editor.toggle',
 ]);
 
 @Component({
@@ -124,7 +125,8 @@ export class App {
         WHILE_VIEWING.has(def.id) ||
         def.group === 'app' ||
         def.group === 'photo' ||
-        def.group === 'tagging'
+        def.group === 'tagging' ||
+        def.group === 'editor'
       );
     });
     inject(ViewActions).register();

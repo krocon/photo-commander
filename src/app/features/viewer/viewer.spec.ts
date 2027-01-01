@@ -695,6 +695,26 @@ describe('Viewer: toolbar, filmstrip, focus', () => {
     expect(notices.spoken()).toBe('IMG_0003.jpg, 3 of 6');
   });
 
+  it('shows a prominent labeled Edit button beside Close that toggles the editor state', async () => {
+    const { el } = await setup();
+    const editBtn = el.querySelector<HTMLButtonElement>('.bar-end .edit-btn');
+    const closeBtn = el.querySelector<HTMLButtonElement>('.bar-end .close-btn');
+    expect(editBtn).not.toBeNull();
+    expect(closeBtn).not.toBeNull();
+    expect(editBtn!.nextElementSibling).toBe(closeBtn);
+    expect(editBtn!.textContent?.trim()).toBe('Edit');
+    expect(editBtn!.getAttribute('aria-label')).toContain('Edit');
+    expect(editBtn!.getAttribute('aria-pressed')).toBe('false');
+
+    editBtn!.click();
+    TestBed.tick();
+    expect(editBtn!.getAttribute('aria-pressed')).toBe('true');
+
+    editBtn!.click();
+    await pass(0);
+    expect(editBtn!.getAttribute('aria-pressed')).toBe('false');
+  });
+
   it('shows interactive tagging controls in the toolbar when writable and read-only badges otherwise', async () => {
     const { api, el, store } = await setup(photos(3), undefined, 'desktop');
     const library = TestBed.inject(LibraryStore);

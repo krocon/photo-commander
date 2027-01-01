@@ -33,10 +33,12 @@ pub const DETECT_MAX_SIDE: u32 = 1600;
 /// Maximum number of explicit click seeds accepted in one request (Design 009 §6.4).
 pub const MAX_SEED_POINTS: usize = 16;
 
-/// Default subtle teeth whitening slider values (Design 009 §2 E36).
-pub const DEFAULT_TEETH_YELLOW_REDUCE: f32 = 35.0;
-pub const DEFAULT_TEETH_LIFT: f32 = 15.0;
-pub const DEFAULT_TEETH_WARMTH_PRESERVE: f32 = 40.0;
+/// Default teeth whitening slider values (Design 009 §2 E36, tuned for visible natural whitening).
+pub const DEFAULT_TEETH_YELLOW_REDUCE: f32 = 65.0;
+pub const DEFAULT_TEETH_RED_REDUCE: f32 = 20.0;
+pub const DEFAULT_TEETH_LIFT: f32 = 45.0;
+pub const DEFAULT_TEETH_WARMTH_PRESERVE: f32 = 20.0;
+pub const DEFAULT_TEETH_EXPOSURE: f32 = 0.29;
 
 /// Runs portrait mask detection on `img` (`<= 1600 px`, after any `opsBefore`).
 ///
@@ -359,8 +361,8 @@ pub fn build_suggested_teeth_op(regions: &[DetectedMaskRegion]) -> Option<EditOp
     // Combine range gates conservatively across detected mouths (widest l.min..l.max and a.max)
     // and average floorB weighted by confidence so group photos stay natural.
     let mut l_min = f32::INFINITY;
-    let mut l_max = 0.94f32;
-    let mut l_feather = 0.08f32;
+    let mut l_max = 0.97f32;
+    let mut l_feather = 0.06f32;
     let mut a_max = f32::NEG_INFINITY;
     let mut a_feather = 0.025f32;
     let mut floor_sum = 0.0f32;
@@ -397,14 +399,14 @@ pub fn build_suggested_teeth_op(regions: &[DetectedMaskRegion]) -> Option<EditOp
         0.24
     };
     let l_max = round4(l_max.clamp(l_min, 0.98));
-    let l_feather = round4(l_feather.clamp(0.05, 0.12));
+    let l_feather = round4(l_feather.clamp(0.04, 0.08));
     let a_max = if a_max.is_finite() {
         round4(a_max.clamp(-0.20, 0.25))
     } else {
         0.072
     };
     let a_feather = round4(a_feather.clamp(0.01, 0.08));
-    let floor_b = round4((floor_sum / weight_sum.max(1e-6)).clamp(0.0, 0.08));
+    let floor_b = round4((floor_sum / weight_sum.max(1e-6)).clamp(0.0, 0.045));
 
     let op = EditOp {
         id: "op_teeth_1".into(),
@@ -425,11 +427,19 @@ pub fn build_suggested_teeth_op(regions: &[DetectedMaskRegion]) -> Option<EditOp
             "ops": [
                 {
                     "id": "sub_1",
+                    "op": "exposure",
+                    "enabled": true,
+                    "params": {
+                        "ev": DEFAULT_TEETH_EXPOSURE
+                    }
+                },
+                {
+                    "id": "sub_2",
                     "op": "neutralize",
                     "enabled": true,
                     "params": {
                         "yellowReduce": DEFAULT_TEETH_YELLOW_REDUCE,
-                        "redReduce": 0,
+                        "redReduce": DEFAULT_TEETH_RED_REDUCE,
                         "floorB": floor_b,
                         "warmthPreserve": DEFAULT_TEETH_WARMTH_PRESERVE,
                         "lift": DEFAULT_TEETH_LIFT

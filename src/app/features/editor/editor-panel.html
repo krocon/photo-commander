@@ -38,13 +38,23 @@
   <div class="bar-group">
     <button
       type="button"
+      class="btn quiet solo-btn"
+      [attr.aria-pressed]="editor.soloSections()"
+      [attr.aria-label]="t.soloModeHint"
+      [title]="t.soloModeHint"
+      (click)="editor.toggleSoloSections()"
+    >
+      <span>{{ t.soloMode }}</span>
+    </button>
+    <button
+      type="button"
       class="btn quiet"
       [disabled]="!editor.canUndo()"
       [attr.aria-label]="t.undo"
       [title]="t.undo"
       (click)="editor.undo()"
     >
-      <app-icon name="undo" [size]="16" />
+      <app-icon name="undo" [size]="15" />
     </button>
     <button
       type="button"
@@ -54,7 +64,7 @@
       [title]="t.redo"
       (click)="editor.redo()"
     >
-      <app-icon name="redo" [size]="16" />
+      <app-icon name="redo" [size]="15" />
     </button>
     <button
       type="button"
@@ -64,9 +74,30 @@
       [title]="t.resetAll"
       (click)="editor.resetAll()"
     >
-      <app-icon name="reset" [size]="16" />
+      <app-icon name="reset" [size]="15" />
     </button>
   </div>
+</div>
+
+<!-- 4 compact thematic sub-tabs with active-edit dots -->
+<div class="sub-tabs" role="tablist" [attr.aria-label]="t.editSubTabsLabel">
+  @for (tab of subTabs; track tab.id; let idx = $index) {
+    <button
+      type="button"
+      role="tab"
+      class="sub-tab"
+      [id]="'pc-ed-subtab-' + tab.id"
+      [attr.tabindex]="editor.editSubTab() === tab.id ? 0 : -1"
+      [attr.aria-selected]="editor.editSubTab() === tab.id"
+      (click)="selectSubTab(tab.id)"
+      (keydown)="onSubTabKey($event, idx)"
+    >
+      <span class="sub-tab-label">{{ t[tab.labelKey] }}</span>
+      @if (subTabActive()[tab.id]) {
+        <span class="active-dot" [attr.title]="t.sectionActiveHint" aria-hidden="true"></span>
+      }
+    </button>
+  }
 </div>
 
 @if (editor.saveError(); as err) {
@@ -75,1003 +106,1086 @@
   <p class="save-state">{{ t.saving }}</p>
 }
 
-<!-- Portrait Studio (Shift+P, E45, A78, Design 010 M6) -->
-<section class="group">
-  <button
-    type="button"
-    class="group-head"
-    [attr.aria-expanded]="editor.portraitSectionOpen()"
-    (click)="editor.portraitSectionOpen.set(!editor.portraitSectionOpen())"
-  >
-    <app-icon [name]="editor.portraitSectionOpen() ? 'expanded' : 'collapsed'" [size]="14" />
-    <span>{{ t.sectionPortrait }}</span>
-  </button>
-  @if (editor.portraitSectionOpen()) {
-    <div class="group-body">
-      <app-portrait-panel />
-    </div>
-  }
-</section>
-
-<!-- Background & Portrait Bokeh (A86) -->
-<section class="group">
-  <button
-    type="button"
-    class="group-head"
-    [attr.aria-expanded]="editor.bokehSectionOpen()"
-    (click)="editor.bokehSectionOpen.set(!editor.bokehSectionOpen())"
-  >
-    <app-icon [name]="editor.bokehSectionOpen() ? 'expanded' : 'collapsed'" [size]="14" />
-    <span>{{ t.sectionPortraitBokeh }}</span>
-  </button>
-  @if (editor.bokehSectionOpen()) {
-    <div class="group-body">
-      <div class="spot-actions">
+<div
+  class="panel-scroll"
+  role="tabpanel"
+  [attr.aria-labelledby]="'pc-ed-subtab-' + editor.editSubTab()"
+>
+  @switch (editor.editSubTab()) {
+    @case ('basic') {
+      <!-- Light -->
+      <section class="group">
         <button
           type="button"
-          class="btn"
-          [class.primary]="!editor.activeBokehOp()"
-          [disabled]="!editor.writable() || editor.bokehBusy()"
-          (click)="editor.separateBackground()"
+          class="group-head"
+          [attr.aria-expanded]="openLight()"
+          (click)="toggleBasicSection('light')"
         >
-          <app-icon name="sparkle" [size]="14" />
-          <span>{{ editor.bokehBusy() ? t.maskDetecting : t.bokehSeparate }}</span>
+          <app-icon [name]="openLight() ? 'expanded' : 'collapsed'" [size]="13" />
+          <span>{{ t.sectionLight }}</span>
+          @if (hasLight()) {
+            <span class="active-dot" [attr.title]="t.sectionActiveHint" aria-hidden="true"></span>
+          }
         </button>
-        @if (editor.activeBokehOp()) {
-          <button
-            type="button"
-            class="btn quiet"
-            [disabled]="!editor.writable()"
-            (click)="editor.removePortraitBokeh()"
-          >
-            {{ t.bokehRemove }}
-          </button>
+        @if (openLight()) {
+          <div class="group-body">
+            <div class="slider-grid">
+              @for (s of lightSliders; track s.op + s.paramKey) {
+                @let val = sliderValue(s);
+                <div class="slider-row">
+                  <div class="slider-meta">
+                    <label
+                      [for]="'pc-ed-' + s.op + '-' + s.paramKey"
+                      [title]="t.doubleClickReset"
+                      (dblclick)="resetSlider(s)"
+                    >
+                      {{ t[s.labelKey] }}
+                    </label>
+                    <span class="val" (dblclick)="resetSlider(s)">{{ formatSlider(s, val) }}</span>
+                  </div>
+                  <input
+                    type="range"
+                    [id]="'pc-ed-' + s.op + '-' + s.paramKey"
+                    [min]="s.min"
+                    [max]="s.max"
+                    [step]="s.step"
+                    [value]="val"
+                    [disabled]="!editor.writable()"
+                    (pointerdown)="editor.beginGesture()"
+                    (pointerup)="editor.commitGesture()"
+                    (pointercancel)="editor.commitGesture()"
+                    (input)="onSliderInput(s, $event)"
+                    (dblclick)="resetSlider(s)"
+                  />
+                </div>
+              }
+            </div>
+          </div>
         }
-      </div>
+      </section>
 
-      @if (editor.activeBokehOp()) {
-        <div class="slider-row">
-          <div class="slider-meta">
-            <label
-              for="pc-ed-bokeh-blur"
-              [title]="t.doubleClickReset"
-              (dblclick)="editor.updatePortraitBokeh({ blur: 0 })"
-            >
-              {{ t.bokehBlur }}
-            </label>
-            <span class="val">{{ t.percentInt(editor.bokehParams().blur) }}</span>
-          </div>
-          <input
-            id="pc-ed-bokeh-blur"
-            type="range"
-            min="0"
-            max="100"
-            step="1"
-            [value]="editor.bokehParams().blur"
-            [disabled]="!editor.writable()"
-            (pointerdown)="editor.beginGesture()"
-            (pointerup)="editor.commitGesture()"
-            (pointercancel)="editor.commitGesture()"
-            (input)="onBokehSlider('blur', $event)"
-            (dblclick)="editor.updatePortraitBokeh({ blur: 0 })"
-          />
-        </div>
-
-        <div class="slider-row">
-          <div class="slider-meta">
-            <label
-              for="pc-ed-bokeh-radius"
-              [title]="t.doubleClickReset"
-              (dblclick)="editor.updatePortraitBokeh({ radius: 3 })"
-            >
-              {{ t.bokehRadius }}
-            </label>
-            <span class="val">{{ t.radiusPx(editor.bokehParams().radius) }}</span>
-          </div>
-          <input
-            id="pc-ed-bokeh-radius"
-            type="range"
-            min="0.5"
-            max="8"
-            step="0.1"
-            [value]="editor.bokehParams().radius"
-            [disabled]="!editor.writable()"
-            (pointerdown)="editor.beginGesture()"
-            (pointerup)="editor.commitGesture()"
-            (pointercancel)="editor.commitGesture()"
-            (input)="onBokehSlider('radius', $event)"
-            (dblclick)="editor.updatePortraitBokeh({ radius: 3 })"
-          />
-        </div>
-
-        <div class="slider-row">
-          <div class="slider-meta">
-            <label
-              for="pc-ed-bokeh-exp"
-              [title]="t.doubleClickReset"
-              (dblclick)="editor.updatePortraitBokeh({ bgExposure: 0 })"
-            >
-              {{ t.bokehBgExposure }}
-            </label>
-            <span class="val">{{ t.evValue(editor.bokehParams().bgExposure) }}</span>
-          </div>
-          <input
-            id="pc-ed-bokeh-exp"
-            type="range"
-            min="-2"
-            max="1"
-            step="0.05"
-            [value]="editor.bokehParams().bgExposure"
-            [disabled]="!editor.writable()"
-            (pointerdown)="editor.beginGesture()"
-            (pointerup)="editor.commitGesture()"
-            (pointercancel)="editor.commitGesture()"
-            (input)="onBokehSlider('bgExposure', $event)"
-            (dblclick)="editor.updatePortraitBokeh({ bgExposure: 0 })"
-          />
-        </div>
-
-        <div class="slider-row">
-          <div class="slider-meta">
-            <label
-              for="pc-ed-bokeh-sat"
-              [title]="t.doubleClickReset"
-              (dblclick)="editor.updatePortraitBokeh({ bgSaturation: 0 })"
-            >
-              {{ t.bokehBgSaturation }}
-            </label>
-            <span class="val">{{ t.signedInt(editor.bokehParams().bgSaturation) }}</span>
-          </div>
-          <input
-            id="pc-ed-bokeh-sat"
-            type="range"
-            min="-100"
-            max="100"
-            step="1"
-            [value]="editor.bokehParams().bgSaturation"
-            [disabled]="!editor.writable()"
-            (pointerdown)="editor.beginGesture()"
-            (pointerup)="editor.commitGesture()"
-            (pointercancel)="editor.commitGesture()"
-            (input)="onBokehSlider('bgSaturation', $event)"
-            (dblclick)="editor.updatePortraitBokeh({ bgSaturation: 0 })"
-          />
-        </div>
-
-        <div class="slider-row">
-          <div class="slider-meta">
-            <label
-              for="pc-ed-bokeh-feather"
-              [title]="t.doubleClickReset"
-              (dblclick)="editor.updatePortraitBokeh({ edgeFeather: 0.35 })"
-            >
-              {{ t.bokehEdgeFeather }}
-            </label>
-            <span class="val">{{ t.percentInt(editor.bokehParams().edgeFeather * 100) }}</span>
-          </div>
-          <input
-            id="pc-ed-bokeh-feather"
-            type="range"
-            min="0"
-            max="100"
-            step="1"
-            [value]="bokehFeatherPct()"
-            [disabled]="!editor.writable()"
-            (pointerdown)="editor.beginGesture()"
-            (pointerup)="editor.commitGesture()"
-            (pointercancel)="editor.commitGesture()"
-            (input)="onBokehSlider('edgeFeather', $event)"
-            (dblclick)="editor.updatePortraitBokeh({ edgeFeather: 0.35 })"
-          />
-        </div>
-      } @else {
-        <p class="spot-empty">{{ t.bokehEmpty }}</p>
-      }
-    </div>
-  }
-</section>
-
-<!-- Spot Heal (E43) -->
-<section class="group">
-  <button
-    type="button"
-    class="group-head"
-    [attr.aria-expanded]="editor.spotSectionOpen()"
-    (click)="editor.spotSectionOpen.set(!editor.spotSectionOpen())"
-  >
-    <app-icon [name]="editor.spotSectionOpen() ? 'expanded' : 'collapsed'" [size]="14" />
-    <span>{{ t.sectionSpotHeal }}</span>
-  </button>
-  @if (editor.spotSectionOpen()) {
-    <div class="group-body">
-      <div class="spot-actions">
+      <!-- Color -->
+      <section class="group">
         <button
           type="button"
-          class="btn"
-          [class.primary]="editor.spotHealMode()"
-          [attr.aria-pressed]="editor.spotHealMode()"
-          [disabled]="!editor.writable()"
-          (click)="editor.toggleSpotHeal()"
+          class="group-head"
+          [attr.aria-expanded]="openColor()"
+          (click)="toggleBasicSection('color')"
         >
-          <app-icon name="heal" [size]="14" />
-          <span>{{ editor.spotHealMode() ? t.spotToolDone : t.spotToolStart }}</span>
-        </button>
-        <button
-          type="button"
-          class="btn"
-          [disabled]="!editor.writable() || editor.spotDetecting()"
-          (click)="editor.scanBlemishesAuto()"
-        >
-          <app-icon name="sparkle" [size]="14" />
-          <span>{{ editor.spotDetecting() ? t.maskDetecting : t.spotAutoScan }}</span>
-        </button>
-      </div>
-
-      <div class="spot-mode-row">
-        <div class="segmented" role="group" [attr.aria-label]="t.sectionSpotHeal">
-          <button
-            type="button"
-            class="btn"
-            [attr.aria-pressed]="editor.spotMode() === 'heal'"
-            [disabled]="!editor.writable()"
-            (click)="editor.setSpotMode('heal')"
-          >
-            {{ t.spotModeHeal }}
-          </button>
-          <button
-            type="button"
-            class="btn"
-            [attr.aria-pressed]="editor.spotMode() === 'clone'"
-            [disabled]="!editor.writable()"
-            (click)="editor.setSpotMode('clone')"
-          >
-            {{ t.spotModeClone }}
-          </button>
-        </div>
-        <button
-          type="button"
-          class="btn quiet"
-          [attr.aria-pressed]="editor.spotPinsVisible()"
-          [disabled]="!editor.hasSpots() && !editor.spotHealMode()"
-          (click)="editor.toggleSpotPins()"
-        >
-          {{ t.spotPinsToggle }}
-        </button>
-      </div>
-
-      <div class="slider-row">
-        <div class="slider-meta">
-          <label for="pc-ed-spot-size">{{ t.spotSize }}</label>
-          <span class="val">{{ spotSizeUnits() }}</span>
-        </div>
-        <input
-          id="pc-ed-spot-size"
-          type="range"
-          min="2"
-          max="150"
-          step="1"
-          [value]="spotSizeUnits()"
-          [disabled]="!editor.writable()"
-          (pointerdown)="editor.beginGesture()"
-          (pointerup)="editor.commitGesture()"
-          (pointercancel)="editor.commitGesture()"
-          (input)="onSpotSizeInput($event)"
-        />
-      </div>
-
-      <div class="slider-row">
-        <div class="slider-meta">
-          <label for="pc-ed-spot-feather">{{ t.spotFeather }}</label>
-          <span class="val">{{ t.percentInt(spotFeatherPct()) }}</span>
-        </div>
-        <input
-          id="pc-ed-spot-feather"
-          type="range"
-          min="0"
-          max="100"
-          step="1"
-          [value]="spotFeatherPct()"
-          [disabled]="!editor.writable()"
-          (pointerdown)="editor.beginGesture()"
-          (pointerup)="editor.commitGesture()"
-          (pointercancel)="editor.commitGesture()"
-          (input)="onSpotFeatherInput($event)"
-        />
-      </div>
-
-      <div class="slider-row">
-        <div class="slider-meta">
-          <label for="pc-ed-spot-opacity">{{ t.spotOpacity }}</label>
-          <span class="val">{{ t.percentInt(editor.spotOpacity()) }}</span>
-        </div>
-        <input
-          id="pc-ed-spot-opacity"
-          type="range"
-          min="0"
-          max="100"
-          step="1"
-          [value]="editor.spotOpacity()"
-          [disabled]="!editor.writable()"
-          (pointerdown)="editor.beginGesture()"
-          (pointerup)="editor.commitGesture()"
-          (pointercancel)="editor.commitGesture()"
-          (input)="onSpotOpacityInput($event)"
-        />
-      </div>
-
-      @if (editor.hasSpots()) {
-        <div class="spot-list-head">
-          <span>{{ t.spotCount(editor.activeSpots().length) }}</span>
-          <button
-            type="button"
-            class="btn quiet"
-            [disabled]="!editor.writable()"
-            (click)="editor.clearAllSpots()"
-          >
-            {{ t.spotClearAll }}
-          </button>
-        </div>
-        <ul class="spot-list">
-          @for (sp of editor.activeSpots(); track sp.id; let i = $index) {
-            <li [class.selected]="editor.selectedSpotId() === sp.id">
-              <button type="button" class="spot-select" (click)="editor.selectSpot(sp.id)">
-                <span>{{ t.spotItemLabel(i + 1) }}</span>
-                <span class="spot-kind">{{
-                  sp.mode === 'clone' ? t.spotModeClone : t.spotModeHeal
-                }}</span>
-              </button>
-              <button
-                type="button"
-                class="btn quiet"
-                [attr.aria-pressed]="sp.enabled !== false"
-                [attr.aria-label]="sp.enabled !== false ? t.disableStep : t.enableStep"
-                [disabled]="!editor.writable()"
-                (click)="editor.toggleSpot(sp.id)"
-              >
-                <app-icon [name]="sp.enabled !== false ? 'eye' : 'eyeOff'" [size]="14" />
-              </button>
-              <button
-                type="button"
-                class="btn quiet"
-                [attr.aria-label]="t.spotDelete"
-                [disabled]="!editor.writable()"
-                (click)="editor.removeSpot(sp.id)"
-              >
-                <app-icon name="trash" [size]="14" />
-              </button>
-            </li>
+          <app-icon [name]="openColor() ? 'expanded' : 'collapsed'" [size]="13" />
+          <span>{{ t.sectionColor }}</span>
+          @if (hasColor()) {
+            <span class="active-dot" [attr.title]="t.sectionActiveHint" aria-hidden="true"></span>
           }
-        </ul>
-      } @else {
-        <p class="spot-empty">{{ t.spotEmpty }}</p>
-      }
-    </div>
-  }
-</section>
+        </button>
+        @if (openColor()) {
+          <div class="group-body">
+            <div class="slider-grid">
+              @for (s of colorSliders; track s.op + s.paramKey) {
+                @let val = sliderValue(s);
+                <div class="slider-row">
+                  <div class="slider-meta">
+                    <label
+                      [for]="'pc-ed-' + s.op + '-' + s.paramKey"
+                      [title]="t.doubleClickReset"
+                      (dblclick)="resetSlider(s)"
+                    >
+                      {{ t[s.labelKey] }}
+                    </label>
+                    <span class="val" (dblclick)="resetSlider(s)">{{ formatSlider(s, val) }}</span>
+                  </div>
+                  <input
+                    type="range"
+                    [id]="'pc-ed-' + s.op + '-' + s.paramKey"
+                    [min]="s.min"
+                    [max]="s.max"
+                    [step]="s.step"
+                    [value]="val"
+                    [disabled]="!editor.writable()"
+                    (pointerdown)="editor.beginGesture()"
+                    (pointerup)="editor.commitGesture()"
+                    (pointercancel)="editor.commitGesture()"
+                    (input)="onSliderInput(s, $event)"
+                    (dblclick)="resetSlider(s)"
+                  />
+                </div>
+              }
+            </div>
+            <label class="toggle-row">
+              <input
+                type="checkbox"
+                [checked]="monochromeActive()"
+                [disabled]="!editor.writable()"
+                (change)="editor.toggleMonochrome()"
+              />
+              <span>{{ t.monochrome }}</span>
+            </label>
+            @if (monochromeActive()) {
+              <div class="mono-mixer">
+                <div class="slider-row">
+                  <div class="slider-meta">
+                    <label
+                      for="pc-ed-mono-r"
+                      [title]="t.doubleClickReset"
+                      (dblclick)="resetMono('red')"
+                    >
+                      {{ t.monoRed }}
+                    </label>
+                    <span class="val">{{ t.signedInt(monoParams().red * 100) }}</span>
+                  </div>
+                  <input
+                    id="pc-ed-mono-r"
+                    type="range"
+                    min="-50"
+                    max="150"
+                    step="1"
+                    [value]="monoParams().red * 100"
+                    [disabled]="!editor.writable()"
+                    (pointerdown)="editor.beginGesture()"
+                    (pointerup)="editor.commitGesture()"
+                    (pointercancel)="editor.commitGesture()"
+                    (input)="onMonoInput('red', $event)"
+                    (dblclick)="resetMono('red')"
+                  />
+                </div>
+                <div class="slider-row">
+                  <div class="slider-meta">
+                    <label
+                      for="pc-ed-mono-g"
+                      [title]="t.doubleClickReset"
+                      (dblclick)="resetMono('green')"
+                    >
+                      {{ t.monoGreen }}
+                    </label>
+                    <span class="val">{{ t.signedInt(monoParams().green * 100) }}</span>
+                  </div>
+                  <input
+                    id="pc-ed-mono-g"
+                    type="range"
+                    min="-50"
+                    max="150"
+                    step="1"
+                    [value]="monoParams().green * 100"
+                    [disabled]="!editor.writable()"
+                    (pointerdown)="editor.beginGesture()"
+                    (pointerup)="editor.commitGesture()"
+                    (pointercancel)="editor.commitGesture()"
+                    (input)="onMonoInput('green', $event)"
+                    (dblclick)="resetMono('green')"
+                  />
+                </div>
+                <div class="slider-row">
+                  <div class="slider-meta">
+                    <label
+                      for="pc-ed-mono-b"
+                      [title]="t.doubleClickReset"
+                      (dblclick)="resetMono('blue')"
+                    >
+                      {{ t.monoBlue }}
+                    </label>
+                    <span class="val">{{ t.signedInt(monoParams().blue * 100) }}</span>
+                  </div>
+                  <input
+                    id="pc-ed-mono-b"
+                    type="range"
+                    min="-50"
+                    max="150"
+                    step="1"
+                    [value]="monoParams().blue * 100"
+                    [disabled]="!editor.writable()"
+                    (pointerdown)="editor.beginGesture()"
+                    (pointerup)="editor.commitGesture()"
+                    (pointercancel)="editor.commitGesture()"
+                    (input)="onMonoInput('blue', $event)"
+                    (dblclick)="resetMono('blue')"
+                  />
+                </div>
+              </div>
+            }
+          </div>
+        }
+      </section>
 
-<!-- Hair & Line Heal (`A80`, `E50`) -->
-<section class="group">
-  <button
-    type="button"
-    class="group-head"
-    [attr.aria-expanded]="editor.lineHealSectionOpen()"
-    (click)="editor.lineHealSectionOpen.set(!editor.lineHealSectionOpen())"
-  >
-    <app-icon [name]="editor.lineHealSectionOpen() ? 'expanded' : 'collapsed'" [size]="14" />
-    <span>{{ t.sectionLineHeal }}</span>
-  </button>
-  @if (editor.lineHealSectionOpen()) {
-    <div class="group-body">
-      <div class="spot-mode-row">
+      <!-- 3-Way Color Grading (`Shift+k`, `A85`, `E55`) -->
+      <section class="group">
         <button
           type="button"
-          class="btn"
-          [class.primary]="editor.lineHealMode()"
-          [attr.aria-pressed]="editor.lineHealMode()"
-          [disabled]="!editor.writable()"
-          (click)="editor.toggleLineHeal()"
+          class="group-head"
+          [attr.aria-expanded]="editor.colorGradingSectionOpen()"
+          (click)="toggleBasicSection('grading')"
         >
-          <app-icon name="heal" [size]="14" />
-          <span>{{ editor.lineHealMode() ? t.lineToolDone : t.lineToolStart }}</span>
-        </button>
-        <div class="segmented" role="group" [attr.aria-label]="t.sectionLineHeal">
-          <button
-            type="button"
-            class="btn"
-            [attr.aria-pressed]="editor.lineMode() === 'heal'"
-            [disabled]="!editor.writable()"
-            (click)="editor.setLineMode('heal')"
-          >
-            {{ t.spotModeHeal }}
-          </button>
-          <button
-            type="button"
-            class="btn"
-            [attr.aria-pressed]="editor.lineMode() === 'clone'"
-            [disabled]="!editor.writable()"
-            (click)="editor.setLineMode('clone')"
-          >
-            {{ t.spotModeClone }}
-          </button>
-        </div>
-      </div>
-
-      <div class="slider-row">
-        <div class="slider-meta">
-          <label for="pc-ed-line-width">{{ t.lineWidth }}</label>
-          <span class="val">{{ lineWidthUnits() }}</span>
-        </div>
-        <input
-          id="pc-ed-line-width"
-          type="range"
-          min="1"
-          max="60"
-          step="1"
-          [value]="lineWidthUnits()"
-          [disabled]="!editor.writable()"
-          (pointerdown)="editor.beginGesture()"
-          (pointerup)="editor.commitGesture()"
-          (pointercancel)="editor.commitGesture()"
-          (input)="onLineWidthInput($event)"
-        />
-      </div>
-
-      <div class="slider-row">
-        <div class="slider-meta">
-          <label for="pc-ed-line-feather">{{ t.lineFeather }}</label>
-          <span class="val">{{ t.percentInt(lineFeatherPct()) }}</span>
-        </div>
-        <input
-          id="pc-ed-line-feather"
-          type="range"
-          min="0"
-          max="100"
-          step="1"
-          [value]="lineFeatherPct()"
-          [disabled]="!editor.writable()"
-          (pointerdown)="editor.beginGesture()"
-          (pointerup)="editor.commitGesture()"
-          (pointercancel)="editor.commitGesture()"
-          (input)="onLineFeatherInput($event)"
-        />
-      </div>
-
-      <div class="slider-row">
-        <div class="slider-meta">
-          <label for="pc-ed-line-opacity">{{ t.lineOpacity }}</label>
-          <span class="val">{{ t.percentInt(editor.lineOpacity()) }}</span>
-        </div>
-        <input
-          id="pc-ed-line-opacity"
-          type="range"
-          min="0"
-          max="100"
-          step="1"
-          [value]="editor.lineOpacity()"
-          [disabled]="!editor.writable()"
-          (pointerdown)="editor.beginGesture()"
-          (pointerup)="editor.commitGesture()"
-          (pointercancel)="editor.commitGesture()"
-          (input)="onLineOpacityInput($event)"
-        />
-      </div>
-
-      @if (editor.hasLineStrokes()) {
-        <div class="spot-list-head">
-          <span>{{ t.lineCount(editor.activeLineStrokes().length) }}</span>
-          <button
-            type="button"
-            class="btn quiet"
-            [disabled]="!editor.writable()"
-            (click)="editor.clearAllLineStrokes()"
-          >
-            {{ t.lineClearAll }}
-          </button>
-        </div>
-        <ul class="spot-list">
-          @for (st of editor.activeLineStrokes(); track st.id; let i = $index) {
-            <li [class.selected]="editor.selectedLineStrokeId() === st.id">
-              <button type="button" class="spot-select" (click)="editor.selectLineStroke(st.id)">
-                <span>{{ t.lineItemLabel(i + 1) }}</span>
-                <span class="spot-kind">{{
-                  st.mode === 'clone' ? t.spotModeClone : t.spotModeHeal
-                }}</span>
-              </button>
-              <button
-                type="button"
-                class="btn quiet"
-                [attr.aria-pressed]="st.enabled !== false"
-                [attr.aria-label]="st.enabled !== false ? t.disableStep : t.enableStep"
-                [disabled]="!editor.writable()"
-                (click)="editor.toggleLineStroke(st.id)"
-              >
-                <app-icon [name]="st.enabled !== false ? 'eye' : 'eyeOff'" [size]="14" />
-              </button>
-              <button
-                type="button"
-                class="btn quiet"
-                [attr.aria-label]="t.lineDelete"
-                [disabled]="!editor.writable()"
-                (click)="editor.removeLineStroke(st.id)"
-              >
-                <app-icon name="trash" [size]="14" />
-              </button>
-            </li>
+          <app-icon
+            [name]="editor.colorGradingSectionOpen() ? 'expanded' : 'collapsed'"
+            [size]="13"
+          />
+          <span>{{ t.sectionColorGrading }}</span>
+          @if (hasColorGrading()) {
+            <span class="active-dot" [attr.title]="t.sectionActiveHint" aria-hidden="true"></span>
           }
-        </ul>
-      } @else {
-        <p class="spot-empty">{{ t.lineEmpty }}</p>
-      }
-    </div>
-  }
-</section>
-
-<!-- Masks (E35–E39) -->
-<section class="group">
-  <button
-    type="button"
-    class="group-head"
-    [attr.aria-expanded]="editor.maskSectionOpen()"
-    (click)="editor.maskSectionOpen.set(!editor.maskSectionOpen())"
-  >
-    <app-icon [name]="editor.maskSectionOpen() ? 'expanded' : 'collapsed'" [size]="14" />
-    <span>{{ t.sectionMasks }}</span>
-  </button>
-  @if (editor.maskSectionOpen()) {
-    <div class="group-body">
-      <app-mask-panel />
-    </div>
-  }
-</section>
-
-<!-- Face Contours (A75, Design 010 M5) -->
-<section class="group">
-  <button
-    type="button"
-    class="group-head"
-    [attr.aria-expanded]="editor.contourSectionOpen()"
-    (click)="editor.contourSectionOpen.set(!editor.contourSectionOpen())"
-  >
-    <app-icon [name]="editor.contourSectionOpen() ? 'expanded' : 'collapsed'" [size]="14" />
-    <span>{{ t.sectionFaceContour }}</span>
-  </button>
-  @if (editor.contourSectionOpen()) {
-    <div class="group-body">
-      <app-contour-panel />
-    </div>
-  }
-</section>
-
-<!-- Light -->
-<section class="group">
-  <button
-    type="button"
-    class="group-head"
-    [attr.aria-expanded]="openLight()"
-    (click)="openLight.set(!openLight())"
-  >
-    <app-icon [name]="openLight() ? 'expanded' : 'collapsed'" [size]="14" />
-    <span>{{ t.sectionLight }}</span>
-  </button>
-  @if (openLight()) {
-    <div class="group-body">
-      @for (s of lightSliders; track s.op + s.paramKey) {
-        @let val = sliderValue(s);
-        <div class="slider-row">
-          <div class="slider-meta">
-            <label
-              [for]="'pc-ed-' + s.op + '-' + s.paramKey"
-              [title]="t.doubleClickReset"
-              (dblclick)="resetSlider(s)"
-            >
-              {{ t[s.labelKey] }}
-            </label>
-            <span class="val" (dblclick)="resetSlider(s)">{{ formatSlider(s, val) }}</span>
-          </div>
-          <input
-            type="range"
-            [id]="'pc-ed-' + s.op + '-' + s.paramKey"
-            [min]="s.min"
-            [max]="s.max"
-            [step]="s.step"
-            [value]="val"
-            [disabled]="!editor.writable()"
-            (pointerdown)="editor.beginGesture()"
-            (pointerup)="editor.commitGesture()"
-            (pointercancel)="editor.commitGesture()"
-            (input)="onSliderInput(s, $event)"
-            (dblclick)="resetSlider(s)"
-          />
-        </div>
-      }
-    </div>
-  }
-</section>
-
-<!-- Color -->
-<section class="group">
-  <button
-    type="button"
-    class="group-head"
-    [attr.aria-expanded]="openColor()"
-    (click)="openColor.set(!openColor())"
-  >
-    <app-icon [name]="openColor() ? 'expanded' : 'collapsed'" [size]="14" />
-    <span>{{ t.sectionColor }}</span>
-  </button>
-  @if (openColor()) {
-    <div class="group-body">
-      @for (s of colorSliders; track s.op + s.paramKey) {
-        @let val = sliderValue(s);
-        <div class="slider-row">
-          <div class="slider-meta">
-            <label
-              [for]="'pc-ed-' + s.op + '-' + s.paramKey"
-              [title]="t.doubleClickReset"
-              (dblclick)="resetSlider(s)"
-            >
-              {{ t[s.labelKey] }}
-            </label>
-            <span class="val" (dblclick)="resetSlider(s)">{{ formatSlider(s, val) }}</span>
-          </div>
-          <input
-            type="range"
-            [id]="'pc-ed-' + s.op + '-' + s.paramKey"
-            [min]="s.min"
-            [max]="s.max"
-            [step]="s.step"
-            [value]="val"
-            [disabled]="!editor.writable()"
-            (pointerdown)="editor.beginGesture()"
-            (pointerup)="editor.commitGesture()"
-            (pointercancel)="editor.commitGesture()"
-            (input)="onSliderInput(s, $event)"
-            (dblclick)="resetSlider(s)"
-          />
-        </div>
-      }
-      <label class="toggle-row">
-        <input
-          type="checkbox"
-          [checked]="monochromeActive()"
-          [disabled]="!editor.writable()"
-          (change)="editor.toggleMonochrome()"
-        />
-        <span>{{ t.monochrome }}</span>
-      </label>
-      @if (monochromeActive()) {
-        <div class="mono-mixer">
-          <div class="slider-row">
-            <div class="slider-meta">
-              <label for="pc-ed-mono-r" [title]="t.doubleClickReset" (dblclick)="resetMono('red')">
-                {{ t.monoRed }}
-              </label>
-              <span class="val">{{ t.signedInt(monoParams().red * 100) }}</span>
+        </button>
+        @if (editor.colorGradingSectionOpen()) {
+          @let cg = colorGradingParams();
+          <div class="group-body">
+            <div class="grade-wheels">
+              <app-color-wheel
+                [label]="t.gradeShadows"
+                [value]="cg.shadows"
+                [disabled]="!editor.writable()"
+                (gestureStart)="editor.beginGesture()"
+                (valueChange)="onColorGradeZoneChange('shadows', $event)"
+                (gestureEnd)="editor.commitGesture()"
+              />
+              <app-color-wheel
+                [label]="t.gradeMidtones"
+                [value]="cg.midtones"
+                [disabled]="!editor.writable()"
+                (gestureStart)="editor.beginGesture()"
+                (valueChange)="onColorGradeZoneChange('midtones', $event)"
+                (gestureEnd)="editor.commitGesture()"
+              />
+              <app-color-wheel
+                [label]="t.gradeHighlights"
+                [value]="cg.highlights"
+                [disabled]="!editor.writable()"
+                (gestureStart)="editor.beginGesture()"
+                (valueChange)="onColorGradeZoneChange('highlights', $event)"
+                (gestureEnd)="editor.commitGesture()"
+              />
             </div>
-            <input
-              id="pc-ed-mono-r"
-              type="range"
-              min="-50"
-              max="150"
-              step="1"
-              [value]="monoParams().red * 100"
+
+            <div class="slider-grid">
+              <div class="slider-row">
+                <div class="slider-meta">
+                  <label
+                    for="pc-ed-cg-balance"
+                    [title]="t.doubleClickReset"
+                    (dblclick)="resetColorGradeScalar('balance')"
+                  >
+                    {{ t.gradeBalance }}
+                  </label>
+                  <span class="val" (dblclick)="resetColorGradeScalar('balance')">
+                    {{ t.signedInt(cg.balance) }}
+                  </span>
+                </div>
+                <input
+                  id="pc-ed-cg-balance"
+                  type="range"
+                  min="-100"
+                  max="100"
+                  step="1"
+                  [value]="cg.balance"
+                  [disabled]="!editor.writable()"
+                  (pointerdown)="editor.beginGesture()"
+                  (pointerup)="editor.commitGesture()"
+                  (pointercancel)="editor.commitGesture()"
+                  (input)="onColorGradeScalarInput('balance', $event)"
+                  (dblclick)="resetColorGradeScalar('balance')"
+                />
+              </div>
+
+              <div class="slider-row">
+                <div class="slider-meta">
+                  <label
+                    for="pc-ed-cg-blending"
+                    [title]="t.doubleClickReset"
+                    (dblclick)="resetColorGradeScalar('blending')"
+                  >
+                    {{ t.gradeBlending }}
+                  </label>
+                  <span class="val" (dblclick)="resetColorGradeScalar('blending')">
+                    {{ t.percentInt(cg.blending) }}
+                  </span>
+                </div>
+                <input
+                  id="pc-ed-cg-blending"
+                  type="range"
+                  min="0"
+                  max="100"
+                  step="1"
+                  [value]="cg.blending"
+                  [disabled]="!editor.writable()"
+                  (pointerdown)="editor.beginGesture()"
+                  (pointerup)="editor.commitGesture()"
+                  (pointercancel)="editor.commitGesture()"
+                  (input)="onColorGradeScalarInput('blending', $event)"
+                  (dblclick)="resetColorGradeScalar('blending')"
+                />
+              </div>
+            </div>
+          </div>
+        }
+      </section>
+
+      <!-- Tone Curve -->
+      <section class="group">
+        <button
+          type="button"
+          class="group-head"
+          [attr.aria-expanded]="openCurves()"
+          (click)="toggleBasicSection('curves')"
+        >
+          <app-icon [name]="openCurves() ? 'expanded' : 'collapsed'" [size]="13" />
+          <span>{{ t.sectionCurves }}</span>
+          @if (hasCurves()) {
+            <span class="active-dot" [attr.title]="t.sectionActiveHint" aria-hidden="true"></span>
+          }
+        </button>
+        @if (openCurves()) {
+          <div class="group-body">
+            <app-curves-editor
+              [params]="curveParams()"
+              [histogram]="editor.liveHistogramBins()"
               [disabled]="!editor.writable()"
-              (pointerdown)="editor.beginGesture()"
-              (pointerup)="editor.commitGesture()"
-              (pointercancel)="editor.commitGesture()"
-              (input)="onMonoInput('red', $event)"
-              (dblclick)="resetMono('red')"
+              (gestureStart)="editor.beginGesture()"
+              (paramsChange)="onCurvesChange($event)"
+              (gestureEnd)="editor.commitGesture()"
             />
           </div>
-          <div class="slider-row">
-            <div class="slider-meta">
-              <label
-                for="pc-ed-mono-g"
-                [title]="t.doubleClickReset"
-                (dblclick)="resetMono('green')"
+        }
+      </section>
+
+      <!-- Geometry -->
+      <section class="group">
+        <button
+          type="button"
+          class="group-head"
+          [attr.aria-expanded]="openGeometry()"
+          (click)="toggleBasicSection('geometry')"
+        >
+          <app-icon [name]="openGeometry() ? 'expanded' : 'collapsed'" [size]="13" />
+          <span>{{ t.sectionGeometry }}</span>
+          @if (hasGeometry()) {
+            <span class="active-dot" [attr.title]="t.sectionActiveHint" aria-hidden="true"></span>
+          }
+        </button>
+        @if (openGeometry()) {
+          <div class="group-body">
+            <div class="geo-row">
+              <button
+                type="button"
+                class="btn"
+                [disabled]="!editor.writable()"
+                [attr.aria-label]="t.rotateLeft"
+                [title]="t.rotateLeft"
+                (click)="editor.rotate(270)"
               >
-                {{ t.monoGreen }}
-              </label>
-              <span class="val">{{ t.signedInt(monoParams().green * 100) }}</span>
+                <app-icon name="rotateLeft" [size]="16" />
+              </button>
+              <button
+                type="button"
+                class="btn"
+                [disabled]="!editor.writable()"
+                [attr.aria-label]="t.rotateRight"
+                [title]="t.rotateRight"
+                (click)="editor.rotate(90)"
+              >
+                <app-icon name="rotateRight" [size]="16" />
+              </button>
+              <button
+                type="button"
+                class="btn"
+                [disabled]="!editor.writable()"
+                [attr.aria-label]="t.flipHorizontal"
+                [title]="t.flipHorizontal"
+                (click)="editor.flip('horizontal')"
+              >
+                <app-icon name="flipH" [size]="16" />
+              </button>
+              <button
+                type="button"
+                class="btn"
+                [disabled]="!editor.writable()"
+                [attr.aria-label]="t.flipVertical"
+                [title]="t.flipVertical"
+                (click)="editor.flip('vertical')"
+              >
+                <app-icon name="flipV" [size]="16" />
+              </button>
             </div>
-            <input
-              id="pc-ed-mono-g"
-              type="range"
-              min="-50"
-              max="150"
-              step="1"
-              [value]="monoParams().green * 100"
+            <button
+              type="button"
+              class="btn crop-btn"
+              [class.primary]="editor.cropMode()"
               [disabled]="!editor.writable()"
-              (pointerdown)="editor.beginGesture()"
-              (pointerup)="editor.commitGesture()"
-              (pointercancel)="editor.commitGesture()"
-              (input)="onMonoInput('green', $event)"
-              (dblclick)="resetMono('green')"
-            />
-          </div>
-          <div class="slider-row">
-            <div class="slider-meta">
-              <label for="pc-ed-mono-b" [title]="t.doubleClickReset" (dblclick)="resetMono('blue')">
-                {{ t.monoBlue }}
-              </label>
-              <span class="val">{{ t.signedInt(monoParams().blue * 100) }}</span>
-            </div>
-            <input
-              id="pc-ed-mono-b"
-              type="range"
-              min="-50"
-              max="150"
-              step="1"
-              [value]="monoParams().blue * 100"
-              [disabled]="!editor.writable()"
-              (pointerdown)="editor.beginGesture()"
-              (pointerup)="editor.commitGesture()"
-              (pointercancel)="editor.commitGesture()"
-              (input)="onMonoInput('blue', $event)"
-              (dblclick)="resetMono('blue')"
-            />
-          </div>
-        </div>
-      }
-    </div>
-  }
-</section>
-
-<!-- 3-Way Color Grading (`Shift+k`, `A85`, `E55`) -->
-<section class="group">
-  <button
-    type="button"
-    class="group-head"
-    [attr.aria-expanded]="editor.colorGradingSectionOpen()"
-    (click)="editor.colorGradingSectionOpen.set(!editor.colorGradingSectionOpen())"
-  >
-    <app-icon [name]="editor.colorGradingSectionOpen() ? 'expanded' : 'collapsed'" [size]="14" />
-    <span>{{ t.sectionColorGrading }}</span>
-  </button>
-  @if (editor.colorGradingSectionOpen()) {
-    @let cg = colorGradingParams();
-    <div class="group-body">
-      <div class="grade-wheels">
-        <app-color-wheel
-          [label]="t.gradeShadows"
-          [value]="cg.shadows"
-          [disabled]="!editor.writable()"
-          (gestureStart)="editor.beginGesture()"
-          (valueChange)="onColorGradeZoneChange('shadows', $event)"
-          (gestureEnd)="editor.commitGesture()"
-        />
-        <app-color-wheel
-          [label]="t.gradeMidtones"
-          [value]="cg.midtones"
-          [disabled]="!editor.writable()"
-          (gestureStart)="editor.beginGesture()"
-          (valueChange)="onColorGradeZoneChange('midtones', $event)"
-          (gestureEnd)="editor.commitGesture()"
-        />
-        <app-color-wheel
-          [label]="t.gradeHighlights"
-          [value]="cg.highlights"
-          [disabled]="!editor.writable()"
-          (gestureStart)="editor.beginGesture()"
-          (valueChange)="onColorGradeZoneChange('highlights', $event)"
-          (gestureEnd)="editor.commitGesture()"
-        />
-      </div>
-
-      <div class="slider-row">
-        <div class="slider-meta">
-          <label
-            for="pc-ed-cg-balance"
-            [title]="t.doubleClickReset"
-            (dblclick)="resetColorGradeScalar('balance')"
-          >
-            {{ t.gradeBalance }}
-          </label>
-          <span class="val" (dblclick)="resetColorGradeScalar('balance')">
-            {{ t.signedInt(cg.balance) }}
-          </span>
-        </div>
-        <input
-          id="pc-ed-cg-balance"
-          type="range"
-          min="-100"
-          max="100"
-          step="1"
-          [value]="cg.balance"
-          [disabled]="!editor.writable()"
-          (pointerdown)="editor.beginGesture()"
-          (pointerup)="editor.commitGesture()"
-          (pointercancel)="editor.commitGesture()"
-          (input)="onColorGradeScalarInput('balance', $event)"
-          (dblclick)="resetColorGradeScalar('balance')"
-        />
-      </div>
-
-      <div class="slider-row">
-        <div class="slider-meta">
-          <label
-            for="pc-ed-cg-blending"
-            [title]="t.doubleClickReset"
-            (dblclick)="resetColorGradeScalar('blending')"
-          >
-            {{ t.gradeBlending }}
-          </label>
-          <span class="val" (dblclick)="resetColorGradeScalar('blending')">
-            {{ t.percentInt(cg.blending) }}
-          </span>
-        </div>
-        <input
-          id="pc-ed-cg-blending"
-          type="range"
-          min="0"
-          max="100"
-          step="1"
-          [value]="cg.blending"
-          [disabled]="!editor.writable()"
-          (pointerdown)="editor.beginGesture()"
-          (pointerup)="editor.commitGesture()"
-          (pointercancel)="editor.commitGesture()"
-          (input)="onColorGradeScalarInput('blending', $event)"
-          (dblclick)="resetColorGradeScalar('blending')"
-        />
-      </div>
-    </div>
-  }
-</section>
-
-<!-- Tone Curve -->
-<section class="group">
-  <button
-    type="button"
-    class="group-head"
-    [attr.aria-expanded]="openCurves()"
-    (click)="openCurves.set(!openCurves())"
-  >
-    <app-icon [name]="openCurves() ? 'expanded' : 'collapsed'" [size]="14" />
-    <span>{{ t.sectionCurves }}</span>
-  </button>
-  @if (openCurves()) {
-    <div class="group-body">
-      <app-curves-editor
-        [params]="curveParams()"
-        [histogram]="editor.liveHistogramBins()"
-        [disabled]="!editor.writable()"
-        (gestureStart)="editor.beginGesture()"
-        (paramsChange)="onCurvesChange($event)"
-        (gestureEnd)="editor.commitGesture()"
-      />
-    </div>
-  }
-</section>
-
-<!-- Geometry -->
-<section class="group">
-  <button
-    type="button"
-    class="group-head"
-    [attr.aria-expanded]="openGeometry()"
-    (click)="openGeometry.set(!openGeometry())"
-  >
-    <app-icon [name]="openGeometry() ? 'expanded' : 'collapsed'" [size]="14" />
-    <span>{{ t.sectionGeometry }}</span>
-  </button>
-  @if (openGeometry()) {
-    <div class="group-body">
-      <div class="geo-row">
-        <button
-          type="button"
-          class="btn"
-          [disabled]="!editor.writable()"
-          [attr.aria-label]="t.rotateLeft"
-          [title]="t.rotateLeft"
-          (click)="editor.rotate(270)"
-        >
-          <app-icon name="rotateLeft" [size]="16" />
-        </button>
-        <button
-          type="button"
-          class="btn"
-          [disabled]="!editor.writable()"
-          [attr.aria-label]="t.rotateRight"
-          [title]="t.rotateRight"
-          (click)="editor.rotate(90)"
-        >
-          <app-icon name="rotateRight" [size]="16" />
-        </button>
-        <button
-          type="button"
-          class="btn"
-          [disabled]="!editor.writable()"
-          [attr.aria-label]="t.flipHorizontal"
-          [title]="t.flipHorizontal"
-          (click)="editor.flip('horizontal')"
-        >
-          <app-icon name="flipH" [size]="16" />
-        </button>
-        <button
-          type="button"
-          class="btn"
-          [disabled]="!editor.writable()"
-          [attr.aria-label]="t.flipVertical"
-          [title]="t.flipVertical"
-          (click)="editor.flip('vertical')"
-        >
-          <app-icon name="flipV" [size]="16" />
-        </button>
-      </div>
-      <button
-        type="button"
-        class="btn crop-btn"
-        [class.primary]="editor.cropMode()"
-        [disabled]="!editor.writable()"
-        (click)="editor.cropMode() ? editor.cancelCrop() : editor.openCrop()"
-      >
-        <app-icon name="crop" [size]="16" />
-        <span>{{ t.openCrop }}</span>
-      </button>
-    </div>
-  }
-</section>
-
-<!-- Details -->
-<section class="group">
-  <button
-    type="button"
-    class="group-head"
-    [attr.aria-expanded]="openDetails()"
-    (click)="openDetails.set(!openDetails())"
-  >
-    <app-icon [name]="openDetails() ? 'expanded' : 'collapsed'" [size]="14" />
-    <span>{{ t.sectionDetails }}</span>
-  </button>
-  @if (openDetails()) {
-    <div class="group-body">
-      @for (s of sharpenSliders; track s.op + s.paramKey) {
-        @let val = sliderValue(s);
-        <div class="slider-row">
-          <div class="slider-meta">
-            <label
-              [for]="'pc-ed-' + s.op + '-' + s.paramKey"
-              [title]="t.doubleClickReset"
-              (dblclick)="resetSlider(s)"
+              (click)="editor.cropMode() ? editor.cancelCrop() : editor.openCrop()"
             >
-              {{ t[s.labelKey] }}
-            </label>
-            <span class="val" (dblclick)="resetSlider(s)">{{ formatSlider(s, val) }}</span>
+              <app-icon name="crop" [size]="16" />
+              <span>{{ t.openCrop }}</span>
+            </button>
           </div>
-          <input
-            type="range"
-            [id]="'pc-ed-' + s.op + '-' + s.paramKey"
-            [min]="s.min"
-            [max]="s.max"
-            [step]="s.step"
-            [value]="val"
-            [disabled]="!editor.writable()"
-            (pointerdown)="editor.beginGesture()"
-            (pointerup)="editor.commitGesture()"
-            (pointercancel)="editor.commitGesture()"
-            (input)="onSliderInput(s, $event)"
-            (dblclick)="resetSlider(s)"
-          />
-        </div>
-      }
-    </div>
-  }
-</section>
+        }
+      </section>
 
-<!-- Batch / Presets / Export shortcuts -->
+      <!-- Details -->
+      <section class="group">
+        <button
+          type="button"
+          class="group-head"
+          [attr.aria-expanded]="openDetails()"
+          (click)="toggleBasicSection('details')"
+        >
+          <app-icon [name]="openDetails() ? 'expanded' : 'collapsed'" [size]="13" />
+          <span>{{ t.sectionDetails }}</span>
+          @if (hasDetails()) {
+            <span class="active-dot" [attr.title]="t.sectionActiveHint" aria-hidden="true"></span>
+          }
+        </button>
+        @if (openDetails()) {
+          <div class="group-body">
+            <div class="slider-grid">
+              @for (s of sharpenSliders; track s.op + s.paramKey) {
+                @let val = sliderValue(s);
+                <div class="slider-row">
+                  <div class="slider-meta">
+                    <label
+                      [for]="'pc-ed-' + s.op + '-' + s.paramKey"
+                      [title]="t.doubleClickReset"
+                      (dblclick)="resetSlider(s)"
+                    >
+                      {{ t[s.labelKey] }}
+                    </label>
+                    <span class="val" (dblclick)="resetSlider(s)">{{ formatSlider(s, val) }}</span>
+                  </div>
+                  <input
+                    type="range"
+                    [id]="'pc-ed-' + s.op + '-' + s.paramKey"
+                    [min]="s.min"
+                    [max]="s.max"
+                    [step]="s.step"
+                    [value]="val"
+                    [disabled]="!editor.writable()"
+                    (pointerdown)="editor.beginGesture()"
+                    (pointerup)="editor.commitGesture()"
+                    (pointercancel)="editor.commitGesture()"
+                    (input)="onSliderInput(s, $event)"
+                    (dblclick)="resetSlider(s)"
+                  />
+                </div>
+              }
+            </div>
+          </div>
+        }
+      </section>
+    }
+
+    @case ('portrait') {
+      <!-- Portrait Studio (Shift+P, E45, A78, Design 010 M6) -->
+      <section class="group">
+        <button
+          type="button"
+          class="group-head"
+          [attr.aria-expanded]="editor.portraitSectionOpen()"
+          (click)="togglePortraitSection('portrait')"
+        >
+          <app-icon [name]="editor.portraitSectionOpen() ? 'expanded' : 'collapsed'" [size]="13" />
+          <span>{{ t.sectionPortrait }}</span>
+          @if (hasPortrait()) {
+            <span class="active-dot" [attr.title]="t.sectionActiveHint" aria-hidden="true"></span>
+          }
+        </button>
+        @if (editor.portraitSectionOpen()) {
+          <div class="group-body">
+            <app-portrait-panel />
+          </div>
+        }
+      </section>
+
+      <!-- Background & Portrait Bokeh (A86) -->
+      <section class="group">
+        <button
+          type="button"
+          class="group-head"
+          [attr.aria-expanded]="editor.bokehSectionOpen()"
+          (click)="togglePortraitSection('bokeh')"
+        >
+          <app-icon [name]="editor.bokehSectionOpen() ? 'expanded' : 'collapsed'" [size]="13" />
+          <span>{{ t.sectionPortraitBokeh }}</span>
+          @if (hasBokeh()) {
+            <span class="active-dot" [attr.title]="t.sectionActiveHint" aria-hidden="true"></span>
+          }
+        </button>
+        @if (editor.bokehSectionOpen()) {
+          <div class="group-body">
+            <div class="spot-actions">
+              <button
+                type="button"
+                class="btn"
+                [class.primary]="!editor.activeBokehOp()"
+                [disabled]="!editor.writable() || editor.bokehBusy()"
+                (click)="editor.separateBackground()"
+              >
+                <app-icon name="sparkle" [size]="14" />
+                <span>{{ editor.bokehBusy() ? t.maskDetecting : t.bokehSeparate }}</span>
+              </button>
+              @if (editor.activeBokehOp()) {
+                <button
+                  type="button"
+                  class="btn quiet"
+                  [disabled]="!editor.writable()"
+                  (click)="editor.removePortraitBokeh()"
+                >
+                  {{ t.bokehRemove }}
+                </button>
+              }
+            </div>
+
+            @if (editor.activeBokehOp()) {
+              <div class="slider-grid">
+                <div class="slider-row">
+                  <div class="slider-meta">
+                    <label
+                      for="pc-ed-bokeh-blur"
+                      [title]="t.doubleClickReset"
+                      (dblclick)="editor.updatePortraitBokeh({ blur: 0 })"
+                    >
+                      {{ t.bokehBlur }}
+                    </label>
+                    <span class="val">{{ t.percentInt(editor.bokehParams().blur) }}</span>
+                  </div>
+                  <input
+                    id="pc-ed-bokeh-blur"
+                    type="range"
+                    min="0"
+                    max="100"
+                    step="1"
+                    [value]="editor.bokehParams().blur"
+                    [disabled]="!editor.writable()"
+                    (pointerdown)="editor.beginGesture()"
+                    (pointerup)="editor.commitGesture()"
+                    (pointercancel)="editor.commitGesture()"
+                    (input)="onBokehSlider('blur', $event)"
+                    (dblclick)="editor.updatePortraitBokeh({ blur: 0 })"
+                  />
+                </div>
+
+                <div class="slider-row">
+                  <div class="slider-meta">
+                    <label
+                      for="pc-ed-bokeh-radius"
+                      [title]="t.doubleClickReset"
+                      (dblclick)="editor.updatePortraitBokeh({ radius: 3 })"
+                    >
+                      {{ t.bokehRadius }}
+                    </label>
+                    <span class="val">{{ t.radiusPx(editor.bokehParams().radius) }}</span>
+                  </div>
+                  <input
+                    id="pc-ed-bokeh-radius"
+                    type="range"
+                    min="0.5"
+                    max="8"
+                    step="0.1"
+                    [value]="editor.bokehParams().radius"
+                    [disabled]="!editor.writable()"
+                    (pointerdown)="editor.beginGesture()"
+                    (pointerup)="editor.commitGesture()"
+                    (pointercancel)="editor.commitGesture()"
+                    (input)="onBokehSlider('radius', $event)"
+                    (dblclick)="editor.updatePortraitBokeh({ radius: 3 })"
+                  />
+                </div>
+
+                <div class="slider-row">
+                  <div class="slider-meta">
+                    <label
+                      for="pc-ed-bokeh-exp"
+                      [title]="t.doubleClickReset"
+                      (dblclick)="editor.updatePortraitBokeh({ bgExposure: 0 })"
+                    >
+                      {{ t.bokehBgExposure }}
+                    </label>
+                    <span class="val">{{ t.evValue(editor.bokehParams().bgExposure) }}</span>
+                  </div>
+                  <input
+                    id="pc-ed-bokeh-exp"
+                    type="range"
+                    min="-2"
+                    max="1"
+                    step="0.05"
+                    [value]="editor.bokehParams().bgExposure"
+                    [disabled]="!editor.writable()"
+                    (pointerdown)="editor.beginGesture()"
+                    (pointerup)="editor.commitGesture()"
+                    (pointercancel)="editor.commitGesture()"
+                    (input)="onBokehSlider('bgExposure', $event)"
+                    (dblclick)="editor.updatePortraitBokeh({ bgExposure: 0 })"
+                  />
+                </div>
+
+                <div class="slider-row">
+                  <div class="slider-meta">
+                    <label
+                      for="pc-ed-bokeh-sat"
+                      [title]="t.doubleClickReset"
+                      (dblclick)="editor.updatePortraitBokeh({ bgSaturation: 0 })"
+                    >
+                      {{ t.bokehBgSaturation }}
+                    </label>
+                    <span class="val">{{ t.signedInt(editor.bokehParams().bgSaturation) }}</span>
+                  </div>
+                  <input
+                    id="pc-ed-bokeh-sat"
+                    type="range"
+                    min="-100"
+                    max="100"
+                    step="1"
+                    [value]="editor.bokehParams().bgSaturation"
+                    [disabled]="!editor.writable()"
+                    (pointerdown)="editor.beginGesture()"
+                    (pointerup)="editor.commitGesture()"
+                    (pointercancel)="editor.commitGesture()"
+                    (input)="onBokehSlider('bgSaturation', $event)"
+                    (dblclick)="editor.updatePortraitBokeh({ bgSaturation: 0 })"
+                  />
+                </div>
+
+                <div class="slider-row">
+                  <div class="slider-meta">
+                    <label
+                      for="pc-ed-bokeh-feather"
+                      [title]="t.doubleClickReset"
+                      (dblclick)="editor.updatePortraitBokeh({ edgeFeather: 0.35 })"
+                    >
+                      {{ t.bokehEdgeFeather }}
+                    </label>
+                    <span class="val">{{
+                      t.percentInt(editor.bokehParams().edgeFeather * 100)
+                    }}</span>
+                  </div>
+                  <input
+                    id="pc-ed-bokeh-feather"
+                    type="range"
+                    min="0"
+                    max="100"
+                    step="1"
+                    [value]="bokehFeatherPct()"
+                    [disabled]="!editor.writable()"
+                    (pointerdown)="editor.beginGesture()"
+                    (pointerup)="editor.commitGesture()"
+                    (pointercancel)="editor.commitGesture()"
+                    (input)="onBokehSlider('edgeFeather', $event)"
+                    (dblclick)="editor.updatePortraitBokeh({ edgeFeather: 0.35 })"
+                  />
+                </div>
+              </div>
+            } @else {
+              <p class="spot-empty">{{ t.bokehEmpty }}</p>
+            }
+          </div>
+        }
+      </section>
+
+      <!-- Face Contours (A75, Design 010 M5) -->
+      <section class="group">
+        <button
+          type="button"
+          class="group-head"
+          [attr.aria-expanded]="editor.contourSectionOpen()"
+          (click)="togglePortraitSection('contour')"
+        >
+          <app-icon [name]="editor.contourSectionOpen() ? 'expanded' : 'collapsed'" [size]="13" />
+          <span>{{ t.sectionFaceContour }}</span>
+          @if (hasContour()) {
+            <span class="active-dot" [attr.title]="t.sectionActiveHint" aria-hidden="true"></span>
+          }
+        </button>
+        @if (editor.contourSectionOpen()) {
+          <div class="group-body">
+            <app-contour-panel />
+          </div>
+        }
+      </section>
+    }
+
+    @case ('retouch') {
+      <!-- Spot Heal (E43) -->
+      <section class="group">
+        <button
+          type="button"
+          class="group-head"
+          [attr.aria-expanded]="editor.spotSectionOpen()"
+          (click)="toggleRetouchSection('spot')"
+        >
+          <app-icon [name]="editor.spotSectionOpen() ? 'expanded' : 'collapsed'" [size]="13" />
+          <span>{{ t.sectionSpotHeal }}</span>
+          @if (hasSpotHeal()) {
+            <span class="active-dot" [attr.title]="t.sectionActiveHint" aria-hidden="true"></span>
+          }
+        </button>
+        @if (editor.spotSectionOpen()) {
+          <div class="group-body">
+            <div class="spot-actions">
+              <button
+                type="button"
+                class="btn"
+                [class.primary]="editor.spotHealMode()"
+                [attr.aria-pressed]="editor.spotHealMode()"
+                [disabled]="!editor.writable()"
+                (click)="editor.toggleSpotHeal()"
+              >
+                <app-icon name="heal" [size]="14" />
+                <span>{{ editor.spotHealMode() ? t.spotToolDone : t.spotToolStart }}</span>
+              </button>
+              <button
+                type="button"
+                class="btn"
+                [disabled]="!editor.writable() || editor.spotDetecting()"
+                (click)="editor.scanBlemishesAuto()"
+              >
+                <app-icon name="sparkle" [size]="14" />
+                <span>{{ editor.spotDetecting() ? t.maskDetecting : t.spotAutoScan }}</span>
+              </button>
+            </div>
+
+            <div class="spot-mode-row">
+              <div class="segmented" role="group" [attr.aria-label]="t.sectionSpotHeal">
+                <button
+                  type="button"
+                  class="btn"
+                  [attr.aria-pressed]="editor.spotMode() === 'heal'"
+                  [disabled]="!editor.writable()"
+                  (click)="editor.setSpotMode('heal')"
+                >
+                  {{ t.spotModeHeal }}
+                </button>
+                <button
+                  type="button"
+                  class="btn"
+                  [attr.aria-pressed]="editor.spotMode() === 'clone'"
+                  [disabled]="!editor.writable()"
+                  (click)="editor.setSpotMode('clone')"
+                >
+                  {{ t.spotModeClone }}
+                </button>
+              </div>
+              <button
+                type="button"
+                class="btn quiet"
+                [attr.aria-pressed]="editor.spotPinsVisible()"
+                [disabled]="!editor.hasSpots() && !editor.spotHealMode()"
+                (click)="editor.toggleSpotPins()"
+              >
+                {{ t.spotPinsToggle }}
+              </button>
+            </div>
+
+            <div class="slider-grid">
+              <div class="slider-row">
+                <div class="slider-meta">
+                  <label for="pc-ed-spot-size">{{ t.spotSize }}</label>
+                  <span class="val">{{ spotSizeUnits() }}</span>
+                </div>
+                <input
+                  id="pc-ed-spot-size"
+                  type="range"
+                  min="2"
+                  max="150"
+                  step="1"
+                  [value]="spotSizeUnits()"
+                  [disabled]="!editor.writable()"
+                  (pointerdown)="editor.beginGesture()"
+                  (pointerup)="editor.commitGesture()"
+                  (pointercancel)="editor.commitGesture()"
+                  (input)="onSpotSizeInput($event)"
+                />
+              </div>
+
+              <div class="slider-row">
+                <div class="slider-meta">
+                  <label for="pc-ed-spot-feather">{{ t.spotFeather }}</label>
+                  <span class="val">{{ t.percentInt(spotFeatherPct()) }}</span>
+                </div>
+                <input
+                  id="pc-ed-spot-feather"
+                  type="range"
+                  min="0"
+                  max="100"
+                  step="1"
+                  [value]="spotFeatherPct()"
+                  [disabled]="!editor.writable()"
+                  (pointerdown)="editor.beginGesture()"
+                  (pointerup)="editor.commitGesture()"
+                  (pointercancel)="editor.commitGesture()"
+                  (input)="onSpotFeatherInput($event)"
+                />
+              </div>
+
+              <div class="slider-row">
+                <div class="slider-meta">
+                  <label for="pc-ed-spot-opacity">{{ t.spotOpacity }}</label>
+                  <span class="val">{{ t.percentInt(editor.spotOpacity()) }}</span>
+                </div>
+                <input
+                  id="pc-ed-spot-opacity"
+                  type="range"
+                  min="0"
+                  max="100"
+                  step="1"
+                  [value]="editor.spotOpacity()"
+                  [disabled]="!editor.writable()"
+                  (pointerdown)="editor.beginGesture()"
+                  (pointerup)="editor.commitGesture()"
+                  (pointercancel)="editor.commitGesture()"
+                  (input)="onSpotOpacityInput($event)"
+                />
+              </div>
+            </div>
+
+            @if (editor.hasSpots()) {
+              <div class="spot-list-head">
+                <span>{{ t.spotCount(editor.activeSpots().length) }}</span>
+                <button
+                  type="button"
+                  class="btn quiet"
+                  [disabled]="!editor.writable()"
+                  (click)="editor.clearAllSpots()"
+                >
+                  {{ t.spotClearAll }}
+                </button>
+              </div>
+              <ul class="spot-list">
+                @for (sp of editor.activeSpots(); track sp.id; let i = $index) {
+                  <li [class.selected]="editor.selectedSpotId() === sp.id">
+                    <button type="button" class="spot-select" (click)="editor.selectSpot(sp.id)">
+                      <span>{{ t.spotItemLabel(i + 1) }}</span>
+                      <span class="spot-kind">{{
+                        sp.mode === 'clone' ? t.spotModeClone : t.spotModeHeal
+                      }}</span>
+                    </button>
+                    <button
+                      type="button"
+                      class="btn quiet"
+                      [attr.aria-pressed]="sp.enabled !== false"
+                      [attr.aria-label]="sp.enabled !== false ? t.disableStep : t.enableStep"
+                      [disabled]="!editor.writable()"
+                      (click)="editor.toggleSpot(sp.id)"
+                    >
+                      <app-icon [name]="sp.enabled !== false ? 'eye' : 'eyeOff'" [size]="14" />
+                    </button>
+                    <button
+                      type="button"
+                      class="btn quiet"
+                      [attr.aria-label]="t.spotDelete"
+                      [disabled]="!editor.writable()"
+                      (click)="editor.removeSpot(sp.id)"
+                    >
+                      <app-icon name="trash" [size]="14" />
+                    </button>
+                  </li>
+                }
+              </ul>
+            } @else {
+              <p class="spot-empty">{{ t.spotEmpty }}</p>
+            }
+          </div>
+        }
+      </section>
+
+      <!-- Hair & Line Heal (`A80`, `E50`) -->
+      <section class="group">
+        <button
+          type="button"
+          class="group-head"
+          [attr.aria-expanded]="editor.lineHealSectionOpen()"
+          (click)="toggleRetouchSection('line')"
+        >
+          <app-icon [name]="editor.lineHealSectionOpen() ? 'expanded' : 'collapsed'" [size]="13" />
+          <span>{{ t.sectionLineHeal }}</span>
+          @if (hasLineHeal()) {
+            <span class="active-dot" [attr.title]="t.sectionActiveHint" aria-hidden="true"></span>
+          }
+        </button>
+        @if (editor.lineHealSectionOpen()) {
+          <div class="group-body">
+            <div class="spot-mode-row">
+              <button
+                type="button"
+                class="btn"
+                [class.primary]="editor.lineHealMode()"
+                [attr.aria-pressed]="editor.lineHealMode()"
+                [disabled]="!editor.writable()"
+                (click)="editor.toggleLineHeal()"
+              >
+                <app-icon name="heal" [size]="14" />
+                <span>{{ editor.lineHealMode() ? t.lineToolDone : t.lineToolStart }}</span>
+              </button>
+              <div class="segmented" role="group" [attr.aria-label]="t.sectionLineHeal">
+                <button
+                  type="button"
+                  class="btn"
+                  [attr.aria-pressed]="editor.lineMode() === 'heal'"
+                  [disabled]="!editor.writable()"
+                  (click)="editor.setLineMode('heal')"
+                >
+                  {{ t.spotModeHeal }}
+                </button>
+                <button
+                  type="button"
+                  class="btn"
+                  [attr.aria-pressed]="editor.lineMode() === 'clone'"
+                  [disabled]="!editor.writable()"
+                  (click)="editor.setLineMode('clone')"
+                >
+                  {{ t.spotModeClone }}
+                </button>
+              </div>
+            </div>
+
+            <div class="slider-grid">
+              <div class="slider-row">
+                <div class="slider-meta">
+                  <label for="pc-ed-line-width">{{ t.lineWidth }}</label>
+                  <span class="val">{{ lineWidthUnits() }}</span>
+                </div>
+                <input
+                  id="pc-ed-line-width"
+                  type="range"
+                  min="1"
+                  max="60"
+                  step="1"
+                  [value]="lineWidthUnits()"
+                  [disabled]="!editor.writable()"
+                  (pointerdown)="editor.beginGesture()"
+                  (pointerup)="editor.commitGesture()"
+                  (pointercancel)="editor.commitGesture()"
+                  (input)="onLineWidthInput($event)"
+                />
+              </div>
+
+              <div class="slider-row">
+                <div class="slider-meta">
+                  <label for="pc-ed-line-feather">{{ t.lineFeather }}</label>
+                  <span class="val">{{ t.percentInt(lineFeatherPct()) }}</span>
+                </div>
+                <input
+                  id="pc-ed-line-feather"
+                  type="range"
+                  min="0"
+                  max="100"
+                  step="1"
+                  [value]="lineFeatherPct()"
+                  [disabled]="!editor.writable()"
+                  (pointerdown)="editor.beginGesture()"
+                  (pointerup)="editor.commitGesture()"
+                  (pointercancel)="editor.commitGesture()"
+                  (input)="onLineFeatherInput($event)"
+                />
+              </div>
+
+              <div class="slider-row">
+                <div class="slider-meta">
+                  <label for="pc-ed-line-opacity">{{ t.lineOpacity }}</label>
+                  <span class="val">{{ t.percentInt(editor.lineOpacity()) }}</span>
+                </div>
+                <input
+                  id="pc-ed-line-opacity"
+                  type="range"
+                  min="0"
+                  max="100"
+                  step="1"
+                  [value]="editor.lineOpacity()"
+                  [disabled]="!editor.writable()"
+                  (pointerdown)="editor.beginGesture()"
+                  (pointerup)="editor.commitGesture()"
+                  (pointercancel)="editor.commitGesture()"
+                  (input)="onLineOpacityInput($event)"
+                />
+              </div>
+            </div>
+
+            @if (editor.hasLineStrokes()) {
+              <div class="spot-list-head">
+                <span>{{ t.lineCount(editor.activeLineStrokes().length) }}</span>
+                <button
+                  type="button"
+                  class="btn quiet"
+                  [disabled]="!editor.writable()"
+                  (click)="editor.clearAllLineStrokes()"
+                >
+                  {{ t.lineClearAll }}
+                </button>
+              </div>
+              <ul class="spot-list">
+                @for (st of editor.activeLineStrokes(); track st.id; let i = $index) {
+                  <li [class.selected]="editor.selectedLineStrokeId() === st.id">
+                    <button
+                      type="button"
+                      class="spot-select"
+                      (click)="editor.selectLineStroke(st.id)"
+                    >
+                      <span>{{ t.lineItemLabel(i + 1) }}</span>
+                      <span class="spot-kind">{{
+                        st.mode === 'clone' ? t.spotModeClone : t.spotModeHeal
+                      }}</span>
+                    </button>
+                    <button
+                      type="button"
+                      class="btn quiet"
+                      [attr.aria-pressed]="st.enabled !== false"
+                      [attr.aria-label]="st.enabled !== false ? t.disableStep : t.enableStep"
+                      [disabled]="!editor.writable()"
+                      (click)="editor.toggleLineStroke(st.id)"
+                    >
+                      <app-icon [name]="st.enabled !== false ? 'eye' : 'eyeOff'" [size]="14" />
+                    </button>
+                    <button
+                      type="button"
+                      class="btn quiet"
+                      [attr.aria-label]="t.lineDelete"
+                      [disabled]="!editor.writable()"
+                      (click)="editor.removeLineStroke(st.id)"
+                    >
+                      <app-icon name="trash" [size]="14" />
+                    </button>
+                  </li>
+                }
+              </ul>
+            } @else {
+              <p class="spot-empty">{{ t.lineEmpty }}</p>
+            }
+          </div>
+        }
+      </section>
+    }
+
+    @case ('masks') {
+      <!-- Masks rendered directly without an extra accordion click -->
+      <div class="masks-pane">
+        <app-mask-panel />
+      </div>
+    }
+  }
+</div>
+
+<!-- Fixed compact 1-row footer -->
 <div class="panel-actions">
   @if (editor.writable()) {
-    <button type="button" class="btn" (click)="actions.run('editor.applyPreset')">
-      {{ t.presets }}
+    <button
+      type="button"
+      class="btn footer-btn"
+      [attr.title]="t.presets"
+      (click)="actions.run('editor.applyPreset')"
+    >
+      <span>{{ t.presetsShort }}</span>
     </button>
-    <button type="button" class="btn" (click)="actions.run('editor.copyOps')">
-      <app-icon name="copy" [size]="14" />
-      <span>{{ t.copyOps }}</span>
+    <button
+      type="button"
+      class="btn footer-btn"
+      [attr.title]="t.copyOps"
+      [attr.aria-label]="t.copyOps"
+      (click)="actions.run('editor.copyOps')"
+    >
+      <app-icon name="copy" [size]="13" />
+      <span>{{ t.copyOpsShort }}</span>
     </button>
   }
-  <button type="button" class="btn primary export-btn" (click)="actions.run('photo.export')">
-    <app-icon name="download" [size]="14" />
-    <span>{{ t.exportPhoto }}</span>
+  <button
+    type="button"
+    class="btn primary footer-btn export-btn"
+    [attr.title]="t.exportPhoto"
+    (click)="actions.run('photo.export')"
+  >
+    <app-icon name="download" [size]="13" />
+    <span>{{ t.exportShort }}</span>
   </button>
 </div>

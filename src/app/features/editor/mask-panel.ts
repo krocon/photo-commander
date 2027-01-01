@@ -443,6 +443,50 @@ export class MaskPanel {
     this.editor.updateMaskMeta(m.id, { invert: !this.activeInvert() });
   }
 
+  protected onTeethYellowInput(event: Event): void {
+    const m = this.activeMask();
+    const raw = Number((event.target as HTMLInputElement).value);
+    if (!m || !Number.isFinite(raw)) return;
+    const yellowReduce = clamp(Math.round(raw), 0, 100);
+    const redReduce = clamp(Math.round(yellowReduce * 0.3), 0, 100);
+    const cur = this.neutralizeParams();
+    this.editor.updateMaskSubOp(m.id, 'neutralize', { ...cur, yellowReduce, redReduce });
+  }
+
+  protected resetTeethYellow(): void {
+    const m = this.activeMask();
+    if (!m || !this.editor.writable()) return;
+    const cur = this.neutralizeParams();
+    this.editor.updateMaskSubOp(m.id, 'neutralize', { ...cur, yellowReduce: 65, redReduce: 20 });
+  }
+
+  /**
+   * Teeth brightness slider (`E36`): drives `neutralize.lift` together with a paired linear
+   * `exposure` boost inside the Oklab-gated teeth mask so bright enamel lifts visibly.
+   */
+  protected onTeethLiftInput(event: Event): void {
+    const m = this.activeMask();
+    const raw = Number((event.target as HTMLInputElement).value);
+    if (!m || !Number.isFinite(raw)) return;
+    const lift = clamp(Math.round(raw), -50, 100);
+    const ev = Math.round(lift * 0.0065 * 1000) / 1000;
+    const cur = this.neutralizeParams();
+    this.editor.updateMaskSubOps(m.id, [
+      ['neutralize', { ...cur, lift }],
+      ['exposure', { ev }],
+    ]);
+  }
+
+  protected resetTeethLift(): void {
+    const m = this.activeMask();
+    if (!m || !this.editor.writable()) return;
+    const cur = this.neutralizeParams();
+    this.editor.updateMaskSubOps(m.id, [
+      ['neutralize', { ...cur, lift: 45 }],
+      ['exposure', { ev: 0.29 }],
+    ]);
+  }
+
   protected onNeutralizeInput(
     key: 'yellowReduce' | 'redReduce' | 'floorB' | 'warmthPreserve' | 'lift',
     event: Event,

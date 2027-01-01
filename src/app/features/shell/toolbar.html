@@ -164,6 +164,10 @@
     <button type="button" class="btn quiet" appAction="view.fullscreen">
       <app-icon [name]="fullscreen() ? 'windowed' : 'fullscreen'" />
     </button>
+    <button type="button" class="btn edit-btn" appAction="editor.toggle">
+      <app-icon name="develop" [size]="15" />
+      <span>{{ t.edit }}</span>
+    </button>
     <button type="button" class="btn quiet" appAction="view.inspector">
       <app-icon name="info" />
     </button>

@@ -24,6 +24,7 @@ export const SHELL_TEXTS_DE: Translation<ShellTextsEn> = {
     rating: 'Bewertung',
   },
   view: 'Ansicht',
+  edit: 'Bearbeiten',
   more: 'Mehr',
   panelsHidden: (key) =>
     `Leisten ausgeblendet. ${key ? `${key} oder das` : 'Das'} Kontextmenü holt sie zurück.`,

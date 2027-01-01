@@ -60,7 +60,12 @@ describe('SettingsDialog', () => {
       field(key).value = value;
       field(key).dispatchEvent(new Event('input'));
     };
-    const status = () => el.querySelector('[role=status]')!.textContent!.trim();
+    const status = () => el.querySelector('.footer-status')!.textContent!.trim();
+    const search = () => el.querySelector<HTMLInputElement>('.search-input')!;
+    const tab = (label: string) =>
+      [...el.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find(
+        (b) => b.textContent?.trim() === label,
+      )!;
     const alerts = () => [...el.querySelectorAll('[role=alert]')].map((a) => a.textContent!.trim());
     return {
       ...api,
@@ -73,6 +78,8 @@ describe('SettingsDialog', () => {
       button,
       type,
       status,
+      search,
+      tab,
       alerts,
     };
   }
@@ -93,7 +100,68 @@ describe('SettingsDialog', () => {
     expect(field('viewer.interval').value).toBe('10');
     expect(field('grid.names').checked).toBe(false);
     expect(field('cache.thumbsGiB').value).toBe('2');
-    expect(document.activeElement).toBe(field('general.language'));
+    expect(document.activeElement).toBe(el.querySelector('.search-input'));
+  });
+
+  it('switches categories via the left sidebar and supports keyboard navigation', async () => {
+    const { el, tab, update } = await render();
+    const section = (id: string) =>
+      el.querySelector<HTMLElement>(`section[aria-labelledby="pc-set-${id}"]`)!;
+
+    // General is visible initially; other categories are hidden
+    expect(tab('General').getAttribute('aria-selected')).toBe('true');
+    expect(section('general').hidden).toBe(false);
+    expect(section('grid').hidden).toBe(true);
+
+    // Click Grid in the sidebar
+    tab('Grid').click();
+    await update();
+    expect(tab('Grid').getAttribute('aria-selected')).toBe('true');
+    expect(section('general').hidden).toBe(true);
+    expect(section('grid').hidden).toBe(false);
+
+    // ArrowDown moves to Tagging
+    tab('Grid').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+    await update();
+    expect(tab('Tagging').getAttribute('aria-selected')).toBe('true');
+    expect(section('tagging').hidden).toBe(false);
+
+    // Data & backup category hosts export/import and read-only promise
+    tab('Data & backup').click();
+    await update();
+    expect(el.querySelector<HTMLElement>('.data-panel')!.hidden).toBe(false);
+    expect(section('tagging').hidden).toBe(true);
+  });
+
+  it('filters settings live across all categories and clears search on first Escape', async () => {
+    const { el, search, dialogs, update } = await render();
+    const section = (id: string) =>
+      el.querySelector<HTMLElement>(`section[aria-labelledby="pc-set-${id}"]`)!;
+
+    // Search for "tile" -> surfaces matching rows in Grid even while General was selected
+    search().value = 'tile';
+    search().dispatchEvent(new Event('input'));
+    await update();
+    expect(section('grid').hidden).toBe(false);
+    expect(section('general').hidden).toBe(true);
+    expect(el.querySelector<HTMLElement>('.row:has(#pc-set-grid\\.tileWidth)')?.hidden).toBe(false);
+    expect(el.querySelector<HTMLElement>('.row:has(#pc-set-grid\\.names)')?.hidden).toBe(true);
+
+    // No matches shows empty state
+    search().value = 'zzzz-does-not-exist';
+    search().dispatchEvent(new Event('input'));
+    await update();
+    expect(el.querySelector('.search-summary')?.textContent).toContain('No settings match');
+    expect(el.querySelector('.empty-search')).not.toBeNull();
+
+    // First Escape in search clears query without closing modal
+    search().dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
+    );
+    await update();
+    expect(search().value).toBe('');
+    expect(dialogs.open()).toBe('settings');
+    expect(section('general').hidden).toBe(false);
   });
 
   it('applies every change at once, the language to itself', async () => {
@@ -142,9 +210,11 @@ describe('SettingsDialog', () => {
   });
 
   it('resets one section and leaves the others', async () => {
-    const { store, button, update, status } = await render('desktop', (api) => {
+    const { store, button, tab, update, status } = await render('desktop', (api) => {
       api.stored = { 'grid.names': false, 'grid.fit': 'cover', 'appearance.theme': 'light' };
     });
+    tab('Grid').click();
+    await update();
     const reset = button('Reset “Grid”');
     expect(button('Reset “Cache”').getAttribute('aria-disabled')).toBe('true');
     expect(reset.getAttribute('aria-disabled')).toBeNull();
@@ -174,7 +244,9 @@ describe('SettingsDialog', () => {
 
   describe('cache', () => {
     it('shows what is used and clears one kind after a question', async () => {
-      const { el, api, button, update, status } = await render();
+      const { el, api, button, tab, update, status } = await render();
+      tab('Cache').click();
+      await update();
       expect(el.textContent).toContain('Thumbnails: 1,234 files, 3 GB');
       expect(el.textContent).toContain('Previews: 2 files, 1.5 KB');
       button('Clear thumbnails').click();
@@ -191,7 +263,9 @@ describe('SettingsDialog', () => {
     });
 
     it('Esc and Cancel take the question back, the dialog stays', async () => {
-      const { api, button, update, dialogs } = await render();
+      const { api, button, tab, update, dialogs } = await render();
+      tab('Cache').click();
+      await update();
       button('Clear previews').click();
       await update();
       document.activeElement!.dispatchEvent(
@@ -243,7 +317,7 @@ describe('SettingsDialog', () => {
   });
 
   it('explains every problem with the file until it is dismissed', async () => {
-    const { el, button, update, field, store, api } = await render('desktop', (a) => {
+    const { el, button, update, store, api } = await render('desktop', (a) => {
       a.loadWarnings = [
         { code: 'broken', key: null, file: 'settings.json.bad' },
         { code: 'unreadable', key: null, file: null },
@@ -262,7 +336,7 @@ describe('SettingsDialog', () => {
     button('OK').click();
     await update();
     expect(texts()).toEqual([]);
-    expect(document.activeElement).toBe(field('general.language'));
+    expect(document.activeElement).toBe(el.querySelector('.search-input'));
 
     api.failSave = { code: 'permission_denied', message: 'x' };
     store.set('grid.names', false);

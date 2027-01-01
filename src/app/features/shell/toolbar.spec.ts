@@ -7,8 +7,10 @@ import { Host } from '../../core/backend/host';
 import { SettingsStore } from '../../core/settings/settings.store';
 import { DialogService } from '../../shared/dialog/dialog.service';
 import { NoticeService } from '../../shared/notices';
+import { EditorStore } from '../editor/editor.store';
 import { LibraryStore } from '../library/library.store';
 import { PhotosStore } from '../photos/photos.store';
+import { ViewerStore } from '../viewer/viewer.store';
 import { LayoutStore } from './layout.store';
 import { Toolbar } from './toolbar';
 import { ViewActions } from './view-actions';
@@ -125,6 +127,29 @@ describe('Toolbar: buttons', () => {
     setLanguage('de');
     await fixture.whenStable();
     expect(sidebar.title).toBe('Ordnerleiste (B)');
+  });
+
+  it('shows a labeled Edit button that opens the cursor photo straight into the editor', async () => {
+    const { el, layout, store, fixture } = await setup();
+    const viewer = TestBed.inject(ViewerStore);
+    const editor = TestBed.inject(EditorStore);
+    const editBtn = el.querySelector<HTMLButtonElement>('.edit-btn');
+    expect(editBtn).not.toBeNull();
+    expect(editBtn!.textContent?.trim()).toBe('Edit');
+    expect(editBtn!.title).toBe('Edit photo (E)');
+    expect(editBtn!.hasAttribute('aria-disabled')).toBe(false);
+
+    editBtn!.click();
+    await fixture.whenStable();
+    expect(viewer.open()).toBe(true);
+    expect(editor.active()).toBe(true);
+    expect(layout.inspector()).toBe(true);
+
+    // When no photos are visible and viewer is closed, Edit is disabled
+    viewer.close();
+    store.query.set('does-not-match-anything');
+    await fixture.whenStable();
+    expect(editBtn!.getAttribute('aria-disabled')).toBe('true');
   });
 
   it('one that is not possible keeps the focus and does nothing', async () => {

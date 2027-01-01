@@ -67,35 +67,37 @@
     @for (group of groups; track group.id) {
       <div class="slider-group">
         <span class="group-title">{{ t[group.headingKey] }}</span>
-        @for (s of group.sliders; track s.key) {
-          @let val = sliderValue(s.key);
-          <div class="slider-row">
-            <div class="slider-meta">
-              <label
-                [for]="'pc-contour-' + s.key"
-                [title]="t.doubleClickReset"
+        <div class="slider-grid">
+          @for (s of group.sliders; track s.key) {
+            @let val = sliderValue(s.key);
+            <div class="slider-row">
+              <div class="slider-meta">
+                <label
+                  [for]="'pc-contour-' + s.key"
+                  [title]="t.doubleClickReset"
+                  (dblclick)="resetSlider(s.key)"
+                >
+                  {{ t[s.labelKey] }}
+                </label>
+                <span class="val" (dblclick)="resetSlider(s.key)">{{ t.signedInt(val) }}</span>
+              </div>
+              <input
+                [id]="'pc-contour-' + s.key"
+                type="range"
+                min="-100"
+                max="100"
+                step="1"
+                [value]="val"
+                [disabled]="!editor.writable() || face.enabled === false"
+                (pointerdown)="editor.beginGesture()"
+                (pointerup)="editor.commitGesture()"
+                (pointercancel)="editor.commitGesture()"
+                (input)="onSliderInput(s.key, $event)"
                 (dblclick)="resetSlider(s.key)"
-              >
-                {{ t[s.labelKey] }}
-              </label>
-              <span class="val" (dblclick)="resetSlider(s.key)">{{ t.signedInt(val) }}</span>
+              />
             </div>
-            <input
-              [id]="'pc-contour-' + s.key"
-              type="range"
-              min="-100"
-              max="100"
-              step="1"
-              [value]="val"
-              [disabled]="!editor.writable() || face.enabled === false"
-              (pointerdown)="editor.beginGesture()"
-              (pointerup)="editor.commitGesture()"
-              (pointercancel)="editor.commitGesture()"
-              (input)="onSliderInput(s.key, $event)"
-              (dblclick)="resetSlider(s.key)"
-            />
-          </div>
-        }
+          }
+        </div>
       </div>
     }
   }

@@ -1,5 +1,6 @@
 import { computed, DestroyRef, effect, inject, Injectable, signal, untracked } from '@angular/core';
 import { describeFsError, toFsError } from '../../core/errors/fs-error';
+import { SettingsStore } from '../../core/settings/settings.store';
 import { SidecarApi } from '../../core/sidecar/sidecar-api';
 import type {
   DetectedMaskRegion,
@@ -77,6 +78,7 @@ import {
 import { EDITOR_TEXTS } from './editor-texts';
 
 export type DockTab = 'info' | 'edit' | 'actions';
+export type EditSubTab = 'basic' | 'portrait' | 'retouch' | 'masks';
 export type CompareMode = 'off' | 'original' | 'split';
 export type MaskToolMode =
   'none' | 'teethSeed' | 'eyesSeed' | 'brushAdd' | 'brushSubtract' | 'radial' | 'linear';
@@ -120,6 +122,7 @@ export const SAVE_DEBOUNCE_MS = 300;
 @Injectable({ providedIn: 'root' })
 export class EditorStore {
   private readonly sidecar = inject(SidecarApi);
+  private readonly settings = inject(SettingsStore);
   private readonly photos = inject(PhotosStore);
   private readonly selection = inject(SelectionStore);
   private readonly library = inject(LibraryStore);
@@ -129,6 +132,8 @@ export class EditorStore {
 
   readonly active = signal(false);
   readonly dockTab = signal<DockTab>('info');
+  readonly editSubTab = signal<EditSubTab>('basic');
+  readonly soloSections = computed(() => this.settings.values()['editor.soloSections']);
   readonly photoId = signal<string | null>(null);
   readonly ops = signal<readonly EditOp[]>([]);
   readonly selectedOpId = signal<string | null>(null);
@@ -449,6 +454,26 @@ export class EditorStore {
     }
   }
 
+  setEditSubTab(tab: EditSubTab): void {
+    this.editSubTab.set(tab);
+    if (
+      tab === 'portrait' &&
+      !this.portraitSectionOpen() &&
+      !this.bokehSectionOpen() &&
+      !this.contourSectionOpen()
+    ) {
+      this.portraitSectionOpen.set(true);
+    } else if (tab === 'retouch' && !this.spotSectionOpen() && !this.lineHealSectionOpen()) {
+      this.spotSectionOpen.set(true);
+    } else if (tab === 'masks') {
+      this.maskSectionOpen.set(true);
+    }
+  }
+
+  toggleSoloSections(): void {
+    this.settings.set('editor.soloSections', !this.soloSections());
+  }
+
   async closeEditor(hideInspector = false): Promise<void> {
     this.cropMode.set(false);
     this.cropInitial.set(DEFAULT_CROP_PARAMS);
@@ -504,6 +529,7 @@ export class EditorStore {
   openCrop(): void {
     if (!this.viewer.open() || !this.writable()) return;
     if (!this.active()) this.openEditor('edit');
+    this.editSubTab.set('basic');
     this.exitMaskTool();
     this.exitSpotHeal();
     this.exitLineHeal();
@@ -687,6 +713,7 @@ export class EditorStore {
   openMasksSection(selectMaskId?: string | null): void {
     if (!this.viewer.open()) return;
     if (!this.active() || this.dockTab() !== 'edit') this.openEditor('edit');
+    this.editSubTab.set('masks');
     this.maskSectionOpen.set(true);
     this.maskSectionFocusTick.update((n) => n + 1);
     if (selectMaskId !== undefined) {
@@ -964,6 +991,7 @@ export class EditorStore {
       const next = insertCanonicalRetouchOp(current, created);
       this.applyDiscreteMutation(current, next, created.id);
       this.activeMaskId.set(created.id);
+      this.editSubTab.set('masks');
       this.maskSectionOpen.set(true);
       this.exitMaskTool();
     } catch (e) {
@@ -991,6 +1019,7 @@ export class EditorStore {
     });
     this.applyDiscreteMutation(before, ops, activeOpId);
     this.activeMaskId.set(activeOpId);
+    this.editSubTab.set('masks');
     this.maskSectionOpen.set(true);
     this.setMaskTool('brushAdd');
   }
@@ -1021,6 +1050,7 @@ export class EditorStore {
     });
     this.applyDiscreteMutation(before, ops, activeOpId);
     this.activeMaskId.set(activeOpId);
+    this.editSubTab.set('masks');
     this.maskSectionOpen.set(true);
     this.setMaskTool('radial');
   }
@@ -1049,6 +1079,7 @@ export class EditorStore {
     });
     this.applyDiscreteMutation(before, ops, activeOpId);
     this.activeMaskId.set(activeOpId);
+    this.editSubTab.set('masks');
     this.maskSectionOpen.set(true);
     this.setMaskTool('linear');
   }
@@ -1083,6 +1114,19 @@ export class EditorStore {
     if (!this.writable()) return;
     const before = this.ops();
     const next = upsertMaskSubOp(before, opId, subOpType, params);
+    this.applyLiveOrDiscreteMutation(before, next, opId);
+  }
+
+  updateMaskSubOps(
+    opId: string,
+    entries: readonly (readonly [KnownOpType, Record<string, unknown>])[],
+  ): void {
+    if (!this.writable() || entries.length === 0) return;
+    const before = this.ops();
+    let next: EditOp[] = [...before];
+    for (const [subOpType, params] of entries) {
+      next = upsertMaskSubOp(next, opId, subOpType, params);
+    }
     this.applyLiveOrDiscreteMutation(before, next, opId);
   }
 
@@ -1145,6 +1189,7 @@ export class EditorStore {
     this.exitMaskTool();
     this.exitLineHeal();
     this.compareMode.set('off');
+    this.editSubTab.set('retouch');
     this.spotSectionOpen.set(true);
     this.spotHealMode.set(true);
     this.spotPinsVisible.set(true);
@@ -1386,6 +1431,7 @@ export class EditorStore {
     this.exitMaskTool();
     this.exitSpotHeal();
     this.compareMode.set('off');
+    this.editSubTab.set('retouch');
     this.lineHealSectionOpen.set(true);
     this.lineHealMode.set(true);
     const existing = this.activeLineHealOp();
@@ -1521,6 +1567,7 @@ export class EditorStore {
   openContourSection(): void {
     if (!this.viewer.open()) return;
     if (!this.active() || this.dockTab() !== 'edit') this.openEditor('edit');
+    this.editSubTab.set('portrait');
     this.contourSectionOpen.set(true);
   }
 
@@ -1585,6 +1632,7 @@ export class EditorStore {
         this.applyDiscreteMutation(current, next, created.id);
         this.selectedContourFaceId.set(detectedFaces[0]?.id ?? null);
       }
+      this.editSubTab.set('portrait');
       this.contourSectionOpen.set(true);
     } catch (e) {
       this.notices.show(describeFsError(toFsError(e)), 'error');
@@ -1646,6 +1694,7 @@ export class EditorStore {
   openPortraitSection(): void {
     if (!this.viewer.open()) return;
     if (!this.active() || this.dockTab() !== 'edit') this.openEditor('edit');
+    this.editSubTab.set('portrait');
     this.portraitSectionOpen.set(true);
     this.portraitSectionFocusTick.update((n) => n + 1);
   }
@@ -1722,11 +1771,14 @@ export class EditorStore {
       const { ops, firstCreatedId } = mergePortraitOpsCanonical(current, generated);
       this.applyDiscreteMutation(current, ops, firstCreatedId);
       if (target === 'faceContour') {
+        this.editSubTab.set('portrait');
         this.contourSectionOpen.set(true);
       } else if (target === 'blemishes') {
+        this.editSubTab.set('retouch');
         this.spotSectionOpen.set(true);
       } else if (firstCreatedId) {
         this.activeMaskId.set(firstCreatedId);
+        this.editSubTab.set('masks');
         this.maskSectionOpen.set(true);
       }
     } catch (e) {
@@ -1902,6 +1954,7 @@ export class EditorStore {
   openColorGradingSection(): void {
     if (!this.viewer.open()) return;
     if (!this.active() || this.dockTab() !== 'edit') this.openEditor('edit');
+    this.editSubTab.set('basic');
     this.colorGradingSectionOpen.set(true);
     this.colorGradingSectionFocusTick.update((n) => n + 1);
   }
@@ -1909,6 +1962,7 @@ export class EditorStore {
   openBokehSection(): void {
     if (!this.viewer.open()) return;
     if (!this.active() || this.dockTab() !== 'edit') this.openEditor('edit');
+    this.editSubTab.set('portrait');
     this.bokehSectionOpen.set(true);
   }
 
@@ -1944,6 +1998,7 @@ export class EditorStore {
       }
       const savedId = existingIdx >= 0 ? next[existingIdx].id : next[next.length - 1].id;
       this.applyDiscreteMutation(current, next, savedId);
+      this.editSubTab.set('portrait');
       this.bokehSectionOpen.set(true);
     } catch (e) {
       this.notices.show(describeFsError(toFsError(e)), 'error');
@@ -1992,6 +2047,7 @@ export class EditorStore {
   openHeadshotSection(): void {
     if (!this.viewer.open()) return;
     if (!this.active() || this.dockTab() !== 'edit') this.openEditor('edit');
+    this.editSubTab.set('portrait');
     this.portraitSectionOpen.set(true);
     this.portraitSectionFocusTick.update((n) => n + 1);
   }

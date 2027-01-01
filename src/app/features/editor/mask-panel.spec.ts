@@ -42,10 +42,16 @@ describe('MaskPanel', () => {
     expect(el.querySelector('#pc-mask-warmth')).not.toBeNull();
     expect(el.querySelector('#pc-mask-opacity')).not.toBeNull();
 
-    // Update yellowReduce slider
+    // Update yellowReduce slider -> updates yellowReduce + proportional redReduce
     const yellow = el.querySelector<HTMLInputElement>('#pc-mask-yellow')!;
     yellow.value = '60';
     yellow.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+
+    // Update brightness slider -> updates both neutralize.lift and paired exposure.ev
+    const lift = el.querySelector<HTMLInputElement>('#pc-mask-lift')!;
+    lift.value = '80';
+    lift.dispatchEvent(new Event('input'));
     fixture.detectChanges();
 
     const subs = editor.activeMask()!.params['ops'] as {
@@ -53,6 +59,9 @@ describe('MaskPanel', () => {
       params: Record<string, unknown>;
     }[];
     expect(subs.find((s) => s.op === 'neutralize')?.params['yellowReduce']).toBe(60);
+    expect(subs.find((s) => s.op === 'neutralize')?.params['redReduce']).toBe(18);
+    expect(subs.find((s) => s.op === 'neutralize')?.params['lift']).toBe(80);
+    expect(subs.find((s) => s.op === 'exposure')?.params['ev']).toBe(0.52);
   });
 
   it('shows generic sliders for a radial mask and supports shape hover preview (E39)', async () => {

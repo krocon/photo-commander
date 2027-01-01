@@ -1,3 +1,22 @@
+@if (!layout.narrow()) {
+  <div
+    class="splitter"
+    role="separator"
+    tabindex="0"
+    aria-orientation="vertical"
+    [attr.aria-label]="t.inspectorWidth"
+    [attr.aria-valuenow]="width()"
+    [attr.aria-valuemin]="minWidth"
+    [attr.aria-valuemax]="maxWidth"
+    [attr.aria-valuetext]="t.px(width())"
+    (keydown)="onSplitterKey($event)"
+    (pointerdown)="onSplitterDown($event)"
+    (pointermove)="onSplitterMove($event)"
+    (pointerup)="onSplitterUp()"
+    (pointercancel)="endSplitterDrag()"
+    (dblclick)="resetWidth()"
+  ></div>
+}
 <header>
   @if (viewer.open()) {
     <div class="dock-tabs" role="tablist" [attr.aria-label]="et.dockTabsLabel">
@@ -43,117 +62,138 @@
   </button>
 </header>
 @if (photo()) {
-  <app-histogram [src]="src()" [liveBins]="editor.active() ? editor.liveHistogramBins() : null" />
+  <section class="histogram-box" [class.collapsed]="!layout.inspectorHistogram()">
+    <button
+      type="button"
+      class="histogram-toggle"
+      [attr.aria-expanded]="layout.inspectorHistogram()"
+      [attr.title]="t.histogramToggle"
+      (click)="toggleHistogram()"
+    >
+      <app-icon [name]="layout.inspectorHistogram() ? 'expanded' : 'collapsed'" [size]="12" />
+      <span>{{ t.histogramTitle }}</span>
+    </button>
+    @if (layout.inspectorHistogram()) {
+      <app-histogram
+        [src]="src()"
+        [liveBins]="editor.active() ? editor.liveHistogramBins() : null"
+      />
+    }
+  </section>
   @switch (activeTab()) {
     @case ('edit') {
-      <app-editor-panel />
+      <app-editor-panel class="edit-slot" />
     }
     @case ('actions') {
-      <app-action-chain />
+      <div class="inspector-scroll">
+        <app-action-chain />
+      </div>
     }
     @default {
-      @if (variantBanner(); as v) {
-        <div class="variant-banner" role="note">
-          <div class="variant-meta">
-            <span class="variant-pill">{{ v.badge }}</span>
-            <span class="variant-summary">{{ v.summary }}</span>
-          </div>
-          @if (writable()) {
-            <button
-              type="button"
-              class="btn quiet variant-rename"
-              [attr.aria-label]="st.renameVariant"
-              [title]="st.renameVariant"
-              (click)="renameVariant()"
-            >
-              {{ st.rename }}
-            </button>
-          }
-        </div>
-      }
-      <div class="tagging" role="group" [attr.aria-label]="st.tagging">
-        @if (writable()) {
-          <div class="tag-row">
-            <div class="stars" role="group" [attr.aria-label]="st.rating">
-              @for (n of stars; track n) {
-                <button
-                  type="button"
-                  class="btn quiet star"
-                  [class.active]="tags().rating >= n"
-                  [attr.aria-pressed]="tags().rating === n"
-                  [attr.aria-label]="tags().rating === n ? st.clearRating : st.rateStar(n)"
-                  [title]="tags().rating === n ? st.clearRating : st.rateStar(n)"
-                  (click)="rate(n)"
-                >
-                  <span aria-hidden="true">{{ tags().rating >= n ? '★' : '☆' }}</span>
-                </button>
-              }
+      <div class="inspector-scroll">
+        @if (variantBanner(); as v) {
+          <div class="variant-banner" role="note">
+            <div class="variant-meta">
+              <span class="variant-pill">{{ v.badge }}</span>
+              <span class="variant-summary">{{ v.summary }}</span>
             </div>
-            <button
-              type="button"
-              class="btn quiet reject-btn"
-              [class.rejected]="tags().rejected"
-              [attr.aria-pressed]="tags().rejected"
-              [attr.aria-label]="st.toggleRejected"
-              [title]="st.toggleRejected"
-              (click)="toggleRejected()"
-            >
-              <app-icon name="reject" [size]="16" />
-            </button>
-          </div>
-          <div class="colors" role="group" [attr.aria-label]="st.colorLabel">
-            @for (c of colorLabels; track c) {
+            @if (writable()) {
               <button
                 type="button"
-                class="btn quiet color-btn"
-                [attr.aria-pressed]="tags().color === c"
-                [attr.aria-label]="st.toggleColor(st.colors[c])"
-                [title]="st.toggleColor(st.colors[c])"
-                (click)="toggleColor(c)"
+                class="btn quiet variant-rename"
+                [attr.aria-label]="st.renameVariant"
+                [title]="st.renameVariant"
+                (click)="renameVariant()"
               >
-                <span class="dot" [class]="'dot dot-' + c" aria-hidden="true"></span>
+                {{ st.rename }}
               </button>
             }
           </div>
-        } @else {
-          <div class="tag-ro">
-            @if (tags().rating > 0) {
-              <span class="ro-stars" aria-hidden="true">{{ '★'.repeat(tags().rating) }}</span>
-              <span class="visually-hidden">{{ st.stars(tags().rating) }}</span>
-            } @else {
-              <span class="ro-unrated">{{ st.unrated }}</span>
-            }
-            @if (tags().color; as c) {
-              <span class="ro-color">
-                <span class="dot" [class]="'dot dot-' + c" aria-hidden="true"></span>
-                {{ st.colors[c] }}
-              </span>
-            }
-            @if (tags().rejected) {
-              <span class="ro-rejected">{{ st.rejected }}</span>
-            }
-          </div>
         }
-      </div>
-      <div class="info" [class.reading]="reading()" [attr.aria-busy]="reading()">
-        <p class="exposure read">{{ exposure() }}</p>
-        @if (error()) {
-          <p class="error">{{ error() }}</p>
-        }
-        <dl>
-          @for (row of rows(); track row.key) {
-            <dt>{{ t[row.key] }}</dt>
-            <dd [class.read]="row.read">{{ row.value }}</dd>
+        <div class="tagging" role="group" [attr.aria-label]="st.tagging">
+          @if (writable()) {
+            <div class="tag-row">
+              <div class="stars" role="group" [attr.aria-label]="st.rating">
+                @for (n of stars; track n) {
+                  <button
+                    type="button"
+                    class="btn quiet star"
+                    [class.active]="tags().rating >= n"
+                    [attr.aria-pressed]="tags().rating === n"
+                    [attr.aria-label]="tags().rating === n ? st.clearRating : st.rateStar(n)"
+                    [title]="tags().rating === n ? st.clearRating : st.rateStar(n)"
+                    (click)="rate(n)"
+                  >
+                    <span aria-hidden="true">{{ tags().rating >= n ? '★' : '☆' }}</span>
+                  </button>
+                }
+              </div>
+              <button
+                type="button"
+                class="btn quiet reject-btn"
+                [class.rejected]="tags().rejected"
+                [attr.aria-pressed]="tags().rejected"
+                [attr.aria-label]="st.toggleRejected"
+                [title]="st.toggleRejected"
+                (click)="toggleRejected()"
+              >
+                <app-icon name="reject" [size]="16" />
+              </button>
+            </div>
+            <div class="colors" role="group" [attr.aria-label]="st.colorLabel">
+              @for (c of colorLabels; track c) {
+                <button
+                  type="button"
+                  class="btn quiet color-btn"
+                  [attr.aria-pressed]="tags().color === c"
+                  [attr.aria-label]="st.toggleColor(st.colors[c])"
+                  [title]="st.toggleColor(st.colors[c])"
+                  (click)="toggleColor(c)"
+                >
+                  <span class="dot" [class]="'dot dot-' + c" aria-hidden="true"></span>
+                </button>
+              }
+            </div>
+          } @else {
+            <div class="tag-ro">
+              @if (tags().rating > 0) {
+                <span class="ro-stars" aria-hidden="true">{{ '★'.repeat(tags().rating) }}</span>
+                <span class="visually-hidden">{{ st.stars(tags().rating) }}</span>
+              } @else {
+                <span class="ro-unrated">{{ st.unrated }}</span>
+              }
+              @if (tags().color; as c) {
+                <span class="ro-color">
+                  <span class="dot" [class]="'dot dot-' + c" aria-hidden="true"></span>
+                  {{ st.colors[c] }}
+                </span>
+              }
+              @if (tags().rejected) {
+                <span class="ro-rejected">{{ st.rejected }}</span>
+              }
+            </div>
           }
-        </dl>
-      </div>
-      <div class="actions">
-        @for (button of buttons(); track button.id) {
-          <button type="button" class="btn" [appAction]="button.id">
-            <app-icon [name]="button.icon" [size]="16" />
-            {{ button.label }}
-          </button>
-        }
+        </div>
+        <div class="info" [class.reading]="reading()" [attr.aria-busy]="reading()">
+          <p class="exposure read">{{ exposure() }}</p>
+          @if (error()) {
+            <p class="error">{{ error() }}</p>
+          }
+          <dl>
+            @for (row of rows(); track row.key) {
+              <dt>{{ t[row.key] }}</dt>
+              <dd [class.read]="row.read">{{ row.value }}</dd>
+            }
+          </dl>
+        </div>
+        <div class="actions">
+          @for (button of buttons(); track button.id) {
+            <button type="button" class="btn" [appAction]="button.id">
+              <app-icon [name]="button.icon" [size]="16" />
+              {{ button.label }}
+            </button>
+          }
+        </div>
       </div>
     }
   }

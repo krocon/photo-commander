@@ -24,6 +24,8 @@ export class LayoutStore {
   readonly sidebar = computed(() => this.visible('sidebar'));
   readonly inspector = computed(() => this.visible('inspector'));
   readonly sidebarWidth = computed(() => this.settings.values()['layout.sidebarWidth']);
+  readonly inspectorWidth = computed(() => this.settings.values()['layout.inspectorWidth']);
+  readonly inspectorHistogram = computed(() => this.settings.values()['layout.inspectorHistogram']);
 
   /** Bumped when the search field, or the grid, should get the keyboard. */
   readonly searchRequests = signal(0);
@@ -86,6 +88,18 @@ export class LayoutStore {
       'layout.sidebarWidth',
       Math.round(Math.min(spec.max, Math.max(spec.min, px))),
     );
+  }
+
+  setInspectorWidth(px: number): void {
+    const spec = SCHEMA['layout.inspectorWidth'] as { min: number; max: number };
+    this.settings.set(
+      'layout.inspectorWidth',
+      Math.round(Math.min(spec.max, Math.max(spec.min, px))),
+    );
+  }
+
+  toggleInspectorHistogram(): void {
+    this.settings.set('layout.inspectorHistogram', !this.inspectorHistogram());
   }
 
   private visible(panel: Panel): boolean {

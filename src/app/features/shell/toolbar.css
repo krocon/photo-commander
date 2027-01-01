@@ -81,9 +81,44 @@ app-breadcrumbs {
   font-size: var(--font-size-small);
 }
 
+.edit-btn {
+  flex-shrink: 0;
+  gap: var(--space-1);
+  padding: 0 var(--space-2);
+  border-color: color-mix(in srgb, var(--color-accent) 55%, var(--color-border));
+  background: color-mix(in srgb, var(--color-accent) 14%, var(--color-surface));
+  color: var(--color-text);
+  font-weight: 600;
+
+  app-icon {
+    color: var(--color-accent);
+  }
+
+  &:hover:not(:disabled, [aria-disabled='true']) {
+    border-color: var(--color-accent);
+    background: color-mix(in srgb, var(--color-accent) 24%, var(--color-surface));
+  }
+
+  &[aria-pressed='true'] {
+    border-color: var(--color-accent);
+    background: var(--color-accent);
+    color: var(--color-accent-text);
+
+    app-icon {
+      color: currentcolor;
+    }
+  }
+}
+
 @media (forced-colors: active) {
   .dot {
     forced-color-adjust: none;
+  }
+
+  .edit-btn[aria-pressed='true'] {
+    border-color: Highlight;
+    background: Highlight;
+    color: HighlightText;
   }
 }
 
