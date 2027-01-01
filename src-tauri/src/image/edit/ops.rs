@@ -304,6 +304,7 @@ pub enum TypedOp {
     },
     Masked {
         role: Option<MaskRole>,
+        retouch_role: Option<String>,
         opacity: f32,
         invert: bool,
         mask: MaskDefinition,
@@ -450,8 +451,21 @@ impl TypedOp {
                 check_range("sharpen.radius", *radius, 0.5, 3.0)?;
             }
             Self::Masked {
-                opacity, mask, ops, ..
+                retouch_role,
+                opacity,
+                mask,
+                ops,
+                ..
             } => {
+                if let Some(rr) = retouch_role
+                    && (rr.trim().is_empty()
+                        || rr.chars().count() > 40
+                        || rr.chars().any(char::is_control))
+                {
+                    return Err(invalid(
+                        "masked.retouchRole must be 1..=40 printable characters",
+                    ));
+                }
                 check_range("masked.opacity", *opacity, 0.0, 100.0)?;
                 validate_mask_definition(mask)?;
                 if ops.len() > MAX_MASK_SUB_OPS {
@@ -978,10 +992,17 @@ fn opt_bool(
 fn opt_mask_role(obj: &Map<String, Value>) -> Result<Option<MaskRole>, FsError> {
     match obj.get("role") {
         None | Some(Value::Null) => Ok(None),
-        Some(Value::String(s)) => MaskRole::parse(s)
-            .map(Some)
-            .ok_or_else(|| invalid(format!("masked.role has unknown value {s:?}"))),
+        // Forward-compatible: unknown future role strings degrade cleanly to `Custom` (A77).
+        Some(Value::String(s)) => Ok(Some(MaskRole::parse(s).unwrap_or(MaskRole::Custom))),
         Some(_) => Err(invalid("masked.role must be a string or null")),
+    }
+}
+
+fn opt_retouch_role(obj: &Map<String, Value>) -> Result<Option<String>, FsError> {
+    match obj.get("retouchRole") {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(s)) => Ok(Some(s.clone())),
+        Some(_) => Err(invalid("masked.retouchRole must be a string or null")),
     }
 }
 
@@ -1115,6 +1136,7 @@ fn parse_oklab_range(obj: &Map<String, Value>) -> Result<Option<OklabRange>, FsE
 
 fn parse_masked_params(obj: &Map<String, Value>) -> Result<TypedOp, FsError> {
     let role = opt_mask_role(obj)?;
+    let retouch_role = opt_retouch_role(obj)?;
     let opacity = opt_f32(obj, "masked", "opacity", 100.0)?;
     let invert = opt_bool(obj, "masked", "invert", false)?;
 
@@ -1164,6 +1186,7 @@ fn parse_masked_params(obj: &Map<String, Value>) -> Result<TypedOp, FsError> {
 
     Ok(TypedOp::Masked {
         role,
+        retouch_role,
         opacity,
         invert,
         mask: MaskDefinition { shapes, range },
@@ -1671,6 +1694,7 @@ mod tests {
         assert!(parsed_m.kind.is_known());
         if let TypedOp::Masked {
             role,
+            retouch_role,
             opacity,
             invert,
             mask,
@@ -1678,6 +1702,7 @@ mod tests {
         } = &parsed_m.kind
         {
             assert_eq!(*role, Some(MaskRole::Teeth));
+            assert_eq!(*retouch_role, None);
             assert_eq!(*opacity, 100.0);
             assert!(!*invert);
             assert_eq!(mask.shapes.len(), 2);
@@ -1726,8 +1751,11 @@ mod tests {
             json!({ "mask": { "shapes": [], "range": { "a": { "max": 0.9 } } }, "ops": [] }),
             // opacity out of range
             json!({ "opacity": 120, "mask": valid_mask, "ops": [] }),
-            // unknown role
-            json!({ "role": "hair", "mask": valid_mask, "ops": [] }),
+            // non-string role
+            json!({ "role": 123, "mask": valid_mask, "ops": [] }),
+            // invalid retouchRole (non-string or empty)
+            json!({ "retouchRole": 42, "mask": valid_mask, "ops": [] }),
+            json!({ "retouchRole": "  ", "mask": valid_mask, "ops": [] }),
             // shape missing id
             json!({ "mask": { "shapes": [{ "id": " ", "kind": "radial", "cx": 0.5, "cy": 0.5, "rx": 0.2, "ry": 0.2 }] }, "ops": [] }),
         ];
@@ -1739,6 +1767,23 @@ mod tests {
                 "{op:?}"
             );
         }
+
+        // Unknown future role strings degrade cleanly to MaskRole::Custom (A77).
+        let future_role = raw_op(
+            "m_future_role",
+            "masked",
+            true,
+            json!({ "role": "hair", "retouchRole": "skin", "mask": valid_mask, "ops": [] }),
+        );
+        let parsed_future = parse_op(&future_role).expect("unknown role must degrade cleanly");
+        assert!(matches!(
+            parsed_future.kind,
+            TypedOp::Masked {
+                role: Some(MaskRole::Custom),
+                retouch_role: Some(ref rr),
+                ..
+            } if rr == "skin"
+        ));
 
         // > 32 shapes rejected
         let many_shapes: Vec<Value> = (0..33)
@@ -1777,6 +1822,18 @@ mod tests {
         let h1 = known_edit_hash(&[make(Some("Teeth"), "teeth", "s1", "sub1")]).unwrap();
         let h2 = known_edit_hash(&[make(Some("Renamed"), "custom", "s99", "sub99")]).unwrap();
         assert_eq!(h1, h2, "UI metadata must not invalidate edit hash");
+
+        let mut with_retouch = make(Some("Skin"), "custom", "s1", "sub1");
+        with_retouch
+            .params
+            .as_object_mut()
+            .unwrap()
+            .insert("retouchRole".into(), json!("skin"));
+        assert_eq!(
+            known_edit_hash(&[with_retouch]).unwrap(),
+            h1,
+            "retouchRole must not invalidate edit hash"
+        );
 
         // Inactive masks (opacity 0, no active shapes & no range, no active sub-ops) -> None.
         let empty_mask = raw_op(

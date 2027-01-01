@@ -1,17 +1,17 @@
-//! Stage A zero-click local face & facial-landmark detector (`A65`, `A68`, Design 009 §5.2).
+//! Stage A zero-click local face & facial-landmark detector (`A65`, `A68`, `A71`, Design 009 §5.2,
+//! Design 010 §2).
 //!
 //! Runs two bundled, permissively licensed ONNX models 100% locally via pure-Rust `tract-onnx`:
 //! 1. **YuNet** (`face_detection_yunet_2023mar.onnx`, MIT, 227 KB): multi-scale face boxes +
 //!    5 facial keypoints (eyes, nose, mouth corners) across single portraits and group shots.
 //! 2. **MediaPipe Face Mesh** (`face_mesh_Nx3x192x192.onnx`, Apache-2.0, 2.35 MB): 468 3D facial
-//!    landmarks per face, supplying the exact 20-point inner lip contour and 16-point left/right
-//!    eye contours.
-//!
-//! Each open smiling mouth with visible enamel pixels is handed to Stage B (`teeth_seed.rs`)
-//! along with its inner-mouth bounding box and per-face sclera white-point reference
-//! `(L_sclera, b_sclera)`.
+//!    landmarks per face, supplying exact lip, eye, eyebrow, nose, cheek, jawline and forehead
+//!    contours in a single inference pass (`extract_faces`, `A71`).
 
-use super::{MAX_SEED_POINTS, build_suggested_teeth_op, teeth_seed};
+use super::{
+    MAX_SEED_POINTS, build_suggested_teeth_op, median_f32, point_in_polygon, polygon_bounds,
+    teeth_seed,
+};
 use crate::error::{FsError, FsErrorCode};
 use crate::image::edit::WorkingImage;
 use crate::image::edit::oklab::linear_rgb_to_oklab;
@@ -32,18 +32,41 @@ const MIN_FACE_SIDE_PX: f32 = 24.0;
 const MESH_PRESENCE_THR: f32 = 0.50;
 
 // MediaPipe 468-point canonical topology indices.
-const INNER_LIPS: [usize; 20] = [
+pub(crate) const INNER_LIPS: [usize; 20] = [
     78, 191, 80, 81, 82, 13, 312, 311, 310, 415, 308, 324, 318, 402, 317, 14, 87, 178, 88, 95,
 ];
-const OUTER_LIPS: [usize; 20] = [
+pub(crate) const OUTER_LIPS: [usize; 20] = [
     61, 185, 40, 39, 37, 0, 267, 269, 270, 409, 291, 375, 321, 405, 314, 17, 84, 181, 91, 146,
 ];
-const RIGHT_EYE: [usize; 16] = [
+pub(crate) const RIGHT_EYE: [usize; 16] = [
     33, 246, 161, 160, 159, 158, 157, 173, 133, 155, 154, 153, 145, 144, 163, 7,
 ];
-const LEFT_EYE: [usize; 16] = [
+pub(crate) const LEFT_EYE: [usize; 16] = [
     263, 466, 388, 387, 386, 385, 384, 398, 362, 382, 381, 380, 374, 373, 390, 249,
 ];
+/// Clean cheek & mid-forehead landmarks used to calibrate per-face Oklab skin tone (`A71`).
+const SKIN_SAMPLE_INDICES: [usize; 24] = [
+    116, 117, 118, 123, 50, 101, 205, 187, // right cheek
+    345, 346, 347, 352, 280, 330, 425, 411, // left cheek
+    151, 108, 337, 109, 338, 69, 299, 9, // forehead
+];
+
+/// Single detected face with 468 MediaPipe landmarks and per-face Oklab references (`A71`).
+#[derive(Debug, Clone)]
+pub struct DetectedFace {
+    /// Face bounding box in pixel coordinates `[x1, y1, x2, y2]`.
+    pub box_px: [f32; 4],
+    /// YuNet detection confidence score.
+    pub score: f32,
+    /// In-plane eye-line roll angle in radians.
+    pub roll_rad: f32,
+    /// 468 canonical 2D facial landmarks in image pixel coordinates.
+    pub landmarks: Vec<[f32; 2]>,
+    /// Per-face eye-white (sclera) `(L_sclera, b_sclera)` reference when estimable.
+    pub sclera_ref: Option<(f32, f32)>,
+    /// Per-face cheek/forehead skin-tone Oklab median `[L, a, b]` when estimable.
+    pub skin_ref: Option<[f32; 3]>,
+}
 
 type RunnableModel = std::sync::Arc<TypedRunnableModel>;
 
@@ -108,43 +131,32 @@ struct FaceBox {
     score: f32,
 }
 
-/// Runs zero-click Stage A + Stage B teeth detection across all smiling faces in `img`.
-pub fn detect_teeth_auto(img: &WorkingImage) -> Result<DetectMasksResponse, FsError> {
+/// Runs YuNet + MediaPipe Face Mesh once on `img` and returns all detected faces sorted
+/// left-to-right with 468 landmarks, sclera reference and cheek/forehead skin reference (`A71`).
+pub fn extract_faces(img: &WorkingImage) -> Result<Vec<DetectedFace>, FsError> {
     let w = img.width as usize;
     let h = img.height as usize;
     if w < 16 || h < 16 || img.data.len() != w * h {
-        return Ok(DetectMasksResponse {
-            method: DetectMasksMethod::AutoFace,
-            regions: Vec::new(),
-            suggested_op: None,
-        });
+        return Ok(Vec::new());
     }
 
     let models = load_models()?;
-
-    // Convert linear f32 working preview to sRGB [0, 1] once for neural inference.
     let srgb = working_to_srgb_f32(img);
 
-    let faces = run_yunet(&models.yunet, &srgb, w, h)
+    let boxes = run_yunet(&models.yunet, &srgb, w, h)
         .map_err(|e| FsError::new(FsErrorCode::Io, format!("face detection failed: {e}"), None))?;
 
-    let mut regions: Vec<DetectedMaskRegion> = Vec::new();
-    for face in faces.into_iter().take(MAX_SEED_POINTS) {
-        let Some(landmarks) = run_face_mesh(&models.mesh, &srgb, w, h, &face).map_err(|e| {
-            FsError::new(
-                FsErrorCode::Io,
-                format!("face landmark inference failed: {e}"),
-                None,
-            )
-        })?
-        else {
-            continue;
-        };
-
-        let inner_lips: [[f32; 2]; 20] = INNER_LIPS.map(|idx| landmarks[idx]);
-        let outer_lips: [[f32; 2]; 20] = OUTER_LIPS.map(|idx| landmarks[idx]);
-        let Some((seed_px, mouth_box)) =
-            inspect_open_mouth(img, &landmarks, &inner_lips, &outer_lips)
+    let mut out = Vec::with_capacity(boxes.len().min(MAX_SEED_POINTS));
+    for face in boxes.into_iter().take(MAX_SEED_POINTS) {
+        let roll_rad = face_roll_rad(&face);
+        let Some(landmarks) =
+            run_face_mesh(&models.mesh, &srgb, w, h, &face, roll_rad).map_err(|e| {
+                FsError::new(
+                    FsErrorCode::Io,
+                    format!("face landmark inference failed: {e}"),
+                    None,
+                )
+            })?
         else {
             continue;
         };
@@ -152,6 +164,36 @@ pub fn detect_teeth_auto(img: &WorkingImage) -> Result<DetectMasksResponse, FsEr
         let right_eye: [[f32; 2]; 16] = RIGHT_EYE.map(|idx| landmarks[idx]);
         let left_eye: [[f32; 2]; 16] = LEFT_EYE.map(|idx| landmarks[idx]);
         let sclera_ref = estimate_sclera_ref(img, &right_eye, &left_eye);
+        let skin_ref = estimate_skin_ref(img, &landmarks);
+
+        out.push(DetectedFace {
+            box_px: [face.x1, face.y1, face.x2, face.y2],
+            score: face.score,
+            roll_rad,
+            landmarks,
+            sclera_ref,
+            skin_ref,
+        });
+    }
+
+    Ok(out)
+}
+
+/// Runs zero-click Stage A + Stage B teeth detection across all smiling faces in `img`.
+pub fn detect_teeth_auto(img: &WorkingImage) -> Result<DetectMasksResponse, FsError> {
+    let w = img.width as usize;
+    let h = img.height as usize;
+    let faces = extract_faces(img)?;
+
+    let mut regions: Vec<DetectedMaskRegion> = Vec::new();
+    for face in &faces {
+        let inner_lips: [[f32; 2]; 20] = INNER_LIPS.map(|idx| face.landmarks[idx]);
+        let outer_lips: [[f32; 2]; 20] = OUTER_LIPS.map(|idx| face.landmarks[idx]);
+        let Some((seed_px, mouth_box)) =
+            inspect_open_mouth(img, &face.landmarks, &inner_lips, &outer_lips)
+        else {
+            continue;
+        };
 
         let seed_norm = (
             (seed_px[0] / w as f32).clamp(0.0, 1.0),
@@ -159,7 +201,7 @@ pub fn detect_teeth_auto(img: &WorkingImage) -> Result<DetectMasksResponse, FsEr
         );
         let prior = teeth_seed::TeethPrior {
             mouth_box,
-            sclera_ref,
+            sclera_ref: face.sclera_ref,
         };
 
         let idx = regions.len();
@@ -169,10 +211,12 @@ pub fn detect_teeth_auto(img: &WorkingImage) -> Result<DetectMasksResponse, FsEr
     }
 
     let suggested_op = build_suggested_teeth_op(&regions);
+    let suggested_ops = suggested_op.clone().into_iter().collect();
     Ok(DetectMasksResponse {
         method: DetectMasksMethod::AutoFace,
         regions,
         suggested_op,
+        suggested_ops,
     })
 }
 
@@ -303,12 +347,26 @@ fn box_iou(a: &FaceBox, b: &FaceBox) -> f32 {
     if denom <= 1e-6 { 0.0 } else { inter / denom }
 }
 
+fn face_roll_rad(face: &FaceBox) -> f32 {
+    let fw = (face.x2 - face.x1).max(1.0);
+    let dx = face.le.0 - face.re.0;
+    let dy = face.le.1 - face.re.1;
+    let eye_dist = dx.hypot(dy);
+    // Guard against collapsed eye keypoints on near-profiles: keep crop upright if degenerate.
+    if eye_dist >= 0.15 * fw && dx > -0.1 * fw {
+        dy.atan2(dx).clamp(-1.2, 1.2)
+    } else {
+        0.0
+    }
+}
+
 fn run_face_mesh(
     model: &RunnableModel,
     srgb: &[[f32; 3]],
     w: usize,
     h: usize,
     face: &FaceBox,
+    angle: f32,
 ) -> TractResult<Option<Vec<[f32; 2]>>> {
     // MediaPipe detection_to_roi rule: square 1.5x max side, rotated to level the eye line.
     let cx = 0.5 * (face.x1 + face.x2);
@@ -316,16 +374,6 @@ fn run_face_mesh(
     let fw = (face.x2 - face.x1).max(1.0);
     let fh = (face.y2 - face.y1).max(1.0);
     let side = 1.5 * fw.max(fh);
-
-    let dx = face.le.0 - face.re.0;
-    let dy = face.le.1 - face.re.1;
-    let eye_dist = dx.hypot(dy);
-    // Guard against collapsed eye keypoints on near-profiles: keep crop upright if degenerate.
-    let angle = if eye_dist >= 0.15 * fw && dx > -0.1 * fw {
-        dy.atan2(dx).clamp(-1.2, 1.2)
-    } else {
-        0.0
-    };
 
     let (blob, inv) = warp_roi_rgb(srgb, w, h, cx, cy, side, angle, MESH_DIM);
     let input = Tensor::from_shape(&[1, 3, MESH_DIM, MESH_DIM], &blob)?;
@@ -509,6 +557,63 @@ fn estimate_sclera_ref(
     Some((median_f32(&mut ls), median_f32(&mut bs)))
 }
 
+/// Estimates per-face cheek/forehead skin-tone Oklab median `[L, a, b]` across Fitzpatrick I–VI
+/// without hardcoded RGB skin thresholds (`A71`).
+fn estimate_skin_ref(img: &WorkingImage, landmarks: &[[f32; 2]]) -> Option<[f32; 3]> {
+    let w = img.width as isize;
+    let h = img.height as isize;
+    let uw = img.width as usize;
+    let mut ls = Vec::with_capacity(SKIN_SAMPLE_INDICES.len());
+    let mut as_ = Vec::with_capacity(SKIN_SAMPLE_INDICES.len());
+    let mut bs = Vec::with_capacity(SKIN_SAMPLE_INDICES.len());
+
+    for &idx in &SKIN_SAMPLE_INDICES {
+        let Some(&[px, py]) = landmarks.get(idx) else {
+            continue;
+        };
+        if !px.is_finite() || !py.is_finite() {
+            continue;
+        }
+        let cx = px.round() as isize;
+        let cy = py.round() as isize;
+        if cx < 0 || cx >= w || cy < 0 || cy >= h {
+            continue;
+        }
+        let mut sum = [0.0f32; 3];
+        let mut count = 0u32;
+        for dy in -1..=1 {
+            let y = (cy + dy).clamp(0, h - 1) as usize;
+            for dx in -1..=1 {
+                let x = (cx + dx).clamp(0, w - 1) as usize;
+                let c = img.data[y * uw + x];
+                sum[0] += c[0];
+                sum[1] += c[1];
+                sum[2] += c[2];
+                count += 1;
+            }
+        }
+        if count == 0 {
+            continue;
+        }
+        let inv = 1.0 / count as f32;
+        let [l, a, b] = linear_rgb_to_oklab([sum[0] * inv, sum[1] * inv, sum[2] * inv]);
+        if (0.12..=0.94).contains(&l) {
+            ls.push(l);
+            as_.push(a);
+            bs.push(b);
+        }
+    }
+
+    if ls.len() < 4 {
+        return None;
+    }
+    Some([
+        median_f32(&mut ls),
+        median_f32(&mut as_),
+        median_f32(&mut bs),
+    ])
+}
+
 fn working_to_srgb_f32(img: &WorkingImage) -> Vec<[f32; 3]> {
     img.data
         .iter()
@@ -617,59 +722,6 @@ fn warp_roi_rgb(
         }
     }
     (blob, inv)
-}
-
-fn polygon_bounds(pts: &[[f32; 2]], w: usize, h: usize) -> Option<(usize, usize, usize, usize)> {
-    let mut min_x = f32::INFINITY;
-    let mut min_y = f32::INFINITY;
-    let mut max_x = f32::NEG_INFINITY;
-    let mut max_y = f32::NEG_INFINITY;
-    for &[x, y] in pts {
-        if !x.is_finite() || !y.is_finite() {
-            return None;
-        }
-        min_x = min_x.min(x);
-        min_y = min_y.min(y);
-        max_x = max_x.max(x);
-        max_y = max_y.max(y);
-    }
-    if max_x < 0.0 || max_y < 0.0 || min_x >= w as f32 || min_y >= h as f32 {
-        return None;
-    }
-    let x0 = (min_x.floor() as isize).clamp(0, w as isize - 1) as usize;
-    let y0 = (min_y.floor() as isize).clamp(0, h as isize - 1) as usize;
-    let x1 = (max_x.ceil() as isize).clamp(x0 as isize, w as isize - 1) as usize;
-    let y1 = (max_y.ceil() as isize).clamp(y0 as isize, h as isize - 1) as usize;
-    Some((x0, y0, x1, y1))
-}
-
-fn point_in_polygon(px: f32, py: f32, poly: &[[f32; 2]]) -> bool {
-    let n = poly.len();
-    if n < 3 {
-        return false;
-    }
-    let mut inside = false;
-    let mut j = n - 1;
-    for i in 0..n {
-        let (xi, yi) = (poly[i][0], poly[i][1]);
-        let (xj, yj) = (poly[j][0], poly[j][1]);
-        let intersect = ((yi > py) != (yj > py)) && (px < (xj - xi) * (py - yi) / (yj - yi) + xi);
-        if intersect {
-            inside = !inside;
-        }
-        j = i;
-    }
-    inside
-}
-
-fn median_f32(values: &mut [f32]) -> f32 {
-    values.sort_by(|a, b| a.total_cmp(b));
-    let mid = values.len() / 2;
-    if values.len().is_multiple_of(2) {
-        0.5 * (values[mid - 1] + values[mid])
-    } else {
-        values[mid]
-    }
 }
 
 #[cfg(test)]

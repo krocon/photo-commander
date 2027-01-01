@@ -3,7 +3,7 @@
 Schneller Foto-Betrachter und nicht-destruktiver Foto-Manager mit **absolutem Original-Schutz**: Ordner als Raster, Großansicht, Infos, Tagging & Entwicklungs-Varianten über offene JSON-Seitendateien, Live-WebGL2-Editor mit geordneter Aktionskette, Presets/Batch-Entwicklung, Multi-Format-Export und MCP-Schnittstelle. **Ein Kern, drei Hüllen**: Tauri-2-App (macOS, Windows, Linux), axum-Server für Docker/Unraid und MCP-Server `photo-commander-mcp`; eine Angular-Oberfläche für Desktop und Web.
 Autor: Marc Kronberg · https://github.com/krocon/photo-commander · MIT
 
-Nachschlagen: Entscheidungen `docs/architecture.md` (`A1–A62`), `prompts/001-mvp.design.md` (`E1–E20`), `prompts/002-lightroom-evolution.design.md` (`A46–A62`, `E21–E34`) und `prompts/009-masks-and-portrait.design.md` (`A63–A70`, `E35–E40`, Entwurf); im Code stehen nur die Kürzel. Betrieb `docs/server.md`, `docs/unraid.md`, `docs/mcp.md`, Release `docs/release.md`.
+Nachschlagen: Entscheidungen `docs/architecture.md` (`A1–A70`), `prompts/001-mvp.design.md` (`E1–E20`), `prompts/002-lightroom-evolution.design.md` (`A46–A62`, `E21–E34`), `prompts/009-masks-and-portrait.design.md` (`A63–A70`, `E35–E40`) und `prompts/010-portrait-retouch.design.md` (`A71–A78`, `E41–E46`); im Code stehen nur die Kürzel. Betrieb `docs/server.md`, `docs/unraid.md`, `docs/mcp.md`, Release `docs/release.md`.
 
 ## Verbindliche Projektregeln
 

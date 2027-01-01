@@ -581,11 +581,13 @@ pub enum CacheKind {
     All,
 }
 
-/// Target anatomical/semantic region for local mask detection (Design 009 §6.1).
+/// Target anatomical/semantic region for local mask detection (Design 009 §6.1, Design 010 §5.1).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum MaskTarget {
     Teeth,
+    Eyes,
+    Iris,
 }
 
 /// Normalized seed click coordinate `[0, 1]²` for Smart-Seed detection (Design 009 §5.1, §6.1).
@@ -642,13 +644,15 @@ pub enum DetectMasksMethod {
     AutoFace,
 }
 
-/// Response payload of `detect_portrait_masks` (Design 009 §6.1, A69).
+/// Response payload of `detect_portrait_masks` (Design 009 §6.1, Design 010 §5.2, A69, A77).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DetectMasksResponse {
     pub method: DetectMasksMethod,
     pub regions: Vec<DetectedMaskRegion>,
     pub suggested_op: Option<crate::sidecar::EditOp>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub suggested_ops: Vec<crate::sidecar::EditOp>,
 }
 
 #[cfg(test)]

@@ -1,10 +1,11 @@
-//! Pure-Rust local portrait mask detectors (`A65`, `A68`, Design 009 §5).
+//! Pure-Rust local portrait mask detectors (`A65`, `A68`, `A71`, Design 009 §5, Design 010 §2).
 //!
 //! Strict separation from rendering (`A65`): detectors run once on a `<= 1600 px` preview
-//! [`WorkingImage`] and return pure vector polygon shapes + calibrated Oklab range & `floorB`
-//! values that live inside the sidecar JSON. Thumbnails, WebGL2 preview and 61 MP exports never
-//! invoke any detector.
+//! [`WorkingImage`] and return pure vector polygon/radial shapes + calibrated Oklab range &
+//! `floorB` values that live inside the sidecar JSON. Thumbnails, WebGL2 preview and 61 MP
+//! exports never invoke any detector.
 
+pub mod eyes;
 #[cfg(feature = "face-detect")]
 pub mod faces;
 pub mod teeth_seed;
@@ -46,29 +47,12 @@ pub fn detect_portrait_masks(
         ));
     }
 
-    match target {
-        MaskTarget::Teeth => match seeds {
-            Some(pts) if !pts.is_empty() => {
-                if pts.len() > MAX_SEED_POINTS {
-                    return Err(FsError::new(
-                        FsErrorCode::InvalidSidecar,
-                        format!("at most {MAX_SEED_POINTS} seed points are allowed"),
-                        None,
-                    ));
-                }
-                for (i, s) in pts.iter().enumerate() {
-                    if !s.x.is_finite()
-                        || !s.y.is_finite()
-                        || !(0.0..=1.0).contains(&s.x)
-                        || !(0.0..=1.0).contains(&s.y)
-                    {
-                        return Err(FsError::new(
-                            FsErrorCode::InvalidSidecar,
-                            format!("seeds[{i}] coordinates must be finite in [0, 1]"),
-                            None,
-                        ));
-                    }
-                }
+    if let Some(pts) = seeds
+        && !pts.is_empty()
+    {
+        validate_seeds(pts)?;
+        let (regions, suggested_op) = match target {
+            MaskTarget::Teeth => {
                 let mut regions = Vec::with_capacity(pts.len());
                 for (idx, seed) in pts.iter().enumerate() {
                     if let Some(region) =
@@ -77,29 +61,80 @@ pub fn detect_portrait_masks(
                         regions.push(region);
                     }
                 }
-                let suggested_op = build_suggested_teeth_op(&regions);
-                Ok(DetectMasksResponse {
-                    method: DetectMasksMethod::Seed,
-                    regions,
-                    suggested_op,
-                })
+                let op = build_suggested_teeth_op(&regions);
+                (regions, op)
             }
-            _ => {
-                #[cfg(feature = "face-detect")]
-                {
-                    faces::detect_teeth_auto(img)
+            MaskTarget::Eyes => {
+                let mut regions = Vec::with_capacity(pts.len());
+                for (idx, seed) in pts.iter().enumerate() {
+                    if let Some(region) = eyes::detect_eye_from_seed(img, (seed.x, seed.y), idx) {
+                        regions.push(region);
+                    }
                 }
-                #[cfg(not(feature = "face-detect"))]
-                {
-                    Err(FsError::new(
-                        FsErrorCode::DetectionUnavailable,
-                        "automatic face detection requires the face-detect feature; provide seed points",
-                        None,
-                    ))
-                }
+                let op = eyes::build_suggested_eyes_op(&regions);
+                (regions, op)
             }
-        },
+            MaskTarget::Iris => {
+                let mut regions = Vec::with_capacity(pts.len());
+                for (idx, seed) in pts.iter().enumerate() {
+                    if let Some(region) = eyes::detect_iris_from_seed(img, (seed.x, seed.y), idx) {
+                        regions.push(region);
+                    }
+                }
+                let op = eyes::build_suggested_iris_op(&regions);
+                (regions, op)
+            }
+        };
+        let suggested_ops = suggested_op.clone().into_iter().collect();
+        return Ok(DetectMasksResponse {
+            method: DetectMasksMethod::Seed,
+            regions,
+            suggested_op,
+            suggested_ops,
+        });
     }
+
+    #[cfg(feature = "face-detect")]
+    {
+        match target {
+            MaskTarget::Teeth => faces::detect_teeth_auto(img),
+            MaskTarget::Eyes => eyes::detect_eyes_auto(img),
+            MaskTarget::Iris => eyes::detect_iris_auto(img),
+        }
+    }
+    #[cfg(not(feature = "face-detect"))]
+    {
+        let _ = target;
+        Err(FsError::new(
+            FsErrorCode::DetectionUnavailable,
+            "automatic face detection requires the face-detect feature; provide seed points",
+            None,
+        ))
+    }
+}
+
+fn validate_seeds(pts: &[MaskSeedPoint]) -> Result<(), FsError> {
+    if pts.len() > MAX_SEED_POINTS {
+        return Err(FsError::new(
+            FsErrorCode::InvalidSidecar,
+            format!("at most {MAX_SEED_POINTS} seed points are allowed"),
+            None,
+        ));
+    }
+    for (i, s) in pts.iter().enumerate() {
+        if !s.x.is_finite()
+            || !s.y.is_finite()
+            || !(0.0..=1.0).contains(&s.x)
+            || !(0.0..=1.0).contains(&s.y)
+        {
+            return Err(FsError::new(
+                FsErrorCode::InvalidSidecar,
+                format!("seeds[{i}] coordinates must be finite in [0, 1]"),
+                None,
+            ));
+        }
+    }
+    Ok(())
 }
 
 /// Builds a validated, ready-to-save `masked` [`EditOp`] from one or more detected teeth regions.
@@ -202,4 +237,63 @@ pub fn build_suggested_teeth_op(regions: &[DetectedMaskRegion]) -> Option<EditOp
 #[inline]
 pub(crate) fn round4(v: f32) -> f32 {
     (v * 10_000.0).round() / 10_000.0
+}
+
+#[cfg(feature = "face-detect")]
+pub(crate) fn polygon_bounds(
+    pts: &[[f32; 2]],
+    w: usize,
+    h: usize,
+) -> Option<(usize, usize, usize, usize)> {
+    let mut min_x = f32::INFINITY;
+    let mut min_y = f32::INFINITY;
+    let mut max_x = f32::NEG_INFINITY;
+    let mut max_y = f32::NEG_INFINITY;
+    for &[x, y] in pts {
+        if !x.is_finite() || !y.is_finite() {
+            return None;
+        }
+        min_x = min_x.min(x);
+        min_y = min_y.min(y);
+        max_x = max_x.max(x);
+        max_y = max_y.max(y);
+    }
+    if max_x < 0.0 || max_y < 0.0 || min_x >= w as f32 || min_y >= h as f32 {
+        return None;
+    }
+    let x0 = (min_x.floor() as isize).clamp(0, w as isize - 1) as usize;
+    let y0 = (min_y.floor() as isize).clamp(0, h as isize - 1) as usize;
+    let x1 = (max_x.ceil() as isize).clamp(x0 as isize, w as isize - 1) as usize;
+    let y1 = (max_y.ceil() as isize).clamp(y0 as isize, h as isize - 1) as usize;
+    Some((x0, y0, x1, y1))
+}
+
+#[cfg(feature = "face-detect")]
+pub(crate) fn point_in_polygon(px: f32, py: f32, poly: &[[f32; 2]]) -> bool {
+    let n = poly.len();
+    if n < 3 {
+        return false;
+    }
+    let mut inside = false;
+    let mut j = n - 1;
+    for i in 0..n {
+        let (xi, yi) = (poly[i][0], poly[i][1]);
+        let (xj, yj) = (poly[j][0], poly[j][1]);
+        let intersect = ((yi > py) != (yj > py)) && (px < (xj - xi) * (py - yi) / (yj - yi) + xi);
+        if intersect {
+            inside = !inside;
+        }
+        j = i;
+    }
+    inside
+}
+
+pub(crate) fn median_f32(values: &mut [f32]) -> f32 {
+    values.sort_by(|a, b| a.total_cmp(b));
+    let mid = values.len() / 2;
+    if values.len().is_multiple_of(2) {
+        0.5 * (values[mid - 1] + values[mid])
+    } else {
+        values[mid]
+    }
 }

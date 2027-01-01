@@ -26,7 +26,7 @@ describe('MaskPanel', () => {
   it('shows quick-start buttons and renders the 3-slider teeth UI after detection (E35, E36)', async () => {
     const { fixture, el, editor } = await setup();
     const buttons = Array.from(el.querySelectorAll<HTMLButtonElement>('.quick-btn'));
-    expect(buttons).toHaveLength(4);
+    expect(buttons).toHaveLength(5);
 
     // Click "+ Teeth" -> enters seed mode
     buttons[0].click();
@@ -193,5 +193,48 @@ describe('MaskPanel', () => {
     expect(requests[0].seeds).toBeUndefined();
     expect(editor.activeMask()?.params['role']).toBe('teeth');
     expect(el.querySelectorAll('.shape-item')).toHaveLength(2);
+  });
+
+  it('triggers zero-click auto eye detection and renders the 4-slider eyes UI (Design 010 M1, E42)', async () => {
+    const { fixture, el, editor, api } = await setup();
+    const autoEyesBtn = el.querySelector<HTMLButtonElement>('.auto-eyes-btn')!;
+    expect(autoEyesBtn).not.toBeNull();
+    autoEyesBtn.click();
+    await Promise.resolve();
+    await Promise.resolve();
+    fixture.detectChanges();
+
+    expect(api.sidecar.detectMaskCalls).toHaveLength(1);
+    expect(api.sidecar.detectMaskCalls[0].target).toBe('eyes');
+    expect(api.sidecar.detectMaskCalls[0].seeds).toBeUndefined();
+    expect(editor.activeMask()?.params['role']).toBe('eyes');
+
+    expect(el.querySelector('#pc-mask-eyes-clear')).not.toBeNull();
+    expect(el.querySelector('#pc-mask-eyes-lift')).not.toBeNull();
+    expect(el.querySelector('#pc-mask-eyes-clarity')).not.toBeNull();
+    expect(el.querySelector('#pc-mask-eyes-warmth')).not.toBeNull();
+
+    // Update combined sclera-clear slider -> updates redReduce + proportional yellowReduce
+    const clear = el.querySelector<HTMLInputElement>('#pc-mask-eyes-clear')!;
+    clear.value = '50';
+    clear.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+
+    // Update iris clarity slider -> updates sharpen.amount
+    const clarity = el.querySelector<HTMLInputElement>('#pc-mask-eyes-clarity')!;
+    clarity.value = '40';
+    clarity.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+
+    const subs = editor.activeMask()!.params['ops'] as {
+      op: string;
+      params: Record<string, unknown>;
+    }[];
+    const neut = subs.find((s) => s.op === 'neutralize')?.params;
+    expect(neut?.['redReduce']).toBe(50);
+    expect(neut?.['yellowReduce']).toBe(30);
+    const sharp = subs.find((s) => s.op === 'sharpen')?.params;
+    expect(sharp?.['amount']).toBe(40);
+    expect(sharp?.['radius']).toBe(0.7);
   });
 });

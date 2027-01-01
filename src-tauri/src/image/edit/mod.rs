@@ -454,6 +454,7 @@ mod tests {
             },
             TypedOp::Masked {
                 role: None,
+                retouch_role: None,
                 opacity: 0.0,
                 invert: false,
                 mask: MaskDefinition {

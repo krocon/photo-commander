@@ -50,6 +50,9 @@ export interface EditOp {
 
 /** Optional UI workflow role on a `masked` op (design 009 §2 E36, excluded from `editHash`). */
 export type MaskRole = 'teeth' | 'eyes' | 'sky' | 'custom';
+/** Optional fine-grained portrait retouch role on a `masked` op (`A77`, excluded from `editHash`). */
+export type MaskRetouchRole =
+  'skin' | 'underEyes' | 'wrinkles' | 'iris' | 'lips' | 'dodge' | 'burn';
 export type MaskCombineMode = 'add' | 'subtract' | 'intersect';
 
 export interface MaskShapeBase {
@@ -111,6 +114,7 @@ export interface MaskDefinition {
 
 export interface MaskedOpParams {
   readonly role?: MaskRole | null;
+  readonly retouchRole?: MaskRetouchRole | string | null;
   readonly opacity?: number;
   readonly invert?: boolean;
   readonly mask: MaskDefinition;
@@ -125,7 +129,7 @@ export interface NeutralizeOpParams {
   readonly lift?: number;
 }
 
-export type MaskTarget = 'teeth';
+export type MaskTarget = 'teeth' | 'eyes' | 'iris';
 export type DetectMasksMethod = 'seed' | 'autoFace';
 
 export interface MaskSeedPoint {
@@ -162,6 +166,7 @@ export interface DetectMasksResponse {
   readonly method: DetectMasksMethod;
   readonly regions: readonly DetectedMaskRegion[];
   readonly suggestedOp: EditOp | null;
+  readonly suggestedOps?: readonly EditOp[];
 }
 
 /** Full photo or variant sidecar loaded by `get_sidecar` / saved by `save_sidecar`. */

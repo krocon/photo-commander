@@ -290,6 +290,49 @@ async fn handshake_resources_and_read_only_enforcement() {
         1
     );
     assert_eq!(detected["structuredContent"]["suggestedOp"]["op"], "masked");
+    assert_eq!(
+        detected["structuredContent"]["suggestedOps"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+
+    // Read-only detect_portrait_masks also supports eyes & iris targets (Design 010 M1)
+    let detected_eyes = mcp
+        .call_tool(
+            "detect_portrait_masks",
+            json!({
+                "scanId": scan_id,
+                "photoId": photo_id,
+                "target": "eyes",
+                "seeds": [{ "x": 0.4, "y": 0.45 }, { "x": 0.6, "y": 0.45 }]
+            }),
+        )
+        .await;
+    assert!(detected_eyes.get("isError").is_none(), "{detected_eyes}");
+    assert_eq!(detected_eyes["structuredContent"]["method"], "seed");
+    assert_eq!(
+        detected_eyes["structuredContent"]["suggestedOp"]["params"]["role"],
+        "eyes"
+    );
+
+    let detected_iris = mcp
+        .call_tool(
+            "detect_portrait_masks",
+            json!({
+                "scanId": scan_id,
+                "photoId": photo_id,
+                "target": "iris",
+                "seeds": [{ "x": 0.4, "y": 0.45 }]
+            }),
+        )
+        .await;
+    assert!(detected_iris.get("isError").is_none(), "{detected_iris}");
+    assert_eq!(
+        detected_iris["structuredContent"]["suggestedOp"]["params"]["retouchRole"],
+        "iris"
+    );
 
     // Read-only zero-click detect_portrait_masks (without seeds) works automatically when
     // compiled with `face-detect` (M4) and reports `detection_unavailable` otherwise.

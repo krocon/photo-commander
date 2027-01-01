@@ -8,6 +8,7 @@
 import type {
   EditOp,
   MaskDefinition,
+  MaskRetouchRole,
   MaskRole,
   MaskShape,
   OklabRange,
@@ -432,6 +433,7 @@ export function nextMaskShapeId(existing: readonly MaskShape[] = []): string {
 
 export interface CreateMaskedOptions {
   readonly role?: MaskRole;
+  readonly retouchRole?: MaskRetouchRole;
   readonly label?: string;
   readonly opacity?: number;
   readonly invert?: boolean;
@@ -455,6 +457,7 @@ export function createMaskedOp(
     ...(options.label ? { label: options.label } : {}),
     params: {
       ...(options.role ? { role: options.role } : {}),
+      ...(options.retouchRole ? { retouchRole: options.retouchRole } : {}),
       opacity: options.opacity ?? 100,
       invert: options.invert ?? false,
       mask,

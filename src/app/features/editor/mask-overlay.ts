@@ -48,7 +48,7 @@ type HandleDragKind =
     role: 'region',
     '[attr.aria-label]': 't.maskOverlayRegion',
     '[class.interactive]': 'interactive()',
-    '[class.mode-seed]': 'editor.maskTool() === "teethSeed"',
+    '[class.mode-seed]': 'editor.maskTool() === "teethSeed" || editor.maskTool() === "eyesSeed"',
     '[class.mode-brush]': 'brushActive()',
     '(pointerdown)': 'onSurfacePointerDown($event)',
     '(pointermove)': 'onSurfacePointerMove($event)',
@@ -179,6 +179,8 @@ export class MaskOverlay {
     switch (this.editor.maskTool()) {
       case 'teethSeed':
         return this.t.maskSeedHint;
+      case 'eyesSeed':
+        return this.t.maskEyesSeedHint;
       case 'brushAdd':
       case 'brushSubtract':
         return this.t.maskBrushHint;
@@ -220,11 +222,12 @@ export class MaskOverlay {
     this.altHeld.set(e.altKey);
     const tool = this.editor.maskTool();
 
-    if (tool === 'teethSeed') {
+    if (tool === 'teethSeed' || tool === 'eyesSeed') {
       e.stopPropagation();
       e.preventDefault();
       const [nx, ny] = this.clientToNorm(e.clientX, e.clientY);
-      void this.editor.detectTeethAtSeed(nx, ny);
+      if (tool === 'teethSeed') void this.editor.detectTeethAtSeed(nx, ny);
+      else void this.editor.detectEyesAtSeed(nx, ny);
       return;
     }
 

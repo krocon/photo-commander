@@ -42,7 +42,7 @@ import { EDITOR_TEXTS } from './editor-texts';
 export type DockTab = 'info' | 'edit' | 'actions';
 export type CompareMode = 'off' | 'original' | 'split';
 export type MaskToolMode =
-  'none' | 'teethSeed' | 'brushAdd' | 'brushSubtract' | 'radial' | 'linear';
+  'none' | 'teethSeed' | 'eyesSeed' | 'brushAdd' | 'brushSubtract' | 'radial' | 'linear';
 
 const MIN_BRUSH_RADIUS = 0.002;
 const MAX_BRUSH_RADIUS = 0.15;
@@ -107,6 +107,7 @@ export class EditorStore {
   readonly activeMaskId = signal<string | null>(null);
   readonly maskTool = signal<MaskToolMode>('none');
   readonly teethSeedTargetMaskId = signal<string | null>(null);
+  readonly eyesSeedTargetMaskId = signal<string | null>(null);
   readonly brushRadius = signal(0.025);
   readonly brushSoftness = signal(0.6);
   readonly maskOverlayVisible = signal(false);
@@ -497,6 +498,7 @@ export class EditorStore {
       this.compareMode.set('off');
     } else {
       this.teethSeedTargetMaskId.set(null);
+      this.eyesSeedTargetMaskId.set(null);
     }
     this.maskTool.set(tool);
   }
@@ -504,6 +506,7 @@ export class EditorStore {
   exitMaskTool(): void {
     this.maskTool.set('none');
     this.teethSeedTargetMaskId.set(null);
+    this.eyesSeedTargetMaskId.set(null);
   }
 
   toggleMaskOverlay(): void {
@@ -553,18 +556,40 @@ export class EditorStore {
     this.maskSectionOpen.set(true);
     this.cancelCrop();
     this.compareMode.set('off');
+    this.eyesSeedTargetMaskId.set(null);
     this.teethSeedTargetMaskId.set(appendToMaskId);
     if (appendToMaskId) this.activeMaskId.set(appendToMaskId);
     this.maskTool.set('teethSeed');
   }
 
+  startEyesSeed(appendToMaskId: string | null = null): void {
+    if (!this.viewer.open() || !this.writable()) return;
+    if (!this.active() || this.dockTab() !== 'edit') this.openEditor('edit');
+    this.maskSectionOpen.set(true);
+    this.cancelCrop();
+    this.compareMode.set('off');
+    this.teethSeedTargetMaskId.set(null);
+    this.eyesSeedTargetMaskId.set(appendToMaskId);
+    if (appendToMaskId) this.activeMaskId.set(appendToMaskId);
+    this.maskTool.set('eyesSeed');
+  }
+
   async detectTeethAtSeed(x: number, y: number): Promise<void> {
+    await this.detectTargetAtSeed('teeth', x, y);
+  }
+
+  async detectEyesAtSeed(x: number, y: number): Promise<void> {
+    await this.detectTargetAtSeed('eyes', x, y);
+  }
+
+  private async detectTargetAtSeed(target: 'teeth' | 'eyes', x: number, y: number): Promise<void> {
     if (!this.writable() || this.maskDetecting()) return;
     const scanId = this.loadedScanId ?? this.photos.opened()?.scanId ?? null;
     const photoId = this.loadedPhotoId ?? this.viewer.photo()?.id ?? null;
     if (!scanId || !photoId) return;
 
-    const targetId = this.teethSeedTargetMaskId();
+    const targetId =
+      target === 'teeth' ? this.teethSeedTargetMaskId() : this.eyesSeedTargetMaskId();
     const before = this.ops();
     const opsBefore = targetId
       ? before.slice(
@@ -581,12 +606,15 @@ export class EditorStore {
       const resp = await this.sidecar.detectPortraitMasks({
         scanId,
         photoId,
-        target: 'teeth',
+        target,
         opsBefore,
         seeds: [{ x: clamp(x, 0, 1), y: clamp(y, 0, 1) }],
       });
       if (resp.regions.length === 0 || !resp.suggestedOp) {
-        this.notices.show(EDITOR_TEXTS.maskNoTeethFound, 'info');
+        this.notices.show(
+          target === 'teeth' ? EDITOR_TEXTS.maskNoTeethFound : EDITOR_TEXTS.maskNoEyesFound,
+          'info',
+        );
         return;
       }
 
@@ -602,7 +630,10 @@ export class EditorStore {
         const created: EditOp = {
           ...structuredClone(resp.suggestedOp),
           id: nextOpId(current),
-          label: EDITOR_TEXTS.maskDefaultTeethLabel,
+          label:
+            target === 'teeth'
+              ? EDITOR_TEXTS.maskDefaultTeethLabel
+              : EDITOR_TEXTS.maskDefaultEyesLabel,
         };
         const next = [...current, created];
         this.applyDiscreteMutation(current, next, created.id);
@@ -617,6 +648,14 @@ export class EditorStore {
   }
 
   async detectTeethAuto(): Promise<void> {
+    await this.detectTargetAuto('teeth');
+  }
+
+  async detectEyesAuto(): Promise<void> {
+    await this.detectTargetAuto('eyes');
+  }
+
+  private async detectTargetAuto(target: 'teeth' | 'eyes'): Promise<void> {
     if (!this.writable() || this.maskDetecting()) return;
     const scanId = this.loadedScanId ?? this.photos.opened()?.scanId ?? null;
     const photoId = this.loadedPhotoId ?? this.viewer.photo()?.id ?? null;
@@ -628,18 +667,24 @@ export class EditorStore {
       const resp = await this.sidecar.detectPortraitMasks({
         scanId,
         photoId,
-        target: 'teeth',
+        target,
         opsBefore: before,
       });
       if (resp.regions.length === 0 || !resp.suggestedOp) {
-        this.notices.show(EDITOR_TEXTS.maskAutoNoneFound, 'info');
+        this.notices.show(
+          target === 'teeth' ? EDITOR_TEXTS.maskAutoNoneFound : EDITOR_TEXTS.maskAutoEyesNoneFound,
+          'info',
+        );
         return;
       }
       const current = this.ops();
       const created: EditOp = {
         ...structuredClone(resp.suggestedOp),
         id: nextOpId(current),
-        label: EDITOR_TEXTS.maskDefaultTeethLabel,
+        label:
+          target === 'teeth'
+            ? EDITOR_TEXTS.maskDefaultTeethLabel
+            : EDITOR_TEXTS.maskDefaultEyesLabel,
       };
       const next = [...current, created];
       this.applyDiscreteMutation(current, next, created.id);
@@ -650,7 +695,8 @@ export class EditorStore {
       const fsErr = toFsError(e);
       this.notices.show(describeFsError(fsErr), 'error');
       if (fsErr.code === 'detection_unavailable') {
-        this.startTeethSeed(null);
+        if (target === 'teeth') this.startTeethSeed(null);
+        else this.startEyesSeed(null);
       }
     } finally {
       this.maskDetecting.set(false);
@@ -916,6 +962,7 @@ export class EditorStore {
     this.activeMaskId.set(null);
     this.maskTool.set('none');
     this.teethSeedTargetMaskId.set(null);
+    this.eyesSeedTargetMaskId.set(null);
     this.maskOverlayVisible.set(false);
     this.maskDetecting.set(false);
     this.hoveredShapeId.set(null);

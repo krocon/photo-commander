@@ -363,6 +363,120 @@ export class FakeSidecarApi extends SidecarApi {
     if (this.failDetectMasks) return Promise.reject(this.failDetectMasks);
     const seeds = request.seeds && request.seeds.length > 0 ? request.seeds : [{ x: 0.5, y: 0.5 }];
     const method = request.seeds && request.seeds.length > 0 ? 'seed' : 'autoFace';
+
+    if (request.target === 'eyes' || request.target === 'iris') {
+      const isIris = request.target === 'iris';
+      const regions = seeds.map((s, idx) => {
+        const rx = isIris ? 0.014 : 0.032;
+        const ry = isIris ? 0.014 : 0.014;
+        const shape = isIris
+          ? {
+              id: `sh_iris_${idx + 1}`,
+              kind: 'radial',
+              mode: 'add',
+              enabled: true,
+              strength: 1,
+              cx: s.x,
+              cy: s.y,
+              rx,
+              ry,
+              angle: 0,
+              feather: 0.35,
+            }
+          : {
+              id: `sh_eye_${idx + 1}`,
+              kind: 'polygon',
+              mode: 'add',
+              enabled: true,
+              strength: 1,
+              feather: 0.003,
+              points: [
+                [Math.max(0, s.x - rx), s.y],
+                [s.x, Math.max(0, s.y - ry)],
+                [Math.min(1, s.x + rx), s.y],
+                [s.x, Math.min(1, s.y + ry)],
+              ],
+            };
+        return {
+          id: `${isIris ? 'iris' : 'eye'}_${idx + 1}`,
+          label: idx === 0 ? (isIris ? 'Iris' : 'Eye') : `${isIris ? 'Iris' : 'Eye'} ${idx + 1}`,
+          confidence: 0.88,
+          bounds: {
+            x: Math.max(0, s.x - rx),
+            y: Math.max(0, s.y - ry),
+            width: rx * 2,
+            height: ry * 2,
+          },
+          shape,
+          range: isIris
+            ? { l: { min: 0.08, max: 0.8, feather: 0.06 } }
+            : {
+                l: { min: 0.14, max: 0.94, feather: 0.06 },
+                a: { max: 0.075, feather: 0.025 },
+              },
+          floorB: 0.025,
+        };
+      });
+      const suggestedOp: EditOp = isIris
+        ? {
+            id: 'op_iris_1',
+            op: 'masked',
+            enabled: true,
+            label: 'Iris clarity',
+            params: {
+              role: 'eyes',
+              retouchRole: 'iris',
+              opacity: 100,
+              invert: false,
+              mask: {
+                shapes: regions.map((r) => r.shape),
+                range: regions[0].range,
+              },
+              ops: [
+                { id: 'sub_1', op: 'sharpen', enabled: true, params: { amount: 30, radius: 0.7 } },
+                { id: 'sub_2', op: 'shadows', enabled: true, params: { value: 14 } },
+                { id: 'sub_3', op: 'vibrance', enabled: true, params: { value: 12 } },
+              ],
+            },
+          }
+        : {
+            id: 'op_eyes_1',
+            op: 'masked',
+            enabled: true,
+            label: 'Eye brightening',
+            params: {
+              role: 'eyes',
+              opacity: 100,
+              invert: false,
+              mask: {
+                shapes: regions.map((r) => r.shape),
+                range: regions[0].range,
+              },
+              ops: [
+                {
+                  id: 'sub_1',
+                  op: 'neutralize',
+                  enabled: true,
+                  params: {
+                    yellowReduce: 20,
+                    redReduce: 35,
+                    floorB: 0.025,
+                    warmthPreserve: 45,
+                    lift: 15,
+                  },
+                },
+                {
+                  id: 'sub_2',
+                  op: 'sharpen',
+                  enabled: true,
+                  params: { amount: 25, radius: 0.7 },
+                },
+              ],
+            },
+          };
+      return Promise.resolve({ method, regions, suggestedOp, suggestedOps: [suggestedOp] });
+    }
+
     const regions = seeds.map((s, idx) => {
       const rx = 0.05;
       const ry = 0.02;
@@ -427,7 +541,7 @@ export class FakeSidecarApi extends SidecarApi {
         ],
       },
     };
-    return Promise.resolve({ method, regions, suggestedOp });
+    return Promise.resolve({ method, regions, suggestedOp, suggestedOps: [suggestedOp] });
   }
 
   async batchApplyOps(

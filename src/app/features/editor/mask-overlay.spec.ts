@@ -53,6 +53,23 @@ describe('MaskOverlay', () => {
     expect(api.sidecar.detectMaskCalls[0].seeds).toEqual([{ x: 0.5, y: 0.5 }]);
   });
 
+  it('triggers smart-seed eye detection on click in eyesSeed mode (Design 010 M1, E42)', async () => {
+    const { fixture, el, editor, api } = await setup();
+    editor.startEyesSeed(null);
+    fixture.detectChanges();
+
+    el.dispatchEvent(
+      new PointerEvent('pointerdown', { button: 0, clientX: 200, clientY: 160, bubbles: true }),
+    );
+    await Promise.resolve();
+    fixture.detectChanges();
+
+    expect(api.sidecar.detectMaskCalls).toHaveLength(1);
+    expect(api.sidecar.detectMaskCalls[0].target).toBe('eyes');
+    expect(api.sidecar.detectMaskCalls[0].seeds).toEqual([{ x: 0.4, y: 0.4 }]);
+    expect(editor.activeMask()?.params['role']).toBe('eyes');
+  });
+
   it('records brush strokes, temporarily inverts mode with Alt, and resizes with Alt+Wheel (E38)', async () => {
     const { fixture, el, editor } = await setup();
     editor.createBrushMask();

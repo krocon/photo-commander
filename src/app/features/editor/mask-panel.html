@@ -1,16 +1,27 @@
-<!-- Zero-click automatic teeth detection (M4, E35, E39) -->
-<button
-  #firstBtn
-  type="button"
-  class="btn primary auto-btn"
-  [disabled]="!editor.writable() || editor.maskDetecting()"
-  (click)="editor.detectTeethAuto()"
->
-  <app-icon name="sparkle" [size]="14" />
-  <span>{{ t.maskAutoTeeth }}</span>
-</button>
+<!-- Zero-click automatic portrait detection (M4, Design 010 M1, E35, E39, E42) -->
+<div class="auto-grid">
+  <button
+    #firstBtn
+    type="button"
+    class="btn primary auto-btn"
+    [disabled]="!editor.writable() || editor.maskDetecting()"
+    (click)="editor.detectTeethAuto()"
+  >
+    <app-icon name="sparkle" [size]="14" />
+    <span>{{ t.maskAutoTeeth }}</span>
+  </button>
+  <button
+    type="button"
+    class="btn primary auto-btn auto-eyes-btn"
+    [disabled]="!editor.writable() || editor.maskDetecting()"
+    (click)="editor.detectEyesAuto()"
+  >
+    <app-icon name="eye" [size]="14" />
+    <span>{{ t.maskAutoEyes }}</span>
+  </button>
+</div>
 
-<!-- Quick-start creation buttons (E35) -->
+<!-- Quick-start creation buttons (E35, E42) -->
 <div class="quick-grid">
   <button
     type="button"
@@ -23,6 +34,16 @@
   >
     <app-icon name="sparkle" [size]="14" />
     <span>+ {{ t.maskAddTeeth }}</span>
+  </button>
+  <button
+    type="button"
+    class="btn quick-btn"
+    [class.primary]="editor.maskTool() === 'eyesSeed'"
+    [disabled]="!editor.writable() || editor.maskDetecting()"
+    (click)="editor.maskTool() === 'eyesSeed' ? editor.exitMaskTool() : editor.startEyesSeed(null)"
+  >
+    <app-icon name="eye" [size]="14" />
+    <span>+ {{ t.maskAddEyes }}</span>
   </button>
   <button
     type="button"
@@ -184,6 +205,23 @@
               <app-icon name="sparkle" [size]="14" />
             </button>
           }
+          @if (isEyesMask()) {
+            <button
+              type="button"
+              class="btn quiet tool-btn"
+              [attr.aria-pressed]="
+                editor.maskTool() === 'eyesSeed' && editor.eyesSeedTargetMaskId() === mask.id
+              "
+              [title]="t.maskToolEyesAdd"
+              (click)="
+                editor.maskTool() === 'eyesSeed'
+                  ? editor.exitMaskTool()
+                  : editor.startEyesSeed(mask.id)
+              "
+            >
+              <app-icon name="eye" [size]="14" />
+            </button>
+          }
           @if (hasRadialShape()) {
             <button
               type="button"
@@ -342,6 +380,129 @@
         </div>
       }
 
+      <!-- Specialized 4-slider Eyes UX (Design 010 M1, E42) -->
+      @if (isEyesMask()) {
+        @let np = neutralizeParams();
+        @let clarity = eyeClarityAmount();
+        <div class="teeth-sliders">
+          <div class="slider-row">
+            <div class="slider-meta">
+              <label
+                for="pc-mask-eyes-clear"
+                [title]="t.doubleClickReset"
+                (dblclick)="resetEyesClear()"
+              >
+                {{ t.maskEyesClear }}
+              </label>
+              <span class="val" (dblclick)="resetEyesClear()">
+                {{ t.percentInt(np.redReduce) }}
+              </span>
+            </div>
+            <input
+              id="pc-mask-eyes-clear"
+              type="range"
+              min="0"
+              max="100"
+              step="1"
+              [value]="np.redReduce"
+              [disabled]="!editor.writable()"
+              (pointerdown)="editor.beginGesture()"
+              (pointerup)="editor.commitGesture()"
+              (pointercancel)="editor.commitGesture()"
+              (input)="onEyesClearInput($event)"
+              (dblclick)="resetEyesClear()"
+            />
+          </div>
+
+          <div class="slider-row">
+            <div class="slider-meta">
+              <label
+                for="pc-mask-eyes-lift"
+                [title]="t.doubleClickReset"
+                (dblclick)="resetNeutralize('lift', 15)"
+              >
+                {{ t.maskEyesLift }}
+              </label>
+              <span class="val" (dblclick)="resetNeutralize('lift', 15)">
+                {{ t.signedInt(np.lift) }}
+              </span>
+            </div>
+            <input
+              id="pc-mask-eyes-lift"
+              type="range"
+              min="-50"
+              max="100"
+              step="1"
+              [value]="np.lift"
+              [disabled]="!editor.writable()"
+              (pointerdown)="editor.beginGesture()"
+              (pointerup)="editor.commitGesture()"
+              (pointercancel)="editor.commitGesture()"
+              (input)="onNeutralizeInput('lift', $event)"
+              (dblclick)="resetNeutralize('lift', 15)"
+            />
+          </div>
+
+          <div class="slider-row">
+            <div class="slider-meta">
+              <label
+                for="pc-mask-eyes-clarity"
+                [title]="t.doubleClickReset"
+                (dblclick)="resetEyesClarity()"
+              >
+                {{ t.maskEyesClarity }}
+              </label>
+              <span class="val" (dblclick)="resetEyesClarity()">
+                {{ t.percentInt(clarity) }}
+              </span>
+            </div>
+            <input
+              id="pc-mask-eyes-clarity"
+              type="range"
+              min="0"
+              max="100"
+              step="1"
+              [value]="clarity"
+              [disabled]="!editor.writable()"
+              (pointerdown)="editor.beginGesture()"
+              (pointerup)="editor.commitGesture()"
+              (pointercancel)="editor.commitGesture()"
+              (input)="onEyesClarityInput($event)"
+              (dblclick)="resetEyesClarity()"
+            />
+          </div>
+
+          <div class="slider-row">
+            <div class="slider-meta">
+              <label
+                for="pc-mask-eyes-warmth"
+                [title]="t.doubleClickReset"
+                (dblclick)="resetNeutralize('warmthPreserve', 45)"
+              >
+                {{ t.maskEyesWarmth }}
+              </label>
+              <span class="val" (dblclick)="resetNeutralize('warmthPreserve', 45)">
+                {{ t.percentInt(np.warmthPreserve) }}
+              </span>
+            </div>
+            <input
+              id="pc-mask-eyes-warmth"
+              type="range"
+              min="0"
+              max="100"
+              step="1"
+              [value]="np.warmthPreserve"
+              [disabled]="!editor.writable()"
+              (pointerdown)="editor.beginGesture()"
+              (pointerup)="editor.commitGesture()"
+              (pointercancel)="editor.commitGesture()"
+              (input)="onNeutralizeInput('warmthPreserve', $event)"
+              (dblclick)="resetNeutralize('warmthPreserve', 45)"
+            />
+          </div>
+        </div>
+      }
+
       <!-- Opacity & Invert -->
       <div class="slider-row">
         <div class="slider-meta">
@@ -376,8 +537,8 @@
         <span>{{ t.maskInvert }}</span>
       </label>
 
-      <!-- Generic local adjustments (always expanded for custom masks; collapsible for teeth) -->
-      @if (!isTeethMask()) {
+      <!-- Generic local adjustments (always expanded for custom masks; collapsible for specialized portrait masks) -->
+      @if (!isSpecializedMask()) {
         <div class="local-sliders">
           @for (s of localSliders; track s.op + s.paramKey) {
             @let val = localSliderValue(s);

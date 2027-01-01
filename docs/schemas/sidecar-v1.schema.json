@@ -114,6 +114,10 @@
       "type": "string",
       "enum": ["teeth", "eyes", "sky", "custom"]
     },
+    "maskRetouchRole": {
+      "type": "string",
+      "enum": ["skin", "underEyes", "wrinkles", "iris", "lips", "dodge", "burn"]
+    },
     "maskCombineMode": {
       "type": "string",
       "enum": ["add", "subtract", "intersect"]
@@ -227,6 +231,7 @@
       "additionalProperties": true,
       "properties": {
         "role": { "oneOf": [{ "$ref": "#/$defs/maskRole" }, { "type": "null" }] },
+        "retouchRole": { "oneOf": [{ "$ref": "#/$defs/maskRetouchRole" }, { "type": "null" }] },
         "opacity": { "type": "number", "minimum": 0, "maximum": 100, "default": 100 },
         "invert": { "type": "boolean", "default": false },
         "mask": { "$ref": "#/$defs/maskDefinition" },

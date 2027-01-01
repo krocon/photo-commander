@@ -144,17 +144,17 @@ pub fn list(writable: bool) -> Value {
         ),
         tool_def(
             "detect_portrait_masks",
-            "Locally detect portrait mask regions (e.g. teeth) and return calibrated polygon masks and a ready-to-apply masked edit op. Read-only: never modifies files.",
+            "Locally detect portrait mask regions (teeth, eyes, iris) and return calibrated masks and ready-to-apply masked edit ops. Read-only: never modifies files.",
             json!({
                 "type": "object",
                 "required": ["scanId", "photoId", "target"],
                 "properties": {
                     "scanId": { "type": "string" },
                     "photoId": { "type": "string" },
-                    "target": { "type": "string", "enum": ["teeth"] },
+                    "target": { "type": "string", "enum": ["teeth", "eyes", "iris"] },
                     "seeds": {
                         "type": "array",
-                        "description": "Optional normalized [0..1] click seed points on teeth (max 16). Omit for automatic face detection when available.",
+                        "description": "Optional normalized [0..1] click seed points on the target region (max 16). Omit for automatic face detection when available.",
                         "maxItems": 16,
                         "items": {
                             "type": "object",

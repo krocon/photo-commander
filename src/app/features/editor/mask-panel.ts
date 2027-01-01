@@ -144,7 +144,24 @@ export class MaskPanel {
     return typeof role === 'string' ? role : 'custom';
   });
 
+  protected readonly activeRetouchRole = computed(() => {
+    const m = this.activeMask();
+    const rr = m?.params['retouchRole'];
+    return typeof rr === 'string' ? rr : null;
+  });
+
   protected readonly isTeethMask = computed(() => this.activeRole() === 'teeth');
+  protected readonly isEyesMask = computed(
+    () => this.activeRole() === 'eyes' && this.activeRetouchRole() !== 'iris',
+  );
+  protected readonly isSpecializedMask = computed(() => this.isTeethMask() || this.isEyesMask());
+
+  protected readonly eyeClarityAmount = computed(() => {
+    const m = this.activeMask();
+    const sub = m ? readMaskSubOps(m).find((s) => s.op === 'sharpen') : undefined;
+    const v = sub?.params['amount'];
+    return typeof v === 'number' && Number.isFinite(v) ? v : 0;
+  });
 
   protected readonly activeOpacity = computed(() => {
     const v = this.activeMask()?.params['opacity'];
@@ -214,6 +231,11 @@ export class MaskPanel {
   protected maskDisplayName(op: EditOp, index: number): string {
     if (op.label?.trim()) return op.label;
     if (op.params['role'] === 'teeth') return this.t.maskDefaultTeethLabel;
+    if (op.params['role'] === 'eyes') {
+      return op.params['retouchRole'] === 'iris'
+        ? this.t.maskDefaultIrisLabel
+        : this.t.maskDefaultEyesLabel;
+    }
     return this.t.maskDefaultLabel(index + 1);
   }
 
@@ -285,6 +307,45 @@ export class MaskPanel {
     if (!m || !this.editor.writable()) return;
     const cur = this.neutralizeParams();
     this.editor.updateMaskSubOp(m.id, 'neutralize', { ...cur, [key]: fallback });
+  }
+
+  /**
+   * Combined sclera-clearing slider for Eyes (`E42`): clears redness (`redReduce`) alongside
+   * proportional ambient-safe yellow reduction (`yellowReduce ≈ 0.6 * redReduce`).
+   */
+  protected onEyesClearInput(event: Event): void {
+    const m = this.activeMask();
+    const raw = Number((event.target as HTMLInputElement).value);
+    if (!m || !Number.isFinite(raw)) return;
+    const cur = this.neutralizeParams();
+    const redReduce = clamp(Math.round(raw), 0, 100);
+    const yellowReduce = clamp(Math.round(redReduce * 0.6), 0, 100);
+    this.editor.updateMaskSubOp(m.id, 'neutralize', { ...cur, redReduce, yellowReduce });
+  }
+
+  protected resetEyesClear(): void {
+    const m = this.activeMask();
+    if (!m || !this.editor.writable()) return;
+    const cur = this.neutralizeParams();
+    this.editor.updateMaskSubOp(m.id, 'neutralize', { ...cur, redReduce: 35, yellowReduce: 20 });
+  }
+
+  protected onEyesClarityInput(event: Event): void {
+    const m = this.activeMask();
+    const raw = Number((event.target as HTMLInputElement).value);
+    if (!m || !Number.isFinite(raw)) return;
+    const existing = readMaskSubOps(m).find((s) => s.op === 'sharpen')?.params ?? {};
+    const radius =
+      typeof existing['radius'] === 'number' && Number.isFinite(existing['radius'])
+        ? existing['radius']
+        : 0.7;
+    this.editor.updateMaskSubOp(m.id, 'sharpen', { amount: clamp(raw, 0, 100), radius });
+  }
+
+  protected resetEyesClarity(): void {
+    const m = this.activeMask();
+    if (!m || !this.editor.writable()) return;
+    this.editor.updateMaskSubOp(m.id, 'sharpen', { amount: 25, radius: 0.7 });
   }
 
   protected localSliderValue(def: LocalSliderDef): number {
