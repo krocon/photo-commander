@@ -21,7 +21,7 @@ use axum::response::{IntoResponse, Response};
 use pc_lib::app::AppCore;
 use pc_lib::error::{FsError, FsErrorCode};
 use pc_lib::listener::Listener;
-use pc_lib::model::CacheKind;
+use pc_lib::model::{CacheKind, PhotoTagsPatch};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
@@ -40,8 +40,8 @@ pub fn status_of(code: FsErrorCode) -> StatusCode {
         | C::InPhotoFolder
         | C::InvalidMenu
         | C::InvalidSettings => StatusCode::BAD_REQUEST,
-        C::PermissionDenied => StatusCode::FORBIDDEN,
-        C::UnsupportedFormat | C::UnsupportedImage | C::ImageTooLarge => {
+        C::PermissionDenied | C::ReadOnly => StatusCode::FORBIDDEN,
+        C::UnsupportedFormat | C::UnsupportedImage | C::ImageTooLarge | C::InvalidSidecar => {
             StatusCode::UNPROCESSABLE_ENTITY
         }
         C::Busy => StatusCode::SERVICE_UNAVAILABLE,
@@ -170,6 +170,14 @@ struct Photo {
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SetTags {
+    scan_id: String,
+    photo_ids: Vec<String>,
+    patch: PhotoTagsPatch,
+}
+
+#[derive(Deserialize)]
 struct SaveSettings {
     settings: serde_json::Map<String, serde_json::Value>,
 }
@@ -245,6 +253,10 @@ pub async fn command(
         "photo_info" => {
             let a = args!(Photo);
             run(move || core.photo_info(&a.scan_id, &a.photo_id)).await
+        }
+        "set_tags" => {
+            let a = args!(SetTags);
+            run(move || core.set_tags(&a.scan_id, &a.photo_ids, a.patch)).await
         }
         "load_settings" => run(move || Ok(core.load_settings())).await,
         "save_settings" => {
@@ -325,7 +337,16 @@ mod tests {
         let (_, library) = t.call("load_library", Value::Null).await;
         assert_eq!(
             library,
-            json!({ "roots": [{ "path": t.lib, "name": "lib" }], "recent": [], "canPick": false })
+            json!({
+                "roots": [{ "path": t.lib, "name": "lib" }],
+                "recent": [],
+                "canPick": false,
+                "capabilities": {
+                    "writable": false,
+                    "canPick": false,
+                    "canExportToFolder": false
+                }
+            })
         );
         // before the scan nobody knows how many photos there are
         let (_, tree) = t.call("list_folders", json!({ "path": null })).await;
@@ -732,5 +753,63 @@ mod tests {
         req.headers_mut()
             .insert("origin", "https://photos.example.com".parse().unwrap());
         assert_eq!(allowed.fetch(req).await.0, StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn set_tags_respects_pc_writable() {
+        // Default: read-only -> 403 read_only
+        let ro = server();
+        std::fs::write(ro.lib.join("a.jpg"), jpeg(20, 20, 1)).unwrap();
+        let scan = frames(
+            ro.send(post(
+                "open_folder",
+                json!({ "path": ro.lib, "recursive": false }),
+            ))
+            .await,
+        )
+        .await;
+        let scan_id = scan[0].1["scanId"].as_str().unwrap().to_owned();
+        let photo_id = scan[2].1["photos"][0]["id"].as_str().unwrap().to_owned();
+        let (status, err) = ro
+            .call(
+                "set_tags",
+                json!({ "scanId": scan_id, "photoIds": [photo_id], "patch": { "rating": 5 } }),
+            )
+            .await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        assert_eq!(err["code"], "read_only");
+        assert!(!ro.lib.join(".photo-commander.json").exists());
+
+        // PC_WRITABLE=true -> 200 and writes `.photo-commander.json`, original unchanged
+        let rw = server_with(|c| c.writable = true);
+        let original = jpeg(20, 20, 2);
+        std::fs::write(rw.lib.join("a.jpg"), &original).unwrap();
+        let (_, lib_state) = rw.call("load_library", Value::Null).await;
+        assert_eq!(lib_state["capabilities"]["writable"], true);
+        let scan = frames(
+            rw.send(post(
+                "open_folder",
+                json!({ "path": rw.lib, "recursive": false }),
+            ))
+            .await,
+        )
+        .await;
+        let scan_id = scan[0].1["scanId"].as_str().unwrap().to_owned();
+        let photo_id = scan[2].1["photos"][0]["id"].as_str().unwrap().to_owned();
+        let (status, states) = rw
+            .call(
+                "set_tags",
+                json!({
+                    "scanId": scan_id,
+                    "photoIds": [photo_id],
+                    "patch": { "rating": 4, "color": "blue", "rejected": false }
+                }),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{states}");
+        assert_eq!(states[0]["tags"]["rating"], 4);
+        assert_eq!(states[0]["tags"]["color"], "blue");
+        assert!(rw.lib.join(".photo-commander.json").is_file());
+        assert_eq!(std::fs::read(rw.lib.join("a.jpg")).unwrap(), original);
     }
 }

@@ -13,6 +13,15 @@ export interface RecentFolder {
   readonly display: string;
 }
 
+export interface Capabilities {
+  /** Desktop: `true`; Server: `PC_WRITABLE` (default `false`, A47). */
+  readonly writable: boolean;
+  /** A native folder dialog exists. */
+  readonly canPick: boolean;
+  /** Desktop: `true`; Server: `PC_WRITABLE`. */
+  readonly canExportToFolder: boolean;
+}
+
 export interface LibraryState {
   /** The top nodes of the tree. */
   readonly roots: readonly FolderRef[];
@@ -20,6 +29,7 @@ export interface LibraryState {
   readonly recent: readonly RecentFolder[];
   /** A native folder dialog exists. */
   readonly canPick: boolean;
+  readonly capabilities: Capabilities;
 }
 
 export interface FolderNode extends FolderRef {

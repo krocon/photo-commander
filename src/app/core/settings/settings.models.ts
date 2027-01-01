@@ -12,7 +12,7 @@ export interface SettingsValues {
   'library.recursive': boolean;
   /** Opaque path of the folder opened last; not shown in the dialog. */
   'library.lastFolder': string;
-  'library.sort': 'name' | 'taken' | 'modified' | 'size';
+  'library.sort': 'name' | 'taken' | 'modified' | 'size' | 'rating';
   'library.sortDesc': boolean;
   /** The wanted width of a tile in px; tiles are stretched to fill the row. */
   'grid.tileWidth': number;
@@ -23,8 +23,12 @@ export interface SettingsValues {
   'grid.names': boolean;
   /** The format on every tile that is no JPEG. */
   'grid.badges': boolean;
+  /** Ratings, colour labels and rejected badges on grid tiles. */
+  'grid.tagBadges': boolean;
   /** Tiles for the folders in a folder. */
   'grid.folders': boolean;
+  /** Advance to the next photo automatically after tagging (E22). */
+  'tagging.autoAdvance': boolean;
   'layout.sidebar': boolean;
   'layout.inspector': boolean;
   'layout.sidebarWidth': number;

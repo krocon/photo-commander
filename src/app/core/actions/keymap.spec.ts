@@ -107,4 +107,24 @@ describe('keymap', () => {
     expect(new Set(ids).size).toBe(ids.length);
     expect(Object.keys(ACTION_LABELS_DE).sort()).toEqual([...ids].sort());
   });
+
+  it('binds Lightroom tagging shortcuts without conflicting with viewer zoom keys (E21, E22)', () => {
+    for (const os of SYSTEMS) {
+      const k = buildKeymap(os);
+      expect(k.byContext.global.get('0')).toBe('tag.rating.0');
+      expect(k.byContext.global.get('5')).toBe('tag.rating.5');
+      expect(k.byContext.global.get('6')).toBe('tag.color.red');
+      expect(k.byContext.global.get('9')).toBe('tag.color.blue');
+      expect(k.byContext.global.get('x')).toBe('tag.rejected');
+      expect(k.byContext.global.get('Shift+0')).toBe('tag.rating.0.advance');
+      expect(k.byContext.global.get('Shift+5')).toBe('tag.rating.5.advance');
+      expect(k.byContext.global.get('Shift+9')).toBe('tag.color.blue.advance');
+      expect(k.byContext.global.get('Shift+x')).toBe('tag.rejected.advance');
+      // 0 and 1 are freed from viewer so tagging works there too; z and Mod+0 remain
+      expect(k.byContext.viewer.has('0')).toBe(false);
+      expect(k.byContext.viewer.has('1')).toBe(false);
+      expect(k.byContext.viewer.get('z')).toBe('viewer.toggleActual');
+      expect(k.byContext.viewer.get('Mod+0')).toBe('viewer.fit');
+    }
+  });
 });

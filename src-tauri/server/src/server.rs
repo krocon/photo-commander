@@ -59,6 +59,7 @@ impl Server {
             Options {
                 roots: Roots::Fixed(config.photos_roots.clone()),
                 max_scans: MAX_SCANS,
+                writable: config.writable,
             },
         );
         let nanos = std::time::SystemTime::now()
@@ -223,6 +224,7 @@ pub mod testing {
             photos_roots: vec![base.join("lib")],
             password: None,
             allowed_hosts: AllowedHosts::Private(Vec::new()),
+            writable: false,
         }
     }
 

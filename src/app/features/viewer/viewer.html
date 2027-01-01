@@ -38,6 +38,69 @@
           <app-action-icon action="viewer.rotateLeft" icon="rotateLeft" />
           <app-action-icon action="viewer.rotateRight" icon="rotateRight" />
         </div>
+        @if (writable() || hasAnyTag()) {
+          <div class="set tags" role="group" [attr.aria-label]="st.tagging">
+            @if (writable()) {
+              <div class="stars" role="group" [attr.aria-label]="st.rating">
+                @for (n of stars; track n) {
+                  <button
+                    type="button"
+                    class="btn quiet star"
+                    [class.active]="tags().rating >= n"
+                    [attr.aria-pressed]="tags().rating === n"
+                    [attr.aria-label]="tags().rating === n ? st.clearRating : st.rateStar(n)"
+                    [title]="tags().rating === n ? st.clearRating : st.rateStar(n)"
+                    (click)="rate(n)"
+                  >
+                    <span aria-hidden="true">{{ tags().rating >= n ? '★' : '☆' }}</span>
+                  </button>
+                }
+              </div>
+              <div class="colors" role="group" [attr.aria-label]="st.colorLabel">
+                @for (c of colorLabels; track c) {
+                  <button
+                    type="button"
+                    class="btn quiet color-btn"
+                    [attr.aria-pressed]="tags().color === c"
+                    [attr.aria-label]="st.toggleColor(st.colors[c])"
+                    [title]="st.toggleColor(st.colors[c])"
+                    (click)="toggleColor(c)"
+                  >
+                    <span class="dot" [class]="'dot dot-' + c" aria-hidden="true"></span>
+                  </button>
+                }
+              </div>
+              <button
+                type="button"
+                class="btn quiet reject-btn"
+                [class.rejected]="tags().rejected"
+                [attr.aria-pressed]="tags().rejected"
+                [attr.aria-label]="st.toggleRejected"
+                [title]="st.toggleRejected"
+                (click)="toggleRejected()"
+              >
+                <app-icon name="reject" [size]="16" />
+              </button>
+            } @else {
+              @if (tags().rating > 0) {
+                <span class="ro-stars" aria-hidden="true">{{ '★'.repeat(tags().rating) }}</span>
+                <span class="visually-hidden">{{ st.stars(tags().rating) }}</span>
+              }
+              @if (tags().color; as c) {
+                <span class="ro-color" [title]="st.colors[c]">
+                  <span class="dot" [class]="'dot dot-' + c" aria-hidden="true"></span>
+                  <span class="visually-hidden">{{ st.colors[c] }}</span>
+                </span>
+              }
+              @if (tags().rejected) {
+                <span class="ro-rejected" [title]="st.rejected">
+                  <span aria-hidden="true">✕</span>
+                  <span class="visually-hidden">{{ st.rejected }}</span>
+                </span>
+              }
+            }
+          </div>
+        }
         <div class="set">
           <app-action-icon action="viewer.slideshow" [icon]="viewer.playing() ? 'pause' : 'play'" />
           <app-action-icon action="viewer.filmstrip" icon="filmstrip" />

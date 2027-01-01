@@ -66,6 +66,12 @@ describe('StatusBar', () => {
     await text('.hits');
     await tick(SAY_HITS_MS + 30);
     expect(say).toHaveBeenLastCalledWith('12 photos');
+    // Tag filter changes also update hits and announce them
+    say.mockClear();
+    store.minRating.set(4);
+    expect(await text('.hits')).toBe('0 of 12 photos');
+    await tick(SAY_HITS_MS + 30);
+    expect(say).toHaveBeenLastCalledWith('0 of 12 photos');
   });
 
   it('shows how far the scan is, says its end and the folders it could not read', async () => {

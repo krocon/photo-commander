@@ -60,6 +60,24 @@ describe('the order of the photos', () => {
     ]);
   });
 
+  it('sorts by rating in both directions with name tie-break', () => {
+    const [a, b, c, d] = ['a.jpg', 'b.jpg', 'c.jpg', 'd.jpg'].map((n) => photo(n));
+    const ratings: Record<string, number> = { [a.id]: 3, [b.id]: 5, [c.id]: 3 };
+    const ratingOf = (id: string) => ratings[id] ?? 0;
+    expect(names([c, b, a, d].sort(comparator('rating', false, none, ratingOf)))).toEqual([
+      'd.jpg',
+      'a.jpg',
+      'c.jpg',
+      'b.jpg',
+    ]);
+    expect(names([c, b, a, d].sort(comparator('rating', true, none, ratingOf)))).toEqual([
+      'b.jpg',
+      'a.jpg',
+      'c.jpg',
+      'd.jpg',
+    ]);
+  });
+
   it('merges what a scan finds later like a new sort would', () => {
     const all = Array.from({ length: 200 }, (_, i) =>
       photo(`p${(i * 7919) % 200}.jpg`, { size: (i * 31) % 17 }),

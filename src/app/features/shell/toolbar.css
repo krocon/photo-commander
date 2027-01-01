@@ -27,6 +27,61 @@ app-breadcrumbs {
   }
 }
 
+.color-filters {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.color-btn {
+  min-width: 24px;
+  padding: 0 4px;
+
+  &[aria-pressed='true'] {
+    border-color: var(--color-text);
+    background: var(--color-hover);
+
+    .dot::after {
+      content: '';
+      display: block;
+      width: 4px;
+      height: 4px;
+      border-radius: 50%;
+      background: var(--color-surface);
+    }
+  }
+}
+
+.dot {
+  display: grid;
+  place-items: center;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+}
+
+.dot-red {
+  background: var(--pc-color-red);
+}
+
+.dot-yellow {
+  background: var(--pc-color-yellow);
+}
+
+.dot-green {
+  background: var(--pc-color-green);
+}
+
+.dot-blue {
+  background: var(--pc-color-blue);
+}
+
+@media (forced-colors: active) {
+  .dot {
+    forced-color-adjust: none;
+  }
+}
+
 .search {
   position: relative;
   flex: 0 1000 15rem;

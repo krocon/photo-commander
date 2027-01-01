@@ -10,8 +10,10 @@ import {
   viewChild,
 } from '@angular/core';
 import { ActionService } from '../../core/actions/action.service';
+import { COLOR_LABELS } from '../../core/sidecar/sidecar.models';
+import { SIDECAR_TEXTS } from '../../core/sidecar/sidecar-texts';
 import { Icon } from '../../shared/icon';
-import { FORMAT_FILTERS } from '../photos/photo-filter';
+import { FORMAT_FILTERS, RatingFilter, REJECTED_FILTERS } from '../photos/photo-filter';
 import { PhotosStore } from '../photos/photos.store';
 import { ActionButton } from '../../shared/action-button';
 import { actionItem, PopupItem } from '../../shared/menu-list';
@@ -49,6 +51,8 @@ export class Toolbar {
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   private readonly field = viewChild.required<ElementRef<HTMLInputElement>>('field');
   protected readonly t = SHELL_TEXTS;
+  protected readonly st = SIDECAR_TEXTS;
+  protected readonly colorLabels = COLOR_LABELS;
 
   protected readonly searchKey = computed(() => this.actions.shortcut('photos.filter'));
   protected readonly fullscreen = computed(() => this.actions.checked('view.fullscreen') === true);
@@ -56,8 +60,61 @@ export class Toolbar {
   protected readonly formats = computed<PopupItem[]>(() =>
     FORMAT_FILTERS.map((f) => actionItem(this.actions, `photos.format.${f}`, true)),
   );
+  protected readonly ratingFilters = computed<PopupItem[]>(() => {
+    const current = this.photos.minRating();
+    const s = this.st;
+    const item = (value: RatingFilter, label: string): PopupItem => ({
+      key: `rating-${value ?? 'all'}`,
+      label,
+      checked: current === value,
+      radio: true,
+      run: () => this.photos.minRating.set(value),
+    });
+    return [
+      item(null, s.ratingFilterAll),
+      item(0, s.ratingFilterUnrated),
+      null,
+      ...([1, 2, 3, 4, 5] as const).map((n) => item(n, s.ratingFilterMin(n))),
+    ];
+  });
+  protected readonly ratingFilterLabel = computed(() => {
+    const r = this.photos.minRating();
+    const value =
+      r === null
+        ? this.st.ratingFilterAll
+        : r === 0
+          ? this.st.ratingFilterUnrated
+          : this.st.ratingFilterMin(r);
+    return this.st.ratingFilterLabel(value);
+  });
+  protected readonly ratingFilterText = computed(() => {
+    const r = this.photos.minRating();
+    if (r === null) return '';
+    return r === 0 ? this.st.ratingShortUnrated : this.st.ratingShortMin(r);
+  });
+  protected readonly colorFilterItems = computed<PopupItem[]>(() =>
+    COLOR_LABELS.map((c) => ({
+      key: `color-${c}`,
+      label: this.st.colorFilter(this.st.colors[c]),
+      checked: this.photos.colors().has(c),
+      run: () => this.photos.toggleColorFilter(c),
+    })),
+  );
+  protected readonly rejectedFilters = computed<PopupItem[]>(() =>
+    REJECTED_FILTERS.map((mode) => ({
+      key: `rejected-${mode}`,
+      label: this.st.rejectedFilters[mode],
+      checked: this.photos.rejectedFilter() === mode,
+      radio: true,
+      run: () => this.photos.rejectedFilter.set(mode),
+    })),
+  );
+  protected readonly rejectedFilterText = computed(() => {
+    const mode = this.photos.rejectedFilter();
+    return mode === 'all' ? '' : this.st.rejectedShort[mode];
+  });
   protected readonly sorts = computed<PopupItem[]>(() => [
-    ...(['name', 'taken', 'modified', 'size'] as const).map((by) =>
+    ...(['name', 'taken', 'modified', 'size', 'rating'] as const).map((by) =>
       actionItem(this.actions, `photos.sort.${by}`, true),
     ),
     null,
@@ -70,6 +127,12 @@ export class Toolbar {
       ...items('folder.forward', 'folder.up', 'folder.toggleRecursive', 'folder.rescan'),
       null,
       ...this.formats(),
+      null,
+      ...this.ratingFilters(),
+      null,
+      ...this.colorFilterItems(),
+      null,
+      ...this.rejectedFilters(),
       null,
       ...this.sorts(),
       null,

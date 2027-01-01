@@ -1,5 +1,5 @@
 import { TestBed } from '@angular/core/testing';
-import { photo, photoInfo, photos } from '../../../testing/fixtures';
+import { itemState, photo, photoInfo, photos } from '../../../testing/fixtures';
 import { fakes, openWith } from '../../../testing/setup';
 import { ActionService } from '../../core/actions/action.service';
 import { Host } from '../../core/backend/host';
@@ -7,6 +7,7 @@ import { PhotoEntry } from '../../core/photos/photos.models';
 import { SettingsStore } from '../../core/settings/settings.store';
 import { DialogService } from '../../shared/dialog/dialog.service';
 import { NoticeService } from '../../shared/notices';
+import { LibraryStore } from '../library/library.store';
 import { ContextMenuService } from '../menus/context-menu.service';
 import { PhotosStore } from '../photos/photos.store';
 import { LayoutStore } from '../shell/layout.store';
@@ -690,6 +691,37 @@ describe('Viewer: toolbar, filmstrip, focus', () => {
     run('viewer.next');
     await pass(400);
     expect(notices.spoken()).toBe('IMG_0003.jpg, 3 of 6');
+  });
+
+  it('shows interactive tagging controls in the toolbar when writable and read-only badges otherwise', async () => {
+    const { api, el, store } = await setup(photos(3), undefined, 'desktop');
+    const library = TestBed.inject(LibraryStore);
+    const id = 'id-IMG_0001.jpg';
+    const initial = itemState(id, { rating: 2, color: 'blue', rejected: true });
+    api.sidecar.states.set(id, initial);
+    api.photos.last.emit({ kind: 'states', items: [initial] });
+    TestBed.tick();
+    // Read-only before capabilities are writable
+    expect(el.querySelectorAll('.tags button')).toHaveLength(0);
+    expect(el.querySelector('.tags .ro-stars')?.textContent).toContain('★★');
+    expect(el.querySelector('.tags .ro-rejected')).not.toBeNull();
+
+    // Writable: every button has an aria-label and updates tags
+    library.state.set(api.library.state);
+    TestBed.tick();
+    const tagButtons = [...el.querySelectorAll<HTMLButtonElement>('.tags button')];
+    expect(tagButtons).toHaveLength(10); // 5 stars + 4 colours + 1 reject
+    expect(tagButtons.filter((b) => !b.getAttribute('aria-label'))).toEqual([]);
+    // Clicking active star (2) clears to 0; clicking star 4 sets to 4
+    el.querySelectorAll<HTMLButtonElement>('.tags .star')[1].click();
+    await pass(0);
+    expect(store.tagsOf(id).rating).toBe(0);
+    el.querySelectorAll<HTMLButtonElement>('.tags .star')[3].click();
+    await pass(0);
+    expect(store.tagsOf(id).rating).toBe(4);
+    el.querySelector<HTMLButtonElement>('.tags .reject-btn')!.click();
+    await pass(0);
+    expect(store.tagsOf(id).rejected).toBe(false);
   });
 
   it('offers what the host can do: a download, or the file manager', async () => {

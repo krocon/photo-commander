@@ -8,7 +8,12 @@ import { folder, listing, ref } from './fixtures';
 @Injectable()
 export class FakeLibraryApi extends LibraryApi {
   readonly calls: string[] = [];
-  state: LibraryState = { roots: [ref('/photos')], recent: [], canPick: false };
+  state: LibraryState = {
+    roots: [ref('/photos')],
+    recent: [],
+    canPick: false,
+    capabilities: { writable: false, canPick: false, canExportToFolder: false },
+  };
   /** Path → its folders. */
   tree: Record<string, readonly FolderNode[]> = {
     '/photos': [folder('/photos/2024', 42), folder('/photos/2025', 60)],

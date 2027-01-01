@@ -1,0 +1,114 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://krocon.de/schemas/photo-commander/sidecar-v1.json",
+  "title": "Photo Commander Sidecar v1",
+  "description": "Non-destructive edit action chain and mirrored tag metadata for a single photo or development variant.",
+  "type": "object",
+  "required": ["format", "version", "source", "ops"],
+  "additionalProperties": true,
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "format": "uri"
+    },
+    "format": {
+      "const": "photo-commander-sidecar"
+    },
+    "version": {
+      "type": "integer",
+      "const": 1
+    },
+    "source": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Exact file name of the immutable original photo in the same folder."
+    },
+    "variant": {
+      "oneOf": [
+        {
+          "type": "string",
+          "pattern": "^[0-9]{2,4}$"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Null or omitted for the base sidecar (<photo>.json); numeric suffix (01..9999) for a variant (<photo>.<nn>.json)."
+    },
+    "label": {
+      "type": ["string", "null"],
+      "maxLength": 80,
+      "description": "Optional human-readable label for a variant."
+    },
+    "tags": {
+      "oneOf": [{ "$ref": "#/$defs/photoTags" }, { "type": "null" }]
+    },
+    "ops": {
+      "type": "array",
+      "description": "Ordered list of non-destructive edit operations applied strictly in sequence.",
+      "items": {
+        "$ref": "#/$defs/editOp"
+      }
+    },
+    "updatedAt": {
+      "type": ["string", "null"],
+      "format": "date-time"
+    }
+  },
+  "$defs": {
+    "colorLabel": {
+      "type": "string",
+      "enum": ["red", "yellow", "green", "blue"]
+    },
+    "photoTags": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "rating": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 5,
+          "default": 0
+        },
+        "color": {
+          "oneOf": [{ "$ref": "#/$defs/colorLabel" }, { "type": "null" }]
+        },
+        "rejected": {
+          "type": "boolean",
+          "default": false
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    },
+    "editOp": {
+      "type": "object",
+      "required": ["id", "op", "enabled", "params"],
+      "additionalProperties": true,
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "op": {
+          "type": "string",
+          "minLength": 1
+        },
+        "enabled": {
+          "type": "boolean",
+          "default": true
+        },
+        "label": {
+          "type": ["string", "null"],
+          "maxLength": 80
+        },
+        "params": {
+          "type": "object",
+          "additionalProperties": true
+        }
+      }
+    }
+  }
+}

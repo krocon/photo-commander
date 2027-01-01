@@ -14,9 +14,13 @@ import {
 } from '@angular/core';
 import { ActionHandler, ActionService } from '../../core/actions/action.service';
 import { SettingsStore } from '../../core/settings/settings.store';
+import { COLOR_LABELS, ColorLabel, EMPTY_TAGS, Rating } from '../../core/sidecar/sidecar.models';
+import { SIDECAR_TEXTS } from '../../core/sidecar/sidecar-texts';
 import { DialogService } from '../../shared/dialog/dialog.service';
+import { Icon } from '../../shared/icon';
 import { NoticeService } from '../../shared/notices';
 import { GRID_TEXTS } from '../grid/grid-texts';
+import { LibraryStore } from '../library/library.store';
 import { byKeyboard, ContextMenuService, pointOf } from '../menus/context-menu.service';
 import { PhotosStore } from '../photos/photos.store';
 import { LayoutStore } from '../shell/layout.store';
@@ -39,7 +43,7 @@ const SAY_MS = 350;
  */
 @Component({
   selector: 'app-viewer',
-  imports: [ActionIcon, Filmstrip, ViewerStage],
+  imports: [ActionIcon, Filmstrip, Icon, ViewerStage],
   templateUrl: './viewer.html',
   styleUrl: './viewer.css',
   providers: [ViewerImages],
@@ -57,6 +61,7 @@ const SAY_MS = 350;
 export class Viewer {
   protected readonly viewer = inject(ViewerStore);
   protected readonly photos = inject(PhotosStore);
+  protected readonly library = inject(LibraryStore);
   protected readonly layout = inject(LayoutStore);
   private readonly images = inject(ViewerImages);
   private readonly settings = inject(SettingsStore);
@@ -65,6 +70,18 @@ export class Viewer {
   private readonly menus = inject(ContextMenuService);
   private readonly doc = inject(DOCUMENT);
   protected readonly t = VIEWER_TEXTS;
+  protected readonly st = SIDECAR_TEXTS;
+  protected readonly stars = [1, 2, 3, 4, 5] as const;
+  protected readonly colorLabels = COLOR_LABELS;
+  protected readonly writable = this.library.writable;
+  protected readonly tags = computed(() => {
+    const photo = this.viewer.photo();
+    return photo ? this.photos.tagsOf(photo.id) : EMPTY_TAGS;
+  });
+  protected readonly hasAnyTag = computed(() => {
+    const t = this.tags();
+    return t.rating > 0 || t.color !== null || t.rejected;
+  });
 
   private readonly stage = viewChild(ViewerStage);
   private readonly bar = viewChild<ElementRef<HTMLElement>>('bar');
@@ -213,6 +230,24 @@ export class Viewer {
       const text = GRID_TEXTS.photo(photo.name, this.photos.photoIndex() + 1, this.count());
       this.notices.say(problem ? `${text}. ${problem}` : text);
     });
+  }
+
+  protected rate(n: Exclude<Rating, 0>): void {
+    const photo = this.viewer.photo();
+    if (!photo || !this.writable()) return;
+    void this.photos.setRating([photo.id], this.tags().rating === n ? 0 : n);
+  }
+
+  protected toggleColor(color: ColorLabel): void {
+    const photo = this.viewer.photo();
+    if (!photo || !this.writable()) return;
+    void this.photos.toggleColor([photo.id], color);
+  }
+
+  protected toggleRejected(): void {
+    const photo = this.viewer.photo();
+    if (!photo || !this.writable()) return;
+    void this.photos.toggleRejected([photo.id]);
   }
 
   // ---- context menu -----------------------------------------------------------------------

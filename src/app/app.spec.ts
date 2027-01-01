@@ -63,10 +63,28 @@ describe('App', () => {
     expect(el('app-photo-grid')!.inert).toBe(false);
   });
 
-  it('a digit starts the search, other keys stay shortcuts (E2)', async () => {
+  it('tags photos with Lightroom shortcuts in grid and viewer, and / focuses search (E21, E22)', async () => {
     const before = TestBed.inject(LayoutStore).searchRequests();
+    store.setCursor('id-IMG_0001.jpg');
+    await settle();
     await press('4');
-    expect(store.query()).toBe('4');
+    expect(store.query()).toBe('');
+    expect(store.tagsOf('id-IMG_0001.jpg').rating).toBe(4);
+    await press('6');
+    expect(store.tagsOf('id-IMG_0001.jpg').color).toBe('red');
+    await press('x');
+    expect(store.tagsOf('id-IMG_0001.jpg').rejected).toBe(true);
+    // Shift+5 rates and advances to the next photo across keyboard layouts
+    await press('%', { shiftKey: true, code: 'Digit5' });
+    expect(store.tagsOf('id-IMG_0001.jpg').rating).toBe(5);
+    expect(store.currentPhoto()?.id).toBe('id-IMG_0002.jpg');
+    // Tagging also works in the large view
+    await press('d');
+    expect(TestBed.inject(ViewerStore).open()).toBe(true);
+    await press('3');
+    expect(store.tagsOf('id-IMG_0002.jpg').rating).toBe(3);
+    await press('g');
+    await press('/');
     expect(TestBed.inject(LayoutStore).searchRequests()).toBe(before + 1);
   });
 

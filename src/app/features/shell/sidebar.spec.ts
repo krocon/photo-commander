@@ -14,6 +14,11 @@ async function setup(options: Parameters<typeof fakes>[0] = {}, narrow = false) 
     roots: [ref('/photos')],
     recent: options.host === 'desktop' ? [{ id: 'r1', name: 'Fotos', display: '/nas/Fotos' }] : [],
     canPick: options.host === 'desktop',
+    capabilities: {
+      writable: options.host === 'desktop',
+      canPick: options.host === 'desktop',
+      canExportToFolder: options.host === 'desktop',
+    },
   };
   TestBed.inject(ViewActions).register();
   TestBed.inject(LayoutStore).narrow.set(narrow);

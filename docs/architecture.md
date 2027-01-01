@@ -108,15 +108,25 @@ Ablage außerhalb der Foto-Ordner:
 | A38 | **Foto-Wurzeln und App-Ordner überschneiden sich nie, in beiden Hüllen.** Der Server startet sonst nicht; auf dem Desktop lehnt Rust den Startordner mit `overlaps_app_data` ab (etwa `~` oder `/`, weil Einstellungen und Cache darunter liegen) | nur so gelten beide Regeln zugleich: nie unter dem Startordner schreiben und die App-Ordner des Systems nutzen |
 | A39 | Container wie CC A66: root nur für `chown /config`, dann `setpriv … --no-new-privs` auf 99:100; keine zusätzlichen Capabilities | anders als FnF braucht ein reiner Betrachter keine Rechte |
 
+### Sidecars, Original-Schutz & Tagging (`A46–A51`, `A61–A62`)
+
+| Nr. | Entscheidung | Begründung |
+|---|---|---|
+| A46 | **Original-Schutz-Invariante**: `write_guard.rs` ersetzt `read_only.rs`. Schreibzugriffe in Foto-Wurzeln sind statisch auf kontrollierte Module begrenzt (`sidecar_store.rs` für `.photo-commander.json` und `<foto>.json`/`<foto>.<nn>.json`; ab M5 zusätzlich `export_writer.rs`). Originale werden niemals verändert und ausschließlich lesend über `PhotoFile::open` geöffnet | sichere nicht-destruktive Metadaten und Bearbeitungen ohne Gefahr für Originale |
+| A47 | **Server standardmäßig Read-Only (`PC_WRITABLE=false`)**: Alle Schreibbefehle liefern 403 `read_only`, solange `PC_WRITABLE=true` nicht explizit gesetzt ist; `LibraryState.capabilities` teilt dem Frontend den Modus mit | 100 % abwärtskompatibel für `:ro`-Mounts auf NAS/Unraid |
+| A48 | **Hybride Sidecar-Ablage**: `.photo-commander.json` bündelt alle Tags eines Ordners für 1-Read-Performance am NAS; Einzel-Seitendateien (`<foto>.json`) entstehen erst bei Bildbearbeitung und spiegeln den `tags`-Block mit UTC-`updatedAt` (bei Konflikt gewinnt der neuere Zeitstempel) | schnell auf langsamen Netzlaufwerken, kein Dateimüll, portabel beim Kopieren bearbeiteter Fotos |
+| A50 | **Offene JSON-Schemas (Draft 2020-12)** unter `docs/schemas/{folder-index,sidecar}-v1.schema.json`; unbekannte Felder und `EditOp`-Typen bleiben beim Roundtrip erhalten | menschenlesbar, diffbar, zukunftssicher |
+| A51 | **Atomares Schreiben mit Ordner-Mutex**: Sidecars und Ordner-Index werden über `fs_atomic::write_atomic` geschrieben und pro Ordner serialisiert; Symlink-Ziele und Foto-Endungen werden hart abgewiesen | keine defekten JSON-Dateien bei Absturz oder parallelen Zugriffen |
+| A61 | **Leere Dateien aufräumen**: Werden alle Tags eines unbearbeiteten Fotos auf Standard zurückgesetzt, entfällt sein Eintrag in `.photo-commander.json`; eine leere `.photo-commander.json` wird entfernt | saubere Ordner ohne Rückstände |
+| A62 | **Scan-Integration ohne zusätzliche Syscalls**: `scan::walk` sammelt `.photo-commander.json` und `<foto>.json` im bestehenden `read_dir`-Durchlauf ein; unveränderte Einzel-Sidecars kommen aus dem Scan-Cache | 1 000 Fotos im NAS-Ordner erfordern höchstens 1 JSON-Read |
+
 ## Regeln für den Code
 
 1. `invoke()`/`Channel` nur in `core/backend/call.ts`, `fetch()` nur in `core/backend/http.ts`.
 2. Pfade sind opake Strings aus Rust; kein Zerlegen im Frontend. `rel` dient nur Anzeige, Filter und Sortierung.
 3. Pfade nie normalisieren; Such-Schlüssel in NFC und Kleinschreibung, Sortierung mit `Intl.Collator` (numeric).
 4. Dateinamen nie in `innerHTML`, nie ins Server-Log.
-5. Kein Schreibzugriff unter einer Foto-Wurzel. Ein Test durchsucht den Quelltext nach schreibenden `fs`-Aufrufen
-   außerhalb von `fs_atomic`, `config_file` und den Cache-Modulen. Einzige Ausnahme ist `settings_export` (A43): Das Ziel
-   wählt der Nutzer, ein Ort im Foto-Ordner wird abgelehnt.
+5. Originale sind strikt unveränderlich (A46). `write_guard.rs` prüft den Quelltext darauf, dass nur die ausdrücklich freigegebenen Module schreiben (`fs_atomic`, `config_file`, Cache-Module, `settings_export` außerhalb von Foto-Ordnern sowie `sidecar_store` ausschließlich für JSON-Seitendateien).
 6. `vendor/craft` nie von Hand ändern, nur über einen Patch (A41); `clippy` läuft mit `--no-deps`, `fmt` und Lint lassen den Ordner aus.
 7. DTOs in Rust und TS gemeinsam ändern, mit Test. Fehler immer als `FsError { code, message, path }`.
 

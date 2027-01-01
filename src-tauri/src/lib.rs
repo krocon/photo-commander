@@ -36,14 +36,16 @@ pub mod paths;
 pub mod photo_file;
 pub mod photo_registry;
 pub mod platform;
-#[cfg(test)]
-mod read_only;
 pub mod scan;
 pub mod scan_cache;
 pub mod scan_hub;
 pub mod settings;
 pub mod settings_export;
+pub mod sidecar;
+pub mod sidecar_store;
 pub mod streams;
+#[cfg(test)]
+mod write_guard;
 
 /// Where our own page comes from: only it may read the pixels of an image (A36, histogram).
 #[cfg(feature = "desktop")]
@@ -146,6 +148,7 @@ pub fn run() {
             commands::read_metadata,
             commands::cancel_stream,
             commands::photo_info,
+            commands::set_tags,
             commands::reveal_photo,
             commands::open_photo_external,
             commands::load_settings,

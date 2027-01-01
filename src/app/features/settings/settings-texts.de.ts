@@ -14,6 +14,7 @@ export const SETTINGS_TEXTS_DE: Translation<SettingsTextsEn> = {
     general: 'Allgemein',
     library: 'Ordner',
     grid: 'Raster',
+    tagging: 'Bewertung',
     viewer: 'Großansicht',
     cache: 'Cache',
   },
@@ -26,7 +27,9 @@ export const SETTINGS_TEXTS_DE: Translation<SettingsTextsEn> = {
     'grid.fit': 'Fotos in den Kacheln',
     'grid.names': 'Dateinamen unter den Fotos',
     'grid.badges': 'Andere Formate als JPEG kennzeichnen',
+    'grid.tagBadges': 'Sterne, Farben und Ablehnen-Markierung zeigen',
     'grid.folders': 'Unterordner als Kacheln zeigen',
+    'tagging.autoAdvance': 'Nach dem Bewerten zum nächsten Foto springen',
     'viewer.filmstrip': 'Filmstreifen',
     'viewer.pinToolbar': 'Leiste immer zeigen',
     'viewer.space': 'Leertaste',
@@ -42,6 +45,7 @@ export const SETTINGS_TEXTS_DE: Translation<SettingsTextsEn> = {
       'Jedes Foto im eigenen Format, alle einer Zeile gleich hoch. Die Maße werden einmal aus den Dateien gelesen.',
     'grid.fit': 'Nur bei gleichen Kacheln.',
     'grid.folders': 'Nicht, solange Unterordner eingeschlossen sind.',
+    'tagging.autoAdvance': 'Mit Umschalt springt es auch dann weiter, wenn dies aus ist.',
     'cache.thumbsGiB': 'Ist die Grenze erreicht, fallen die ältesten weg.',
     'cache.previewsGiB': 'Verkleinerte Fotos für die Großansicht.',
   },
@@ -119,7 +123,7 @@ export const SETTINGS_TEXTS_DE: Translation<SettingsTextsEn> = {
   },
   readOnlyTitle: 'Deine Fotos',
   readOnly:
-    'Photo Commander schreibt nie in deine Foto-Ordner. Einstellungen, Thumbnails und Vorschauen liegen im Ordner der App.',
+    'Photo Commander ändert oder löscht deine Originalfotos nie. Bewertungen und Farblabels stehen in kleinen JSON-Seitendateien; Einstellungen, Thumbnails und Vorschauen liegen im Ordner der App.',
   problems: {
     broken: (file) =>
       `Die Einstellungsdatei war beschädigt. Es gelten die Vorgaben${file ? `; die alte Datei liegt noch als ${file} da` : ''}.`,

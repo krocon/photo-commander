@@ -13,13 +13,15 @@ export const HELP_TEXTS_DE: Translation<HelpTextsEn> = {
     folders: 'Ordner',
     view: 'Ansicht',
     photos: 'Fotos',
+    tagging: 'Bewertung',
     photo: 'Ausgewähltes Foto',
     tree: 'Ordnerbaum',
     viewer: 'Großansicht',
     app: 'App',
   },
   noShortcut: 'keins',
-  digits: 'Ziffern starten sofort die Suche: Tippe im Raster 2025, um die Fotos von 2025 zu sehen.',
+  digits:
+    '0–5 bewerten das Foto, 6–9 schalten Farblabels um, X markiert zum Löschen. Mit Umschalt geht es sofort weiter zum nächsten Foto.',
   own: 'Eigene Kürzel festlegen',
   ownText:
     'Lege im Konfigurationsordner der App neben settings.json die Datei keymap.json an. Darin stehen zur Id einer Aktion ihre Kürzel; eine leere Liste entfernt sie. Die Ids stehen jetzt in der Liste. „Mod“ ist ⌘ auf macOS und Strg unter Windows und Linux. Die Datei wird beim Start der App gelesen.',

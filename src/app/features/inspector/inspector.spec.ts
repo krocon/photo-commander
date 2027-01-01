@@ -1,6 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import { fakes, openWith, tick } from '../../../testing/setup';
-import { photoInfo, photos } from '../../../testing/fixtures';
+import { itemState, photoInfo, photos } from '../../../testing/fixtures';
+import { LibraryStore } from '../library/library.store';
 import { PhotosStore } from '../photos/photos.store';
 import { LayoutStore } from '../shell/layout.store';
 import { ViewActions } from '../shell/view-actions';
@@ -98,6 +99,41 @@ describe('Inspector', () => {
     el.querySelector<HTMLElement>('header button')!.click();
     expect(layout.inspector()).toBe(false);
     expect(layout.gridRequests()).toBe(1);
+  });
+
+  it('edits tags interactively when writable and shows read-only display otherwise', async () => {
+    const { api, store, el, fixture } = await setup({ host: 'desktop' });
+    const library = TestBed.inject(LibraryStore);
+    const initial = itemState(A, { rating: 3, color: 'green', rejected: true });
+    api.sidecar.states.set(A, initial);
+    // Read-only before capabilities are writable
+    api.photos.last.emit({ kind: 'states', items: [initial] });
+    await fixture.whenStable();
+    expect(el.querySelectorAll('.tagging button')).toHaveLength(0);
+    expect(el.querySelector('.tagging')?.textContent).toContain('★★★');
+    expect(el.querySelector('.tagging')?.textContent).toContain('Green');
+    expect(el.querySelector('.tagging')?.textContent).toContain('Rejected');
+
+    // Writable: interactive buttons (and outside .actions)
+    library.state.set(api.library.state);
+    await fixture.whenStable();
+    const stars = [...el.querySelectorAll<HTMLButtonElement>('.tagging .star')];
+    expect(stars).toHaveLength(5);
+    expect(stars[2].getAttribute('aria-pressed')).toBe('true');
+    // Clicking active star clears rating to 0
+    stars[2].click();
+    await fixture.whenStable();
+    expect(store.tagsOf(A).rating).toBe(0);
+    stars[4].click();
+    await fixture.whenStable();
+    expect(store.tagsOf(A).rating).toBe(5);
+    // Toggle colour and rejected
+    el.querySelector<HTMLButtonElement>('.tagging .color-btn')!.click();
+    await fixture.whenStable();
+    expect(store.tagsOf(A).color).toBe('red');
+    el.querySelector<HTMLButtonElement>('.tagging .reject-btn')!.click();
+    await fixture.whenStable();
+    expect(store.tagsOf(A).rejected).toBe(false);
   });
 });
 

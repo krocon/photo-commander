@@ -49,6 +49,7 @@ Settings come from the environment:
   PC_WEB_DIR         the built frontend (default: web/ next to the program)
   PC_PASSWORD        ask for this password (HTTP Basic, any user name)
   PC_ALLOWED_HOSTS   further host names to answer to (a reverse proxy's domain), * = any
+  PC_WRITABLE        allow writing JSON sidecars and folder exports (true/false, default: false)
 ";
 
 fn main() -> ExitCode {
@@ -149,10 +150,15 @@ fn announcement(config: &Config, addr: SocketAddr) -> Vec<String> {
         format!("  listening on http://{addr}"),
     ];
     let roots = &config.photos_roots;
+    let mode = if config.writable {
+        "writable (sidecars)"
+    } else {
+        "read only"
+    };
     lines.push(match roots.len() {
         0 => "  photos:   none – set PC_PHOTOS_ROOTS to the photo folders".into(),
-        1 => "  photos:   1 folder, read only".into(),
-        n => format!("  photos:   {n} folders, read only"),
+        1 => format!("  photos:   1 folder, {mode}"),
+        n => format!("  photos:   {n} folders, {mode}"),
     });
     for (i, _) in roots.iter().enumerate().filter(|(_, r)| !r.is_dir()) {
         lines.push(format!(

@@ -98,4 +98,37 @@ describe('ViewActions', () => {
     await tick();
     expect(TestBed.inject(DialogService).open()).toBe('folderPicker');
   });
+
+  it('enables tagging only when writable and supports auto-advance and Shift+advance', async () => {
+    const { api, run, actions, store, settings } = await setup('desktop');
+    const library = TestBed.inject(LibraryStore);
+    await openWith(api.photos, photos(3));
+    store.setCursor('id-IMG_0001.jpg');
+    // Before library capabilities are loaded, tagging is disabled (fail-closed)
+    expect(actions.enabled('tag.rating.4')).toBe(false);
+    // Writable library enables tagging
+    library.state.set(api.library.state);
+    expect(actions.enabled('tag.rating.4')).toBe(true);
+
+    run('tag.rating.4');
+    expect(store.tagsOf('id-IMG_0001.jpg').rating).toBe(4);
+    expect(store.currentPhoto()?.id).toBe('id-IMG_0001.jpg');
+
+    // Shift variant advances even when tagging.autoAdvance is false
+    run('tag.color.green.advance');
+    expect(store.tagsOf('id-IMG_0001.jpg').color).toBe('green');
+    expect(store.currentPhoto()?.id).toBe('id-IMG_0002.jpg');
+
+    // Setting tagging.autoAdvance advances on plain tag actions
+    settings.set('tagging.autoAdvance', true);
+    run('tag.rating.5');
+    expect(store.tagsOf('id-IMG_0002.jpg').rating).toBe(5);
+    expect(store.currentPhoto()?.id).toBe('id-IMG_0003.jpg');
+
+    // No double-skip when hiding rejected and rejecting the current photo
+    store.setCursor('id-IMG_0001.jpg');
+    store.rejectedFilter.set('hide');
+    run('tag.rejected.advance');
+    expect(store.currentPhoto()?.id).toBe('id-IMG_0002.jpg');
+  });
 });

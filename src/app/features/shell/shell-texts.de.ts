@@ -21,6 +21,7 @@ export const SHELL_TEXTS_DE: Translation<ShellTextsEn> = {
     taken: 'Aufnahmedatum',
     modified: 'Änderungsdatum',
     size: 'Dateigröße',
+    rating: 'Bewertung',
   },
   view: 'Ansicht',
   more: 'Mehr',

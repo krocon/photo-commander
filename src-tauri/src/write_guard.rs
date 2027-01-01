@@ -1,16 +1,25 @@
-//! Rule 5 (docs/architecture.md): Photo Commander never writes below a photo folder. This looks
-//! for writing file system calls in the source: they may only stand in the few modules that
-//! handle the app's own files, and those get their folders from `Dirs`. One file goes elsewhere,
-//! the exported settings ([`EXPORTS`]).
+//! Original-protection audit (A46, replacing `read_only.rs`):
+//!
+//! Original photo files are strictly immutable. This static source check verifies that:
+//! 1. Raw writing file-system calls only exist in the small set of audited low-level modules
+//!    ([`MAY_WRITE`]).
+//! 2. `write_atomic` is called only by modules writing into the app's own [`Dirs`] ([`OWN_FILES`]),
+//!    the user-chosen settings export ([`EXPORTS`], which refuses photo folders), and the strictly
+//!    audited photo-folder writers ([`PHOTO_FOLDER_WRITERS`]: `sidecar_store.rs`, later
+//!    `export_writer.rs`).
+//! 3. Only `AppCore` (`src/app.rs`) invokes settings export or sidecar writes.
 
 use std::path::{Path, PathBuf};
 
-/// Below `src-tauri/`.
-const MAY_WRITE: [&str; 4] = [
+/// Below `src-tauri/`: modules allowed to contain raw writing `std::fs` calls.
+const MAY_WRITE: [&str; 5] = [
     "src/fs_atomic.rs",
     "src/config_file.rs",
     "src/scan_cache.rs",
     "src/image/cache.rs",
+    // Needs `remove_file` for cleaning up empty `.photo-commander.json` / base sidecars (A61);
+    // every path is checked by `check_sidecar_target` which refuses photo extensions and symlinks.
+    "src/sidecar_store.rs",
 ];
 
 /// Who has `fs_atomic` write a file into a folder of `Dirs`.
@@ -22,16 +31,15 @@ const OWN_FILES: [&str; 5] = [
     "src/settings.rs",
 ];
 
-/// The one exception (A43): the settings file somebody exports goes where they chose in the save
-/// dialog – in our own folder nobody would find it. So this module checks the place itself: it
-/// refuses every photo folder, links resolved, right before it writes (its tests and
-/// `app::tests::nothing_is_written_below_the_photos`). It stands apart from the list above so that
-/// it stays the only one: nothing else may write outside `Dirs`, and only `AppCore`, which knows
-/// the photo folders, may call it.
+/// Controlled writers allowed to write non-original files inside photo folders (A46).
+/// Originals are never touched.
+const PHOTO_FOLDER_WRITERS: [&str; 1] = ["src/sidecar_store.rs"];
+
+/// Settings file export (A43): writes where the user chose, refusing every photo folder.
 const EXPORTS: &str = "src/settings_export.rs";
 const MAY_EXPORT: &str = "src/app.rs";
 
-/// Opens photos with options of its own, for reading.
+/// Opens photos with options of its own, for reading only.
 const OPENS: &str = "src/photo_file.rs";
 
 const WRITING: [&str; 26] = [
@@ -114,11 +122,14 @@ fn all_sources() -> Vec<(String, String)> {
     if server.is_dir() {
         sources(&server, &mut files);
     }
+    let mcp = root.join("mcp/src");
+    if mcp.is_dir() {
+        sources(&mcp, &mut files);
+    }
     assert!(files.len() > 25, "{files:?}");
     let named = files.into_iter().map(|file| {
         let rel = file.strip_prefix(root).unwrap();
         let name = rel.to_string_lossy().replace('\\', "/");
-        // Git may check out with other line ends on Windows
         let source = std::fs::read_to_string(&file)
             .unwrap()
             .replace("\r\n", "\n");
@@ -126,14 +137,14 @@ fn all_sources() -> Vec<(String, String)> {
     });
     named
         .filter(|(name, _)| {
-            let tests = name.ends_with("read_only.rs") || name.ends_with("tests.rs");
+            let tests = name.ends_with("write_guard.rs") || name.ends_with("tests.rs");
             !tests && !name.contains("/tests/")
         })
         .collect()
 }
 
 #[test]
-fn only_the_modules_for_our_own_files_write() {
+fn only_the_audited_modules_write() {
     for (name, source) in all_sources() {
         if MAY_WRITE.contains(&name.as_str()) {
             continue;
@@ -145,18 +156,24 @@ fn only_the_modules_for_our_own_files_write() {
 }
 
 #[test]
-fn only_the_export_writes_outside_our_own_folders() {
+fn only_the_audited_writers_call_write_atomic_outside_own_folders() {
     let who = |call: &str| -> Vec<String> {
-        all_sources()
+        let mut list: Vec<String> = all_sources()
             .into_iter()
             .filter(|(_, source)| code(source).contains(call))
             .map(|(name, _)| name)
-            .collect()
+            .collect();
+        list.sort();
+        list
     };
     let mut writers = who("write_atomic");
     writers.retain(|name| name != "src/fs_atomic.rs" && !OWN_FILES.contains(&name.as_str()));
-    assert_eq!(writers, [EXPORTS]);
+    let mut expected: Vec<String> = vec![EXPORTS.to_owned()];
+    expected.extend(PHOTO_FOLDER_WRITERS.iter().map(|s| (*s).to_owned()));
+    expected.sort();
+    assert_eq!(writers, expected);
     assert_eq!(who("settings_export::write"), [MAY_EXPORT]);
+    assert_eq!(who("sidecar_store::set_tags"), [MAY_EXPORT]);
 }
 
 #[test]

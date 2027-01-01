@@ -22,6 +22,8 @@ export const ERROR_TEXTS_DE: Translation<ErrorTextsEn> = {
   program_not_found: 'Das Programm dafür wurde nicht gefunden.',
   invalid_menu: 'Das Menü konnte nicht aufgebaut werden.',
   invalid_settings: 'Diese Einstellungen sind nicht gültig.',
+  read_only: 'Schreibgeschützter Modus: Änderungen können nicht gespeichert werden.',
+  invalid_sidecar: 'Die Seitendatei ist beschädigt oder nicht gültig.',
   backend_unavailable: 'Keine Verbindung zu Photo Commander.',
   cancelled: 'Abgebrochen.',
   unknown: 'Etwas ist schiefgegangen.',

@@ -1,0 +1,62 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://krocon.de/schemas/photo-commander/folder-index-v1.json",
+  "title": "Photo Commander Folder Tag Index v1",
+  "description": "Per-folder tag and variant metadata index (.photo-commander.json) for fast single-read NAS scanning.",
+  "type": "object",
+  "required": ["format", "version", "items"],
+  "additionalProperties": true,
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "format": "uri"
+    },
+    "format": {
+      "const": "photo-commander-folder"
+    },
+    "version": {
+      "type": "integer",
+      "const": 1
+    },
+    "items": {
+      "type": "object",
+      "description": "Map from exact file name in this folder (<photo> or <photo>.<nn>.json) to its tags and optional variant label.",
+      "additionalProperties": {
+        "$ref": "#/$defs/folderIndexItem"
+      }
+    }
+  },
+  "$defs": {
+    "colorLabel": {
+      "type": "string",
+      "enum": ["red", "yellow", "green", "blue"]
+    },
+    "folderIndexItem": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "rating": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 5,
+          "default": 0
+        },
+        "color": {
+          "oneOf": [{ "$ref": "#/$defs/colorLabel" }, { "type": "null" }]
+        },
+        "rejected": {
+          "type": "boolean",
+          "default": false
+        },
+        "label": {
+          "type": ["string", "null"],
+          "maxLength": 80
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    }
+  }
+}

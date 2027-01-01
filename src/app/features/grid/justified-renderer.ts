@@ -54,6 +54,11 @@ export class JustifiedPhotoRowRenderer implements CellRendererIf {
     };
   }
 
+  /** Updates tag overlays on all mounted tiles in place without recreating rows or images. */
+  refreshTags(): void {
+    this.draw.refreshTags();
+  }
+
   /** Marks the item with the cursor – without drawing a row again. */
   setCurrent(key: string | null): void {
     if (key === this.current) return;

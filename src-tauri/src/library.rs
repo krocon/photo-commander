@@ -11,7 +11,7 @@ use crate::error::{FsError, FsErrorCode};
 use crate::folders::{self, LinkGuard};
 use crate::fs_atomic::write_atomic;
 use crate::listener::lock;
-use crate::model::{FolderRef, LibraryState, RecentFolder};
+use crate::model::{Capabilities, FolderRef, LibraryState, RecentFolder};
 use crate::paths;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -51,6 +51,8 @@ pub struct Library {
     file: Option<PathBuf>,
     /// The app's own folders.
     own: Vec<PathBuf>,
+    /// Whether writing sidecars / exports into photo folders is enabled (A47).
+    writable: bool,
     /// Desktop: the start folder first, then the ones before it.
     roots: Mutex<Vec<PathBuf>>,
     guard: LinkGuard,
@@ -64,7 +66,7 @@ pub fn overlapping<'a>(roots: &'a [PathBuf], own: &[PathBuf]) -> Option<&'a Path
 }
 
 impl Library {
-    pub fn new(roots: Roots, config_dir: &Path, own: Vec<PathBuf>) -> Self {
+    pub fn new(roots: Roots, config_dir: &Path, own: Vec<PathBuf>, writable: bool) -> Self {
         let (file, roots) = match roots {
             Roots::Fixed(roots) => (None, roots),
             Roots::Chosen { pictures } => {
@@ -90,6 +92,7 @@ impl Library {
         Self {
             file,
             own,
+            writable,
             guard: LinkGuard::new(roots.clone()),
             roots: Mutex::new(roots),
         }
@@ -118,6 +121,7 @@ impl Library {
         } else {
             roots.get(1..).unwrap_or_default()
         };
+        let can_pick = !self.is_fixed();
         LibraryState {
             roots: self.tops().iter().map(|p| folder_ref(p)).collect(),
             recent: recent
@@ -128,7 +132,12 @@ impl Library {
                     display: paths::display(p),
                 })
                 .collect(),
-            can_pick: !self.is_fixed(),
+            can_pick,
+            capabilities: Capabilities {
+                writable: self.writable,
+                can_pick,
+                can_export_to_folder: self.writable,
+            },
         }
     }
 
@@ -310,6 +319,7 @@ mod tests {
                 },
                 &self.base.join("app/config"),
                 self.own(),
+                true,
             )
         }
 
@@ -318,6 +328,7 @@ mod tests {
                 Roots::Fixed(roots.iter().map(|r| self.base.join(r)).collect()),
                 &self.base.join("app/config"),
                 self.own(),
+                false,
             )
         }
 

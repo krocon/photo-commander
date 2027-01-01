@@ -40,6 +40,10 @@ pub enum FsErrorCode {
     InvalidMenu,
     /// The settings sent or imported are not valid.
     InvalidSettings,
+    /// A write command was called while the server is in read-only mode (A47).
+    ReadOnly,
+    /// A sidecar or edit recipe is invalid or corrupt (A50).
+    InvalidSidecar,
 }
 
 /// The one error type every command returns.

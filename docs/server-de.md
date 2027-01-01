@@ -25,7 +25,7 @@ Dann `http://<server>:8080` öffnen. Mit Compose: [`docker/docker-compose.yml`](
 
 | Im Container | Inhalt | Zugriff |
 |---|---|---|
-| `/photos` | deine Fotos; weitere Ordner **darunter** einhängen, z. B. `/photos/scans` | nur lesend (`:ro`); dort wird nie geschrieben |
+| `/photos` | deine Fotos; weitere Ordner **darunter** einhängen, z. B. `/photos/scans` | standardmäßig nur lesend (`:ro`); schreibend nur einhängen, wenn `PC_WRITABLE=true` für JSON-Seitendateien aktiv ist (Originale bleiben immer unverändert) |
 | `/config` | `settings.json` und, wenn du sie anlegst, `keymap.json` mit eigenen Kürzeln | schreibend; **einhängen**, sonst ist alles mit dem Container weg |
 | `/config/cache` | Ordnerlisten, Thumbnails (bis 2 GB), verkleinerte Fotos (bis 2 GB) | darf jederzeit gelöscht werden |
 
@@ -45,6 +45,7 @@ Dann `http://<server>:8080` öffnen. Mit Compose: [`docker/docker-compose.yml`](
 | `UMASK` | `022` | Rechte neuer Dateien in `/config` |
 | `PC_PASSWORD` | – | wenn gesetzt, fragt der Browser danach (Benutzername beliebig) |
 | `PC_ALLOWED_HOSTS` | – | weitere Hostnamen, unter denen der Server antwortet, durch Komma getrennt, z. B. `photos.example.com`; `*` schaltet die Prüfung ab |
+| `PC_WRITABLE` | `false` | Schreiben von JSON-Seitendateien (`.photo-commander.json`, `<foto>.json`) unter `/photos` erlauben (`true`/`false`/`1`/`0`); erfordert schreibenden Mount für `/photos`. Originaldateien werden niemals verändert |
 | `PC_PHOTOS_ROOTS` | `/photos` | die Foto-Ordner, mehrere durch `:` getrennt |
 | `PC_CONFIG_DIR` | `/config` | Einstellungen |
 | `PC_CACHE_DIR` | `/config/cache` | Cache |
@@ -69,8 +70,7 @@ sehen und herunterladen. Häng nur Ordner ein, die du zeigen willst.
 
 Immer eingeschaltet:
 
-- **Nur lesen**: Der Server hat keine Funktion, die ein Foto ändert, verschiebt oder löscht. Mit `:ro` erzwingt das auch
-  Docker.
+- **Standardmäßig nur lesend (`PC_WRITABLE=false`)**: Schreibbefehle liefern `403`, solange `PC_WRITABLE=true` nicht ausdrücklich gesetzt und `/photos` schreibbar eingehängt ist. Auch im Schreibmodus bleiben Original-Fotodateien strikt unveränderlich — geschrieben werden ausschließlich JSON-Seitendateien. Mit `:ro` erzwingt Docker den reinen Lesezugriff zusätzlich auf Betriebssystemebene.
 - **Nur Fotos**: Der Server liefert Fotos aus, die er aufgelistet hat, über eine Id, nie über einen Pfad. Ordner außerhalb von
   `/photos` lassen sich nicht öffnen. Links auf Ordner werden nicht verfolgt, Links auf Dateien nur, wenn das Ziel in
   `/photos` liegt.

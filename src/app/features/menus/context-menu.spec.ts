@@ -283,6 +283,28 @@ describe('ContextMenu', () => {
     expect(el.querySelector('img')).toBeNull();
     expect(el.querySelector('[role=menu]')!.getAttribute('aria-label')).toBe('<img src=x>');
   });
+
+  it('includes tagging items only when the library is writable', async () => {
+    const { api, menus, settle, labels, entry } = await setup('desktop');
+    const library = TestBed.inject(LibraryStore);
+    const store = TestBed.inject(PhotosStore);
+    // Read-only by default (state not loaded)
+    menus.photo(AT);
+    await settle();
+    expect(labels()).not.toContain('Rate 5 stars');
+    menus.close();
+
+    // Writable: rating, colour and rejected entries appear and work
+    library.state.set(api.library.state);
+    menus.photo(AT);
+    await settle();
+    expect(labels()).toContain('Rate 5 stars');
+    expect(labels()).toContain('Toggle red label');
+    expect(labels()).toContain('Toggle rejected');
+    entry('Rate 5 stars').click();
+    await settle();
+    expect(store.tagsOf('id-IMG_0001.jpg').rating).toBe(5);
+  });
 });
 
 describe('byKeyboard', () => {

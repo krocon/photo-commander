@@ -70,7 +70,12 @@ describe('FolderPicker', () => {
 
   it('offers several start folders, none of them chosen beforehand', async () => {
     const { options, place, button, key } = await setup(undefined, ({ library }) => {
-      library.state = { roots: [ref('/a'), ref('/b')], recent: [], canPick: false };
+      library.state = {
+        roots: [ref('/a'), ref('/b')],
+        recent: [],
+        canPick: false,
+        capabilities: { writable: false, canPick: false, canExportToFolder: false },
+      };
       library.tree = {};
     });
     expect(place()).toBe('All start folders');

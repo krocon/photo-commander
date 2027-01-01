@@ -24,6 +24,7 @@ const IGNORED = new Set([
 
 export interface KeyEventLike {
   key: string;
+  code?: string;
   metaKey: boolean;
   ctrlKey: boolean;
   altKey: boolean;
@@ -38,9 +39,9 @@ function keyName(key: string): string {
   return key;
 }
 
-/** Shift counts for letters and named keys, not for punctuation and digits. */
+/** Shift counts for letters, digits and named keys, not for punctuation. */
 function shiftCounts(key: string): boolean {
-  return key.length > 1 || /^[a-z]$/.test(key);
+  return key.length > 1 || /^[a-z0-9]$/.test(key);
 }
 
 function join(mods: Set<Modifier>, key: string): string {
@@ -51,9 +52,12 @@ function join(mods: Set<Modifier>, key: string): string {
 /** The chord of a key event, `null` for a lone modifier. */
 export function chordOf(e: KeyEventLike, os: Os): string | null {
   if (IGNORED.has(e.key)) return null;
+  // Shift+0..9 produce layout-dependent symbols ('!', '"', '§', '='): use the physical digit key
+  const digit = e.shiftKey && !e.altKey && e.code && /^Digit[0-9]$/.test(e.code) ? e.code[5] : null;
+  const rawKey = digit ?? e.key;
   const mods = new Set<Modifier>();
   // on many layouts punctuation needs Alt (macOS) or AltGr = Ctrl+Alt (Windows): `[` is `[`
-  const punct = e.key.length === 1 && !/[\p{L}\p{N} ]/u.test(e.key);
+  const punct = rawKey.length === 1 && !/[\p{L}\p{N} ]/u.test(rawKey);
   const altGr = punct && os === 'other' && e.ctrlKey && e.altKey;
   if (os === 'mac') {
     if (e.metaKey) mods.add('Mod');
@@ -64,7 +68,7 @@ export function chordOf(e: KeyEventLike, os: Os): string | null {
   }
   if (e.altKey && !punct) mods.add('Alt');
   if (e.shiftKey) mods.add('Shift');
-  return join(mods, keyName(e.key));
+  return join(mods, keyName(rawKey));
 }
 
 /** Parses a written chord into the canonical form (`null` = not a chord). */

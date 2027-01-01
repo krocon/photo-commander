@@ -74,7 +74,12 @@ describe('LibraryStore', () => {
     await store.init();
     expect(await store.pick()).toBe(true);
     expect(store.path()).toBe('/photos');
-    api.library.picked = { roots: [ref('/other')], recent: [], canPick: true };
+    api.library.picked = {
+      roots: [ref('/other')],
+      recent: [],
+      canPick: true,
+      capabilities: { writable: true, canPick: true, canExportToFolder: true },
+    };
     await store.pick();
     expect([store.path(), store.canBack()]).toEqual(['/other', false]);
     api.library.failPick = { code: 'overlaps_app_data', message: '' };

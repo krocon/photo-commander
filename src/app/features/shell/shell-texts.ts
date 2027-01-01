@@ -22,6 +22,7 @@ const EN = {
     taken: 'Date taken',
     modified: 'Date modified',
     size: 'File size',
+    rating: 'Rating',
   },
   view: 'View',
   more: 'More',

@@ -102,6 +102,7 @@ export class JustifiedTiles implements GridLayout {
       equal: (a, b) => a.targetRowHeight === b.targetRowHeight && a.extraHeight === b.extraHeight,
     },
   );
+  private readonly tagBadges = computed(() => this.settings.values()['grid.tagBadges']);
 
   private readonly context: TileContext = {
     ...this.source.context((photo) => this.longSide(photo)),
@@ -173,6 +174,12 @@ export class JustifiedTiles implements GridLayout {
     });
     effect(() => {
       if (this.source.shown()) untracked(() => this.tableApi()?.repaint());
+    });
+    // live tag overlay updates in place without repainting rows or recreating <img>
+    effect(() => {
+      this.store.statesRead();
+      this.tagBadges();
+      untracked(() => this.renderer.refreshTags());
     });
     let size = '';
     const fit = () => {

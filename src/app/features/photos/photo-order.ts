@@ -48,6 +48,7 @@ export function comparator(
   sort: SortKey,
   desc: boolean,
   meta: (id: string) => PhotoMeta | undefined,
+  rating: (id: string) => number = () => 0,
 ): Compare {
   const sign = desc ? -1 : 1;
   if (sort === 'name') return desc ? (a, b) => byName(b, a) : byName;
@@ -56,7 +57,9 @@ export function comparator(
       ? (p) => p.size
       : sort === 'modified'
         ? (p) => p.modifiedMs ?? 0
-        : (p) => meta(p.id)?.takenMs ?? p.modifiedMs ?? 0;
+        : sort === 'rating'
+          ? (p) => rating(p.id)
+          : (p) => meta(p.id)?.takenMs ?? p.modifiedMs ?? 0;
   return (a, b) => sign * (value(a) - value(b)) || byName(a, b);
 }
 

@@ -2,7 +2,9 @@ import { chordOf, formatChord, normalizeChord } from './shortcut';
 
 const ev = (
   key: string,
-  m: Partial<Record<'metaKey' | 'ctrlKey' | 'altKey' | 'shiftKey', boolean>> = {},
+  m: Partial<
+    Record<'metaKey' | 'ctrlKey' | 'altKey' | 'shiftKey', boolean> & { code: string }
+  > = {},
 ) => ({
   key,
   metaKey: false,
@@ -31,6 +33,13 @@ describe('shortcut notation', () => {
     expect(chordOf(ev('[', { altKey: true, ctrlKey: true }), 'other')).toBe('[');
     expect(chordOf(ev('[', { altKey: true, metaKey: true }), 'mac')).toBe('Mod+[');
     expect(chordOf(ev('x', { altKey: true }), 'mac')).toBe('Alt+x');
+    // Shift+0..9: normalise physical digit keys across US/DE/international layouts (E22)
+    expect(chordOf(ev('!', { shiftKey: true, code: 'Digit1' }), 'other')).toBe('Shift+1');
+    expect(chordOf(ev('§', { shiftKey: true, code: 'Digit3' }), 'mac')).toBe('Shift+3');
+    expect(chordOf(ev('=', { shiftKey: true, code: 'Digit0' }), 'mac')).toBe('Shift+0');
+    expect(chordOf(ev('5', { shiftKey: true }), 'other')).toBe('Shift+5');
+    // Alt+Shift+7 on German macOS is '\', not Alt+Shift+7
+    expect(chordOf(ev('\\', { altKey: true, shiftKey: true, code: 'Digit7' }), 'mac')).toBe('\\');
   });
 
   it('normalizes written chords', () => {
@@ -40,6 +49,8 @@ describe('shortcut notation', () => {
     expect(normalizeChord('Cmd+,', 'mac')).toBe('Mod+,');
     expect(normalizeChord('Mod++', 'other')).toBe('Mod++');
     expect(normalizeChord('Shift+?', 'other')).toBe('?');
+    expect(normalizeChord('Shift+5', 'other')).toBe('Shift+5');
+    expect(normalizeChord('Shift+0', 'mac')).toBe('Shift+0');
     expect(normalizeChord('Space', 'other')).toBe('Space');
     expect(normalizeChord('Hyper+x', 'other')).toBeNull();
     expect(normalizeChord('Mod+', 'other')).toBeNull();
@@ -54,5 +65,7 @@ describe('shortcut notation', () => {
     expect(formatChord('Mod+Ctrl+f', 'mac')).toBe('⌘⌃F');
     expect(formatChord('Space', 'other')).toBe('Space');
     expect(formatChord('Escape', 'other')).toBe('Esc');
+    expect(formatChord('Shift+5', 'mac')).toBe('⇧5');
+    expect(formatChord('Shift+5', 'other')).toBe('Shift+5');
   });
 });

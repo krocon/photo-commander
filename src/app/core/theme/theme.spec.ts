@@ -58,6 +58,23 @@ const PAIRS: readonly (readonly [text: string, ground: string, min: number])[] =
   ['--color-focus', '--color-grid-bg', 3],
   ['--color-focus', '--color-viewer-bg', 3],
   ['--color-border', '--color-surface', 1.2],
+  ['--pc-star', '--color-surface', 3],
+  ['--pc-star', '--color-hover', 3],
+  ['--pc-color-red', '--color-surface', 3],
+  ['--pc-color-red', '--color-hover', 3],
+  ['--pc-color-yellow', '--color-surface', 3],
+  ['--pc-color-yellow', '--color-hover', 3],
+  ['--pc-color-green', '--color-surface', 3],
+  ['--pc-color-green', '--color-hover', 3],
+  ['--pc-color-blue', '--color-surface', 3],
+  ['--pc-color-blue', '--color-hover', 3],
+  ['--color-badge-text', '--pc-rejected-bg', 4.5],
+  ['--pc-overlay-star', '--color-badge-bg', 4.5],
+  ['--pc-overlay-star', '--color-viewer-bar', 4.5],
+  ['--pc-overlay-red', '--color-badge-bg', 3],
+  ['--pc-overlay-yellow', '--color-badge-bg', 3],
+  ['--pc-overlay-green', '--color-badge-bg', 3],
+  ['--pc-overlay-blue', '--color-badge-bg', 3],
 ];
 
 describe('colour schemes (A34)', () => {
@@ -73,7 +90,7 @@ describe('colour schemes (A34)', () => {
 
   it('every scheme sets every colour token of the light one', () => {
     const colours = Object.keys(all['light']).filter(
-      (t) => t.startsWith('--color-') || t === '--shadow-popup',
+      (t) => t.startsWith('--color-') || t.startsWith('--pc-') || t === '--shadow-popup',
     );
     for (const [name, tokens] of Object.entries(all)) {
       const missing = colours.filter((t) => !(t in tokens));

@@ -202,7 +202,12 @@ describe('FolderTree', () => {
     fixture.destroy();
     const again = await mount();
     expect(again.el.textContent).toContain('Bergtour');
-    api.library.picked = { roots: [ref('/other')], recent: [], canPick: true };
+    api.library.picked = {
+      roots: [ref('/other')],
+      recent: [],
+      canPick: true,
+      capabilities: { writable: true, canPick: true, canExportToFolder: true },
+    };
     api.library.tree['/other'] = [folder('/other/2025')];
     await library.useRecent('x');
     await settle();
@@ -288,7 +293,12 @@ describe('FolderTree', () => {
 
   it('says that nothing is opened yet', async () => {
     const { el } = await setup(({ library }) => {
-      library.state = { roots: [], recent: [], canPick: true };
+      library.state = {
+        roots: [],
+        recent: [],
+        canPick: true,
+        capabilities: { writable: true, canPick: true, canExportToFolder: true },
+      };
     });
     expect(el.querySelector('[role=tree]')).toBeNull();
     expect(el.textContent).toContain('No folder opened yet.');

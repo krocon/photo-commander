@@ -1,5 +1,6 @@
 import { AreaModelIf } from '@guiexpert/table';
-import { folder, photo } from '../../../testing/fixtures';
+import { folder, photo, photoTags } from '../../../testing/fixtures';
+import { EMPTY_TAGS, PhotoTags } from '../../core/sidecar/sidecar.models';
 import { GridItem } from '../photos/photos.store';
 import { TileContext, TileRenderer } from './tile-renderer';
 
@@ -18,7 +19,7 @@ function setup(extra: Partial<TileContext> = {}) {
     const cleanup = renderer.render(cell, 0, 0, 'body', {} as AreaModelIf, item);
     return { cell, cleanup, img: cell.querySelector('img') };
   };
-  return { ctx, draw };
+  return { ctx, renderer, draw };
 }
 
 describe('TileRenderer', () => {
@@ -72,5 +73,40 @@ describe('TileRenderer', () => {
     expect(cell.querySelector('.pc-name')?.textContent).toBe('2024');
     expect(cell.querySelector('.pc-count')?.textContent).toBe('42 photos');
     expect(draw(photo('a.jpg')).cell.querySelector('.pc-name')).toBeNull();
+  });
+
+  it('draws tag overlays and updates them in place without recreating <img>', () => {
+    let tags: PhotoTags = photoTags({ rating: 3, color: 'green', rejected: false });
+    let showBadges = true;
+    const { renderer, draw } = setup({
+      tagBadges: () => showBadges,
+      tags: () => tags,
+    });
+    const { cell, img } = draw(photo('a.jpg'));
+    expect(cell.querySelector('.pc-stars')?.textContent).toBe('★★★');
+    expect(cell.querySelector('.pc-color-strip.pc-color-green')).not.toBeNull();
+    expect(cell.querySelector('.pc-rejected')).toBeNull();
+
+    tags = photoTags({ rating: 5, color: 'red', rejected: true });
+    renderer.refreshTags();
+    // Same <img> element kept in place
+    expect(cell.querySelector('img')).toBe(img);
+    expect(cell.querySelector('.pc-stars')?.textContent).toBe('★★★★★');
+    expect(cell.querySelector('.pc-color-strip.pc-color-red')).not.toBeNull();
+    expect(cell.querySelector('.pc-rejected')?.textContent).toBe('✕');
+    expect(cell.querySelector('.pc-tile')?.classList.contains('is-rejected')).toBe(true);
+
+    showBadges = false;
+    renderer.refreshTags();
+    expect(cell.querySelector('img')).toBe(img);
+    expect(cell.querySelector('.pc-tag-bar')).toBeNull();
+    expect(cell.querySelector('.pc-color-strip')).toBeNull();
+    expect(cell.querySelector('.pc-rejected')).toBeNull();
+    expect(cell.querySelector('.pc-tile')?.classList.contains('is-rejected')).toBe(false);
+
+    tags = EMPTY_TAGS;
+    showBadges = true;
+    renderer.refreshTags();
+    expect(cell.querySelector('.pc-tag-bar')).toBeNull();
   });
 });

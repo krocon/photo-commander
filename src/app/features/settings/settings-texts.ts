@@ -18,6 +18,7 @@ const EN = {
     general: 'General',
     library: 'Folders',
     grid: 'Grid',
+    tagging: 'Tagging',
     viewer: 'Large view',
     cache: 'Cache',
   } satisfies Record<Section, string>,
@@ -30,7 +31,9 @@ const EN = {
     'grid.fit': 'Photos in tiles',
     'grid.names': 'File names below the photos',
     'grid.badges': 'Mark formats other than JPEG',
+    'grid.tagBadges': 'Show ratings, colours and rejected mark',
     'grid.folders': 'Show subfolders as tiles',
+    'tagging.autoAdvance': 'Move to next photo after tagging',
     'viewer.filmstrip': 'Filmstrip',
     'viewer.pinToolbar': 'Always show the toolbar',
     'viewer.space': 'Space bar',
@@ -46,6 +49,7 @@ const EN = {
       'Every photo in its own shape, all of a row equally high. The sizes are read from the files once.',
     'grid.fit': 'Only for even tiles.',
     'grid.folders': 'Not while subfolders are included.',
+    'tagging.autoAdvance': 'With Shift it always moves on, even when this is off.',
     'cache.thumbsGiB': 'The oldest go first when the limit is reached.',
     'cache.previewsGiB': 'Scaled photos for the large view.',
   } satisfies Partial<Record<ShownKey, string>>,
@@ -127,7 +131,7 @@ const EN = {
   // your photos
   readOnlyTitle: 'Your photos',
   readOnly:
-    'Photo Commander never writes into your photo folders. Settings, thumbnails and previews are in the folder of the app.',
+    'Photo Commander never changes or deletes your original photos. Ratings and colour labels are stored in small JSON sidecar files; settings, thumbnails and previews are in the folder of the app.',
   // problems
   problems: {
     broken: (file: string) =>

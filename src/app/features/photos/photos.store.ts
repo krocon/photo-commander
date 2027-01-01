@@ -7,7 +7,7 @@ import {
   signal,
   untracked,
 } from '@angular/core';
-import { FsError, toFsError } from '../../core/errors/fs-error';
+import { describeFsError, FsError, toFsError } from '../../core/errors/fs-error';
 import { FolderNode } from '../../core/library/library.models';
 import { PhotosApi } from '../../core/photos/photos-api';
 import {
@@ -19,8 +19,30 @@ import {
   ScanStats,
 } from '../../core/photos/photos.models';
 import { SettingsStore } from '../../core/settings/settings.store';
+import { SidecarApi } from '../../core/sidecar/sidecar-api';
+import {
+  applyTagsPatch,
+  ColorLabel,
+  EMPTY_TAGS,
+  emptyItemState,
+  ItemState,
+  PhotoTags,
+  PhotoTagsPatch,
+  Rating,
+} from '../../core/sidecar/sidecar.models';
+import { NoticeService } from '../../shared/notices';
 import { FolderCache } from '../library/folder-cache';
-import { filterPhotos, FormatFilter, hasWords, searchable, searchWords } from './photo-filter';
+import {
+  filterPhotos,
+  FormatFilter,
+  hasWords,
+  isTagFilterActive,
+  RatingFilter,
+  RejectedFilter,
+  searchable,
+  searchWords,
+  TagFilter,
+} from './photo-filter';
 import { comparator, mergeSorted } from './photo-order';
 
 /** What a tile of the grid stands for: a photo, or a folder to go into (E10). */
@@ -72,6 +94,8 @@ export function indexOfKey(items: readonly GridItem[], key: string | null, hint 
 @Injectable({ providedIn: 'root' })
 export class PhotosStore {
   private readonly api = inject(PhotosApi);
+  private readonly sidecar = inject(SidecarApi);
+  private readonly notices = inject(NoticeService);
   private readonly settings = inject(SettingsStore);
   private readonly folderCache = inject(FolderCache);
 
@@ -84,10 +108,26 @@ export class PhotosStore {
   /** Metadata being read for the sorting (E3) or the justified rows (A44). */
   readonly metaProgress = signal<{ done: number; total: number } | null>(null);
 
-  /** Search text and format; both last until another folder is opened. */
+  /** Search text, format and tag filters; all last until another folder is opened. */
   readonly query = signal('');
   readonly format = signal<FormatFilter>('all');
-  readonly filtered = computed(() => this.query().trim() !== '' || this.format() !== 'all');
+  readonly minRating = signal<RatingFilter>(null);
+  readonly colors = signal<ReadonlySet<ColorLabel>>(new Set());
+  readonly rejectedFilter = signal<RejectedFilter>('all');
+
+  readonly tagFilter = computed<TagFilter>(() => ({
+    minRating: this.minRating(),
+    colors: this.colors(),
+    rejected: this.rejectedFilter(),
+  }));
+  readonly hasTagFilter = computed(() => isTagFilterActive(this.tagFilter()));
+  readonly filtered = computed(
+    () => this.query().trim() !== '' || this.format() !== 'all' || this.hasTagFilter(),
+  );
+  readonly filterKey = computed(() => {
+    const colors = [...this.colors()].sort().join(',');
+    return `${this.format()}|${this.minRating() ?? ''}|${colors}|${this.rejectedFilter()}|${this.query().trim()}`;
+  });
 
   readonly sort = computed(() => this.settings.values()['library.sort']);
   readonly sortDesc = computed(() => this.settings.values()['library.sortDesc']);
@@ -99,6 +139,11 @@ export class PhotosStore {
   private readonly metaVersion = signal(0);
   /** Changes when more is known of the photos ({@link metaOf}). */
   readonly metaRead = this.metaVersion.asReadonly();
+  /** Per-photo tag and edit state, beside `PhotoEntry` to keep object identity (A30). */
+  private states = new Map<string, ItemState>();
+  private readonly stateVersion = signal(0);
+  /** Changes when tag or edit states change ({@link stateOf}, {@link tagsOf}). */
+  readonly statesRead = this.stateVersion.asReadonly();
   /** Dates to sort by, shapes for the justified rows (A44). */
   private readonly metaWanted = computed(
     () => this.sort() === 'taken' || this.settings.values()['grid.justified'],
@@ -106,14 +151,22 @@ export class PhotosStore {
 
   readonly total = computed(() => this.all().length);
   /** The photos the grid and the large view show, in order. */
-  readonly visible = computed(() =>
-    filterPhotos(this.sorted(), searchWords(this.query()), this.format()),
-  );
+  readonly visible = computed(() => {
+    const tagFilter = this.tagFilter();
+    if (isTagFilterActive(tagFilter)) this.stateVersion();
+    return filterPhotos(
+      this.sorted(),
+      searchWords(this.query()),
+      this.format(),
+      tagFilter,
+      (id) => this.states.get(id)?.tags ?? EMPTY_TAGS,
+    );
+  });
   /** The folders in this folder, as tiles in front of the photos (E10). */
   readonly folders = computed<readonly FolderNode[]>(() => {
     const opened = this.opened();
     if (!opened || opened.recursive || !this.settings.values()['grid.folders']) return [];
-    if (this.format() !== 'all') return [];
+    if (this.format() !== 'all' || this.hasTagFilter()) return [];
     const listing = this.folderCache.listing(opened.folder.path);
     const words = searchWords(this.query());
     return (listing?.folders ?? []).filter((f) => hasWords(searchable(f.name), words));
@@ -133,7 +186,7 @@ export class PhotosStore {
     source: () => ({
       items: this.items(),
       chosen: this.chosen(),
-      filter: `${this.format()} ${this.query()}`,
+      filter: this.filterKey(),
     }),
     computation: ({ items, chosen, filter }, before) => {
       if (items.length === 0) return null;
@@ -181,11 +234,17 @@ export class PhotosStore {
   private request: { path: string; recursive: boolean } | null = null;
   /** Photos of a list that is not complete yet and replaces the shown one then. */
   private incoming: PhotoEntry[] | null = null;
+  private incomingStates: Map<string, ItemState> | null = null;
   private pending: PhotoEntry[] = [];
   private flushTimer: ReturnType<typeof setTimeout> | null = null;
   private sortedMetaAt = 0;
   /** The scan whose images the backend no longer knew, asked again once (A14). */
   private renewed: string | null = null;
+  /** Serialises backend tag writes and tracks optimistic updates for rollback. */
+  private tagChain: Promise<void> = Promise.resolve();
+  private tagEpoch = 0;
+  private readonly pendingTagOps = new Map<string, number>();
+  private readonly rollbackStates = new Map<string, ItemState | undefined>();
 
   constructor() {
     // another order: sort everything again; `all` itself is followed by the events
@@ -193,6 +252,7 @@ export class PhotosStore {
       const sort = this.sort();
       this.sortDesc();
       if (sort === 'taken') this.metaVersion();
+      if (sort === 'rating') this.stateVersion();
       untracked(() => this.resort());
     });
     // the metadata of all photos are read when somebody needs them, once the list is complete (E3)
@@ -211,6 +271,109 @@ export class PhotosStore {
   metaOf(id: string): PhotoMeta | undefined {
     this.metaVersion();
     return this.meta.get(id);
+  }
+
+  /** Tag and edit state of a photo; reactive. */
+  stateOf(id: string): ItemState {
+    this.stateVersion();
+    return this.states.get(id) ?? emptyItemState(id);
+  }
+
+  /** Tags of a photo; reactive. */
+  tagsOf(id: string): PhotoTags {
+    return this.stateOf(id).tags;
+  }
+
+  /** Toggles one colour in the active colour filter (multi-select). */
+  toggleColorFilter(color: ColorLabel): void {
+    this.colors.update((current) => {
+      const next = new Set(current);
+      if (next.has(color)) next.delete(color);
+      else next.add(color);
+      return next;
+    });
+  }
+
+  /**
+   * Optimistically updates tags in memory (<16 ms) and writes serially via `SidecarApi`.
+   * Rolls back to the last committed state and shows an error notice if the backend fails.
+   */
+  setTags(photoIds: readonly string[], patch: PhotoTagsPatch): Promise<void> {
+    const scanId = this.opened()?.scanId;
+    const ids = [...new Set(photoIds)];
+    if (!scanId || ids.length === 0) return Promise.resolve();
+    for (const id of ids) {
+      if (!this.rollbackStates.has(id)) this.rollbackStates.set(id, this.states.get(id));
+      this.pendingTagOps.set(id, (this.pendingTagOps.get(id) ?? 0) + 1);
+      const current = this.states.get(id) ?? emptyItemState(id);
+      this.states.set(id, { ...current, tags: applyTagsPatch(current.tags, patch) });
+    }
+    this.stateVersion.update((v) => v + 1);
+
+    const epoch = this.tagEpoch;
+    const run = async () => {
+      try {
+        const updated = await this.sidecar.setTags(scanId, ids, patch);
+        if (this.tagEpoch !== epoch) return;
+        const returned = new Map(updated.map((item) => [item.id, item]));
+        let changed = false;
+        for (const id of ids) {
+          const item = returned.get(id);
+          if (item) this.rollbackStates.set(id, item);
+          const remaining = (this.pendingTagOps.get(id) ?? 1) - 1;
+          if (remaining <= 0) {
+            this.pendingTagOps.delete(id);
+            this.rollbackStates.delete(id);
+            if (item) {
+              this.states.set(id, item);
+              changed = true;
+            }
+          } else {
+            this.pendingTagOps.set(id, remaining);
+          }
+        }
+        if (changed) this.stateVersion.update((v) => v + 1);
+      } catch (e) {
+        if (this.tagEpoch !== epoch) return;
+        let rolledBack = false;
+        for (const id of ids) {
+          const remaining = (this.pendingTagOps.get(id) ?? 1) - 1;
+          if (remaining <= 0) {
+            this.pendingTagOps.delete(id);
+            const saved = this.rollbackStates.get(id);
+            this.rollbackStates.delete(id);
+            if (saved) this.states.set(id, saved);
+            else this.states.delete(id);
+            rolledBack = true;
+          } else {
+            this.pendingTagOps.set(id, remaining);
+          }
+        }
+        if (rolledBack) this.stateVersion.update((v) => v + 1);
+        this.notices.show(describeFsError(toFsError(e)), 'error');
+      }
+    };
+    const done = this.tagChain.then(run, run);
+    this.tagChain = done;
+    return done;
+  }
+
+  setRating(photoIds: readonly string[], rating: Rating): Promise<void> {
+    return this.setTags(photoIds, { rating });
+  }
+
+  /** Toggles a colour label: clears it if every targeted photo already has it, else sets it. */
+  toggleColor(photoIds: readonly string[], color: ColorLabel): Promise<void> {
+    const allHave =
+      photoIds.length > 0 && photoIds.every((id) => this.states.get(id)?.tags.color === color);
+    return this.setTags(photoIds, { color: allHave ? null : color });
+  }
+
+  /** Toggles rejected: clears it if every targeted photo is already rejected, else sets it. */
+  toggleRejected(photoIds: readonly string[]): Promise<void> {
+    const allRejected =
+      photoIds.length > 0 && photoIds.every((id) => this.states.get(id)?.tags.rejected === true);
+    return this.setTags(photoIds, { rejected: !allRejected });
   }
 
   /** Opens a folder; resolves when the backend answered, the photos follow. */
@@ -295,6 +458,9 @@ export class PhotosStore {
     if (key !== null) this.chosen.set(key);
     this.query.set('');
     this.format.set('all');
+    this.minRating.set(null);
+    this.colors.set(new Set());
+    this.rejectedFilter.set('all');
   }
 
   private reset(keep: boolean): void {
@@ -302,6 +468,7 @@ export class PhotosStore {
     this.flushTimer = null;
     this.pending = [];
     this.incoming = keep ? [] : null;
+    this.incomingStates = keep ? new Map() : null;
     this.error.set(null);
     this.progress.set(null);
     this.phase.set('opening');
@@ -310,9 +477,17 @@ export class PhotosStore {
     this.opened.set(null);
     this.query.set('');
     this.format.set('all');
+    this.minRating.set(null);
+    this.colors.set(new Set());
+    this.rejectedFilter.set('all');
     this.chosen.set(null);
     this.meta = new Map();
     this.metaVersion.update((v) => v + 1);
+    this.tagEpoch++;
+    this.pendingTagOps.clear();
+    this.rollbackStates.clear();
+    this.states = new Map();
+    this.stateVersion.update((v) => v + 1);
     this.all.set([]);
     this.sorted.set([]);
   }
@@ -340,6 +515,9 @@ export class PhotosStore {
       case 'counts':
         this.folderCache.setCounts(e.items);
         return;
+      case 'states':
+        this.takeStates(e.items);
+        return;
       case 'done':
         this.settle();
         this.stats.set(e.stats);
@@ -360,9 +538,22 @@ export class PhotosStore {
   private fail(error: FsError): void {
     this.flush();
     this.incoming = null;
+    this.incomingStates = null;
     this.error.set(error);
     this.progress.set(null);
     this.phase.set('failed');
+  }
+
+  private takeStates(items: readonly ItemState[]): void {
+    if (this.incomingStates) {
+      for (const item of items) this.incomingStates.set(item.id, item);
+      return;
+    }
+    if (items.length === 0) return;
+    for (const item of items) {
+      if (!this.pendingTagOps.has(item.id)) this.states.set(item.id, item);
+    }
+    this.stateVersion.update((v) => v + 1);
   }
 
   private add(photos: readonly PhotoEntry[]): void {
@@ -382,6 +573,17 @@ export class PhotosStore {
     }
     const next = this.incoming;
     this.incoming = null;
+    if (this.incomingStates !== null) {
+      const nextStates = this.incomingStates;
+      this.incomingStates = null;
+      // keep any optimistic in-flight updates over the freshly scanned states
+      for (const id of this.pendingTagOps.keys()) {
+        const active = this.states.get(id);
+        if (active) nextStates.set(id, active);
+      }
+      this.states = nextStates;
+      this.stateVersion.update((v) => v + 1);
+    }
     this.replaceAll(next);
   }
 
@@ -416,6 +618,7 @@ export class PhotosStore {
     const gone = new Set(removed);
     const other = new Map(changed.map((p) => [p.id, p]));
     for (const id of [...gone, ...other.keys()]) this.meta.delete(id);
+    for (const id of gone) this.states.delete(id);
     const rest = this.all()
       .filter((p) => !gone.has(p.id))
       .map((p) => other.get(p.id) ?? p);
@@ -424,7 +627,12 @@ export class PhotosStore {
   }
 
   private compare() {
-    return comparator(this.sort(), this.sortDesc(), (id) => this.meta.get(id));
+    return comparator(
+      this.sort(),
+      this.sortDesc(),
+      (id) => this.meta.get(id),
+      (id) => this.states.get(id)?.tags.rating ?? 0,
+    );
   }
 
   private resort(): void {

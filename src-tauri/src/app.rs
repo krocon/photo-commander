@@ -13,12 +13,14 @@ use crate::library::{self, Library, Roots};
 use crate::listener::lock;
 use crate::meta_hub::{MetaHub, MetaListener};
 use crate::model::{
-    CacheKind, CacheUsage, FolderListing, FolderNode, LibraryState, OpenedFolder, PhotoInfo,
+    CacheKind, CacheUsage, FolderListing, FolderNode, ItemState, LibraryState, OpenedFolder,
+    PhotoInfo, PhotoTagsPatch,
 };
 use crate::photo_file::PhotoFile;
 use crate::photo_registry::PhotoRegistry;
 use crate::scan_hub::{ScanHub, ScanListener, Target};
 use crate::settings::{self, LoadedSettings, SettingsWarning};
+use crate::sidecar_store::{self, FolderLocks, TagTarget};
 use crate::{folders, opener, paths, scan_cache, settings_export};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -43,6 +45,8 @@ pub struct Options {
     pub roots: Roots,
     /// Scans whose photos are kept (A14): 16 for one window, 64 for a server.
     pub max_scans: usize,
+    /// Whether writing sidecars/exports into photo folders is allowed (A47).
+    pub writable: bool,
 }
 
 /// The two kinds of images (A15).
@@ -64,19 +68,21 @@ impl ImageKind {
 
 pub struct AppCore {
     dirs: Dirs,
+    writable: bool,
     library: Library,
     registry: Arc<PhotoRegistry>,
     counts: Arc<Counts>,
     hub: ScanHub,
     meta: MetaHub,
     images: ImageService,
+    folder_locks: FolderLocks,
     /// One reader or writer of `settings.json`, one writer of `keymap.json` at a time.
     settings_lock: Mutex<()>,
 }
 
 impl AppCore {
     pub fn new(dirs: Dirs, options: Options) -> Arc<Self> {
-        let library = Library::new(options.roots, &dirs.config, dirs.all());
+        let library = Library::new(options.roots, &dirs.config, dirs.all(), options.writable);
         let guard = library.guard();
         let registry = Arc::new(PhotoRegistry::new(options.max_scans, guard.clone()));
         let counts = Arc::new(Counts::load(&dirs.cache));
@@ -94,12 +100,14 @@ impl AppCore {
         );
         Arc::new(Self {
             dirs,
+            writable: options.writable,
             library,
             registry,
             counts,
             hub,
             meta,
             images,
+            folder_locks: FolderLocks::default(),
             settings_lock: Mutex::new(()),
         })
     }
@@ -192,6 +200,31 @@ impl AppCore {
         let mut info = image::read_info(&photo.open()?)?;
         info.location = self.library.location(&photo.path);
         Ok(info)
+    }
+
+    /// Updates rating, colour label and/or rejected flag for one or more listed photos (A46–A51).
+    pub fn set_tags(
+        &self,
+        scan_id: &str,
+        photo_ids: &[String],
+        patch: PhotoTagsPatch,
+    ) -> Result<Vec<ItemState>, FsError> {
+        if !self.writable {
+            return Err(FsError::new(
+                FsErrorCode::ReadOnly,
+                "writing sidecars is disabled in read-only mode",
+                None,
+            ));
+        }
+        if photo_ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        let mut targets = Vec::with_capacity(photo_ids.len());
+        for id in photo_ids {
+            let source = self.registry.source(scan_id, id)?;
+            targets.push(TagTarget::base(source.path, id.clone())?);
+        }
+        sidecar_store::set_tags(&self.folder_locks, &targets, &patch, &self.library.guard())
     }
 
     /// The file of a listed photo, to be handed to another program.
@@ -347,9 +380,14 @@ mod tests {
         }
 
         fn server(&self) -> Arc<AppCore> {
+            self.server_with_writable(false)
+        }
+
+        fn server_with_writable(&self, writable: bool) -> Arc<AppCore> {
             let options = Options {
                 roots: Roots::Fixed(vec![self.lib.clone()]),
                 max_scans: 4,
+                writable,
             };
             AppCore::new(self.dirs(), options)
         }
@@ -587,6 +625,7 @@ mod tests {
                     pictures: Some(f.lib.clone()),
                 },
                 max_scans: 4,
+                writable: true,
             },
         );
         let (fotos, photos) = scan(&core, &f.lib);
@@ -622,6 +661,7 @@ mod tests {
                 pictures: Some(old.clone()),
             },
             max_scans: 4,
+            writable: true,
         };
         let core = AppCore::new(f.dirs(), options);
         core.choose_start_folder(&f.lib).unwrap();
@@ -650,5 +690,147 @@ mod tests {
         assert!(!loaded.settings.contains_key("cache.previewsGiB"));
         assert!(core.load_keymap_overrides().warning.is_none());
         assert_eq!(core.cache_usage(), CacheUsage::default());
+    }
+
+    /// Snapshot of only the original photo files (excluding sidecars and folder indices).
+    fn photo_snapshot(dir: &Path) -> Vec<String> {
+        snapshot(dir)
+            .into_iter()
+            .filter(|line| !line.contains(".json "))
+            .collect()
+    }
+
+    #[test]
+    fn read_only_refuses_tagging_and_writable_keeps_originals_unchanged() {
+        let f = fixture(&["a.jpg", "sub/b.jpg"]);
+        let orig_before = photo_snapshot(&f.lib);
+
+        // Read-only server rejects set_tags
+        let ro = f.server_with_writable(false);
+        assert!(!ro.load_library().capabilities.writable);
+        let (opened, photos) = scan(&ro, &f.lib);
+        let err = ro
+            .set_tags(
+                &opened.scan_id,
+                &[photos[0].id.clone()],
+                PhotoTagsPatch {
+                    rating: Some(5),
+                    ..Default::default()
+                },
+            )
+            .unwrap_err();
+        assert_eq!(err.code, FsErrorCode::ReadOnly);
+        assert!(!f.lib.join(crate::sidecar::FOLDER_INDEX_NAME).exists());
+
+        // Writable mode updates `.photo-commander.json` without touching originals
+        let rw = f.server_with_writable(true);
+        assert!(rw.load_library().capabilities.writable);
+        let (opened, photos) = scan(&rw, &f.lib);
+        let a_id = photos
+            .iter()
+            .find(|p| p.name == "a.jpg")
+            .unwrap()
+            .id
+            .clone();
+        let states = rw
+            .set_tags(
+                &opened.scan_id,
+                std::slice::from_ref(&a_id),
+                PhotoTagsPatch {
+                    rating: Some(4),
+                    color: Some(Some(crate::model::ColorLabel::Red)),
+                    rejected: Some(true),
+                },
+            )
+            .unwrap();
+        assert_eq!(states.len(), 1);
+        assert_eq!(states[0].tags.rating, 4);
+        assert_eq!(states[0].tags.color, Some(crate::model::ColorLabel::Red));
+        assert!(states[0].tags.rejected);
+        assert_eq!(photo_snapshot(&f.lib), orig_before);
+
+        // Fresh scan reads the tags via `ScanEvent::States`
+        let (_, evs) = events(|l| rw.open_folder(f.lib.to_str().unwrap(), true, l).unwrap());
+        let delivered: Vec<_> = evs
+            .into_iter()
+            .filter_map(|e| match e {
+                ScanEvent::States { items } => Some(items),
+                _ => None,
+            })
+            .flatten()
+            .collect();
+        assert_eq!(delivered.len(), 1);
+        assert_eq!(delivered[0].id, a_id);
+        assert_eq!(delivered[0].tags.rating, 4);
+        assert_eq!(photo_snapshot(&f.lib), orig_before);
+    }
+
+    #[test]
+    fn large_folder_with_index_loads_tags_without_touching_originals() {
+        let f = fixture(&[]);
+        for i in 0..1000 {
+            fs::write(f.lib.join(format!("img_{i:04}.jpg")), b"fake").unwrap();
+        }
+        let orig_before = photo_snapshot(&f.lib);
+        let idx = serde_json::json!({
+            "format": "photo-commander-folder",
+            "version": 1,
+            "items": {
+                "img_0000.jpg": { "rating": 5, "color": "green", "updatedAt": "2027-01-01T10:00:00Z" },
+                "img_0999.jpg": { "rejected": true, "updatedAt": "2027-01-01T10:00:00Z" }
+            }
+        });
+        fs::write(
+            f.lib.join(crate::sidecar::FOLDER_INDEX_NAME),
+            serde_json::to_vec_pretty(&idx).unwrap(),
+        )
+        .unwrap();
+
+        let core = f.server();
+        let (_, evs) = events(|l| core.open_folder(f.lib.to_str().unwrap(), false, l).unwrap());
+        let states: Vec<_> = evs
+            .into_iter()
+            .filter_map(|e| match e {
+                ScanEvent::States { items } => Some(items),
+                _ => None,
+            })
+            .flatten()
+            .collect();
+        assert_eq!(states.len(), 2);
+        assert_eq!(photo_snapshot(&f.lib), orig_before);
+    }
+
+    #[test]
+    fn copied_photo_and_sidecar_reconcile_tags_without_folder_index() {
+        let f = fixture(&["a.jpg"]);
+        let sc = serde_json::json!({
+            "format": "photo-commander-sidecar",
+            "version": 1,
+            "source": "a.jpg",
+            "tags": {
+                "rating": 3,
+                "color": "yellow",
+                "updatedAt": "2027-01-01T12:00:00Z"
+            },
+            "ops": []
+        });
+        fs::write(
+            f.lib.join("a.jpg.json"),
+            serde_json::to_vec_pretty(&sc).unwrap(),
+        )
+        .unwrap();
+        let core = f.server();
+        let (_, evs) = events(|l| core.open_folder(f.lib.to_str().unwrap(), false, l).unwrap());
+        let states: Vec<_> = evs
+            .into_iter()
+            .filter_map(|e| match e {
+                ScanEvent::States { items } => Some(items),
+                _ => None,
+            })
+            .flatten()
+            .collect();
+        assert_eq!(states.len(), 1);
+        assert_eq!(states[0].tags.rating, 3);
+        assert_eq!(states[0].tags.color, Some(crate::model::ColorLabel::Yellow));
     }
 }

@@ -24,7 +24,7 @@ Then open `http://<server>:8080`. With Compose: [`docker/docker-compose.yml`](..
 
 | In the container | Content | Access |
 |---|---|---|
-| `/photos` | your photos; map further folders **below** it, e.g. `/photos/scans` | read-only (`:ro`); nothing is ever written there |
+| `/photos` | your photos; map further folders **below** it, e.g. `/photos/scans` | read-only (`:ro`) by default; mount read-write only when enabling `PC_WRITABLE=true` for JSON sidecars (original photos are never modified) |
 | `/config` | `settings.json` and, if you create it, `keymap.json` with your own shortcuts | writable; **map it**, or it is gone with the container |
 | `/config/cache` | folder lists, thumbnails (up to 2 GB), scaled photos (up to 2 GB) | may be deleted at any time |
 
@@ -44,6 +44,7 @@ Then open `http://<server>:8080`. With Compose: [`docker/docker-compose.yml`](..
 | `UMASK` | `022` | permissions of new files in `/config` |
 | `PC_PASSWORD` | – | if set, the browser asks for it (any user name) |
 | `PC_ALLOWED_HOSTS` | – | further host names the server answers to, separated by commas, e.g. `photos.example.com`; `*` switches the check off |
+| `PC_WRITABLE` | `false` | allow writing JSON sidecars (`.photo-commander.json`, `<photo>.json`) under `/photos` (`true`/`false`/`1`/`0`); requires a writable mount for `/photos`. Original photos remain strictly immutable |
 | `PC_PHOTOS_ROOTS` | `/photos` | the photo folders, several separated by `:` |
 | `PC_CONFIG_DIR` | `/config` | settings |
 | `PC_CACHE_DIR` | `/config/cache` | cache |
@@ -69,7 +70,7 @@ photo below `/photos`. Map only folders you want to show.
 
 Always on:
 
-- **Read only**: the server has no function that changes, moves or deletes a photo. With `:ro` Docker enforces it as well.
+- **Read-only by default (`PC_WRITABLE=false`)**: write commands return `403` unless you explicitly enable `PC_WRITABLE=true` and mount `/photos` writable. Even when enabled, original photo files are never modified, renamed or deleted — only JSON sidecar files are written. With `:ro` Docker enforces read-only at the OS level as well.
 - **Only photos**: the server hands out photos it has listed, by an id, never by a path. Folders outside `/photos` cannot be
   opened. Links to folders are not followed, links to files only if the target lies inside `/photos`.
 - **Host names** (against DNS rebinding): the server answers to IP addresses, `localhost`, names without a dot (`tower`),

@@ -20,6 +20,8 @@ const BACKEND_CODES = [
   'program_not_found',
   'invalid_menu',
   'invalid_settings',
+  'read_only',
+  'invalid_sidecar',
 ] as const;
 
 export type FsErrorCode =

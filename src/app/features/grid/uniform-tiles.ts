@@ -107,6 +107,7 @@ export class UniformTiles implements GridLayout {
     };
   });
   protected readonly fit = computed(() => this.settings.values()['grid.fit']);
+  private readonly tagBadges = computed(() => this.settings.values()['grid.tagBadges']);
 
   private readonly renderer: TileRenderer = new TileRenderer(
     this.source.context(
@@ -171,6 +172,12 @@ export class UniformTiles implements GridLayout {
     });
     effect(() => {
       if (this.source.shown()) untracked(() => this.tableApi()?.repaint());
+    });
+    // live tag overlay updates in place without repainting tiles or recreating <img>
+    effect(() => {
+      this.store.statesRead();
+      this.tagBadges();
+      untracked(() => this.renderer.refreshTags());
     });
   }
 

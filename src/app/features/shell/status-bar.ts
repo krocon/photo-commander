@@ -138,6 +138,6 @@ export class StatusBar {
   }
 
   private filter(): string {
-    return `${this.photos.format()} ${this.photos.query().trim()}`;
+    return this.photos.filterKey();
   }
 }

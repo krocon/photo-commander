@@ -16,6 +16,7 @@ use crate::error::{FsError, FsErrorCode};
 use crate::folders::{LinkGuard, is_hidden, is_left_out, natural_cmp};
 use crate::model::{PhotoEntry, PhotoFormat, ScanStats};
 use crate::paths;
+use crate::sidecar::{self, SidecarKind};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, UNIX_EPOCH};
@@ -56,9 +57,28 @@ pub fn modified_ms(meta: &fs::Metadata) -> Option<i64> {
     i64::try_from(since.as_millis()).ok()
 }
 
+/// A sidecar file discovered during `walk` in the same `read_dir` pass (A62).
+#[derive(Debug, Clone)]
+pub struct FoundSidecar {
+    pub path: PathBuf,
+    pub rel: String,
+    pub kind: SidecarKind,
+    pub size: u64,
+    pub modified_ms: Option<i64>,
+}
+
 /// What the walk reports while it runs.
 pub enum WalkEvent<'a> {
     Photo(PhotoEntry),
+    /// `.photo-commander.json` in the current folder (A48, A62).
+    FolderIndex {
+        dir: &'a Path,
+        path: PathBuf,
+        size: u64,
+        modified_ms: Option<i64>,
+    },
+    /// `<photo>.json` or `<photo>.<nn>.json` in the current folder (A62).
+    Sidecar(FoundSidecar),
     /// A folder was read completely; `photos` lie directly in it.
     Folder {
         path: &'a Path,
@@ -152,6 +172,24 @@ pub fn walk(
                 stats.skipped += 1;
                 continue;
             };
+            if name == sidecar::FOLDER_INDEX_NAME {
+                if let Ok(kind) = entry.file_type()
+                    && !kind.is_symlink()
+                    && kind.is_file()
+                    && let Ok(meta) = entry.metadata()
+                {
+                    on(
+                        WalkEvent::FolderIndex {
+                            dir: &dir,
+                            path: entry.path(),
+                            size: meta.len(),
+                            modified_ms: modified_ms(&meta),
+                        },
+                        stats,
+                    );
+                }
+                continue;
+            }
             if is_hidden(name) {
                 continue;
             }
@@ -170,6 +208,25 @@ pub fn walk(
             }
             // asked first: a folder may hold thousands of files that are no photos
             let Some((format, ext)) = format_of(name) else {
+                if let Some(sc_kind) = sidecar::sidecar_kind(name)
+                    && !kind.is_symlink()
+                    && kind.is_file()
+                    && let Ok(meta) = entry.metadata()
+                {
+                    let path = entry.path();
+                    if let Some(rel) = paths::rel_display(root, &path) {
+                        on(
+                            WalkEvent::Sidecar(FoundSidecar {
+                                path,
+                                rel,
+                                kind: sc_kind,
+                                size: meta.len(),
+                                modified_ms: modified_ms(&meta),
+                            }),
+                            stats,
+                        );
+                    }
+                }
                 continue;
             };
             let path = entry.path();

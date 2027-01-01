@@ -86,6 +86,7 @@ export class ContextMenuService {
         run: () => this.actions.run('view.loupe'),
       },
       ...this.some('view.inspector'),
+      ...this.tagging(),
       null,
       ...this.file(),
       ...this.wayBack(),
@@ -100,6 +101,7 @@ export class ContextMenuService {
       ...this.some('viewer.rotateLeft', 'viewer.rotateRight'),
       null,
       ...this.some('viewer.slideshow', 'view.inspector'),
+      ...this.tagging(),
       null,
       ...this.file(),
       null,
@@ -157,6 +159,34 @@ export class ContextMenuService {
   /** Those that exist in this app. */
   private some(...ids: string[]): PopupAction[] {
     return ids.filter((id) => this.actions.available(id)).map((id) => actionItem(this.actions, id));
+  }
+
+  private someRadio(...ids: string[]): PopupAction[] {
+    return ids
+      .filter((id) => this.actions.available(id))
+      .map((id) => actionItem(this.actions, id, true));
+  }
+
+  /** Rating, colour label and rejected items; omitted in read-only mode (A47). */
+  private tagging(): PopupItem[] {
+    if (!this.library.writable()) return [];
+    const ratings = this.someRadio(
+      'tag.rating.0',
+      'tag.rating.1',
+      'tag.rating.2',
+      'tag.rating.3',
+      'tag.rating.4',
+      'tag.rating.5',
+    );
+    const colors = this.some(
+      'tag.color.red',
+      'tag.color.yellow',
+      'tag.color.green',
+      'tag.color.blue',
+    );
+    const rejected = this.some('tag.rejected');
+    if (ratings.length + colors.length + rejected.length === 0) return [];
+    return [null, ...ratings, null, ...colors, null, ...rejected];
   }
 
   private file(): PopupAction[] {

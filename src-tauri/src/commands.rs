@@ -17,8 +17,8 @@ use crate::keymap_file::KeymapOverrides;
 use crate::library::Roots;
 use crate::listener::Listener;
 use crate::model::{
-    AppInfo, CacheKind, CacheUsage, FolderListing, LibraryState, MetaEvent, OpenedFolder,
-    PhotoInfo, ScanEvent,
+    AppInfo, CacheKind, CacheUsage, FolderListing, ItemState, LibraryState, MetaEvent,
+    OpenedFolder, PhotoInfo, PhotoTagsPatch, ScanEvent,
 };
 use crate::settings::{LoadedSettings, SettingsWarning};
 use crate::streams::{Alive, Streams};
@@ -72,6 +72,7 @@ pub fn core(app: &AppHandle) -> Result<Arc<AppCore>, FsError> {
                     pictures: app.path().picture_dir().ok(),
                 },
                 max_scans: MAX_SCANS,
+                writable: true,
             },
         )
     };
@@ -207,6 +208,17 @@ pub async fn photo_info(
     photo_id: String,
 ) -> Result<PhotoInfo, FsError> {
     blocking(move || core(&app)?.photo_info(&scan_id, &photo_id)).await
+}
+
+/// Updates tags (rating, colour label, rejected) for one or more listed photos.
+#[tauri::command]
+pub async fn set_tags(
+    app: AppHandle,
+    scan_id: String,
+    photo_ids: Vec<String>,
+    patch: PhotoTagsPatch,
+) -> Result<Vec<ItemState>, FsError> {
+    blocking(move || core(&app)?.set_tags(&scan_id, &photo_ids, patch)).await
 }
 
 /// Shows a listed photo in Finder / Explorer / the file manager.
@@ -395,6 +407,6 @@ mod command_rules {
                 count += 1;
             }
         }
-        assert_eq!(count, 23);
+        assert_eq!(count, 24);
     }
 }

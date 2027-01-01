@@ -25,7 +25,6 @@ import { ContextMenu } from './features/menus/context-menu';
 import { LongPress } from './features/menus/long-press';
 import { MenuBar } from './features/menus/menu-bar';
 import { MenuService } from './features/menus/menu.service';
-import { PhotosStore } from './features/photos/photos.store';
 import { ImportDialog } from './features/settings/import-dialog';
 import { SettingsDialog } from './features/settings/settings-dialog';
 import { LayoutStore } from './features/shell/layout.store';
@@ -85,7 +84,6 @@ export class App {
   protected readonly htmlMenu = inject(MenuService).htmlBar;
 
   private readonly actions = inject(ActionService);
-  private readonly photos = inject(PhotosStore);
   private readonly grid = viewChild(PhotoGrid);
 
   constructor() {
@@ -101,7 +99,8 @@ export class App {
         def.context === 'viewer' ||
         WHILE_VIEWING.has(def.id) ||
         def.group === 'app' ||
-        def.group === 'photo'
+        def.group === 'photo' ||
+        def.group === 'tagging'
       );
     });
     inject(ViewActions).register();
@@ -134,14 +133,9 @@ export class App {
     inject(LongPress).attach(doc);
   }
 
-  /** Digits start the search (E2); the keys of the table reach it from anywhere. */
+  /** The keys of the table reach it from anywhere. */
   private gridKey(e: KeyboardEvent): boolean {
     if (e.ctrlKey || e.metaKey || e.altKey) return false;
-    if (/^\d$/.test(e.key)) {
-      this.photos.query.update((q) => q + e.key);
-      this.layout.focusSearch();
-      return true;
-    }
     return this.grid()?.takeKey(e) ?? false;
   }
 }

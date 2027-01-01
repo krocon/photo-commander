@@ -86,7 +86,7 @@ flowchart LR
 
 ## 6. Fortschritt
 
-- [ ] M1: [`003-sidecars-and-tagging.prompt.md`](003-sidecars-and-tagging.prompt.md)
+- [x] M1: [`003-sidecars-and-tagging.prompt.md`](003-sidecars-and-tagging.prompt.md)
 - [ ] M2: [`004-variants-and-multiselect.prompt.md`](004-variants-and-multiselect.prompt.md)
 - [ ] M3: [`005-edit-engine-and-pipeline.prompt.md`](005-edit-engine-and-pipeline.prompt.md)
 - [ ] M4: [`006-edit-ui-and-action-chain.prompt.md`](006-edit-ui-and-action-chain.prompt.md)

@@ -1,16 +1,15 @@
 # CLAUDE.md – Photo Commander
 
-Schneller, **strikt lesender** Foto-Betrachter: Ordner als Raster, Großansicht, Infos. **Ein Kern, zwei Hüllen**: Tauri-2-App
+Schneller Foto-Betrachter und nicht-destruktiver Foto-Manager mit **absolutem Original-Schutz**: Ordner als Raster, Großansicht, Infos, Tagging über offene JSON-Seitendateien. **Ein Kern, zwei Hüllen**: Tauri-2-App
 (macOS, Windows, Linux) und axum-Server für Docker/Unraid; eine Angular-Oberfläche für beide.
 Autor: Marc Kronberg · https://github.com/krocon/photo-commander · MIT
 
-Nachschlagen: Entscheidungen `docs/architecture.md` (A1–A45) und `prompts/001-mvp.design.md` (E1–E20); im Code stehen nur die
+Nachschlagen: Entscheidungen `docs/architecture.md` (A1–A51, A61–A62), `prompts/001-mvp.design.md` (E1–E20) und `prompts/002-lightroom-evolution.design.md` (A46–A62, E21–E34); im Code stehen nur die
 Kürzel. Betrieb `docs/server.md`, `docs/unraid.md`, Release `docs/release.md`.
 
 ## Regeln, die immer gelten
 
-- **Nie unter einem Foto-Ordner schreiben**: keine Sidecars, keine Vorschauen, keine Änderung an Originalen. Einstellungen und
-  Cache nur im App-Ordner (Docker: `/config`).
+- **Originale sind absolut unveränderlich (A46)**: keine Original-Fotodatei wird jemals geändert, überschrieben, umbenannt oder gelöscht. Schreiben im Foto-Ordner ist statisch (geprüft durch `write_guard.rs`) ausschließlich über `sidecar_store.rs` (`.photo-commander.json`, `<foto>.json` / `<foto>.<nn>.json`) erlaubt (und im Server standardmäßig durch `PC_WRITABLE=false` gesperrt, A47). Einstellungen und Cache liegen weiterhin nur im App-Ordner (Docker: `/config`).
 - **Keine Dateipfade in URLs.** Bilder gibt es nur über `<scan>.<photo>.<größe>` für Fotos, die ein Scan gelistet hat.
 - `invoke()` und `Channel` nur in `core/backend/call.ts`, `fetch()` nur in `core/backend/http.ts`; Stores und Komponenten kennen
   nur die `*Api`-Fassaden.

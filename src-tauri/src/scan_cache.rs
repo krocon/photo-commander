@@ -7,7 +7,7 @@
 
 use crate::config_file;
 use crate::fs_atomic::{is_hex_name, write_atomic};
-use crate::model::{PhotoEntry, PhotoMeta, ScanStats};
+use crate::model::{ItemState, PhotoEntry, PhotoMeta, PhotoTags, ScanStats};
 use crate::paths;
 use crate::scan::scan_id;
 use serde::{Deserialize, Serialize};
@@ -24,6 +24,23 @@ pub const DIR_NAME: &str = "scans";
 /// Files kept at most: looking through a large archive leaves one per folder.
 pub const MAX_FILES: usize = 5000;
 
+/// Cached summary of one `<photo>.json` / `<photo>.<nn>.json` file, reused while `(size, modified_ms)`
+/// stay unchanged (A62).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CachedSidecar {
+    pub size: u64,
+    pub modified_ms: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tags: Option<PhotoTags>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub edit_hash: Option<String>,
+    #[serde(default)]
+    pub op_count: usize,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ScanCache {
@@ -34,6 +51,13 @@ pub struct ScanCache {
     /// In the order of `scan::sort_photos`.
     pub photos: Vec<PhotoEntry>,
     pub stats: ScanStats,
+    /// Non-default tag/edit states for cached photos (A48, A62).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub states: Vec<ItemState>,
+    /// Sidecar fingerprints keyed by relative path (`<rel>.json`), so unchanged sidecars are not
+    /// re-read from disk on rescan (A62).
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    pub sidecars: HashMap<String, CachedSidecar>,
 }
 
 /// The metadata of one photo, valid as long as the file is the same.
@@ -194,6 +218,8 @@ pub(crate) mod tests {
             scanned_at: 42,
             photos: vec![photo("a.jpg", 1), photo("Hüttentour 🦸/b.jpg", 2)],
             stats: ScanStats::default(),
+            states: Vec::new(),
+            sidecars: HashMap::new(),
         }
     }
 

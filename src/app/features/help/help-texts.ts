@@ -16,13 +16,15 @@ const EN = {
     folders: 'Folders',
     view: 'View',
     photos: 'Photos',
+    tagging: 'Tagging',
     photo: 'Selected photo',
     tree: 'Folder tree',
     viewer: 'Large view',
     app: 'App',
   } satisfies Record<ActionGroup, string>,
   noShortcut: 'none',
-  digits: 'Digits start the search right away: type 2025 in the grid to see the photos of 2025.',
+  digits:
+    '0–5 rate the photo, 6–9 toggle colour labels, X marks as rejected. Hold Shift to move to the next photo right away.',
   own: 'Set your own shortcuts',
   ownText:
     'Create the file keymap.json in the config folder of the app, next to settings.json. It lists the shortcuts of an action by its id; an empty list removes them. The ids are now shown in the list. “Mod” is ⌘ on macOS and Ctrl on Windows and Linux. The file is read when the app starts.',

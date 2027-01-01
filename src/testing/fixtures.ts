@@ -1,4 +1,9 @@
-import { FolderListing, FolderNode, FolderRef } from '../app/core/library/library.models';
+import {
+  Capabilities,
+  FolderListing,
+  FolderNode,
+  FolderRef,
+} from '../app/core/library/library.models';
 import {
   OpenedFolder,
   PhotoEntry,
@@ -6,6 +11,7 @@ import {
   PhotoInfo,
   ScanStats,
 } from '../app/core/photos/photos.models';
+import { EMPTY_TAGS, ItemState, PhotoTags } from '../app/core/sidecar/sidecar.models';
 
 /** Test data. Paths look like paths, but nothing may read them as such. */
 const RAW = new Set(['NEF', 'CR3', 'ARW', 'DNG']);
@@ -68,4 +74,20 @@ export function stats(extra: Partial<ScanStats> = {}): ScanStats {
 
 export function photoInfo(extra: Partial<PhotoInfo> = {}): PhotoInfo {
   return { location: '/photos/x.jpg', width: 3840, height: 2533, takenMs: null, ...extra };
+}
+
+export function capabilities(extra: Partial<Capabilities> = {}): Capabilities {
+  return { writable: false, canPick: false, canExportToFolder: false, ...extra };
+}
+
+export function photoTags(extra: Partial<PhotoTags> = {}): PhotoTags {
+  return { ...EMPTY_TAGS, ...extra };
+}
+
+export function itemState(
+  id: string,
+  tags: Partial<PhotoTags> = {},
+  extra: Partial<Omit<ItemState, 'id' | 'tags'>> = {},
+): ItemState {
+  return { id, tags: photoTags(tags), opCount: 0, ...extra };
 }

@@ -55,7 +55,7 @@
       icon="dots"
       place="end"
       [label]="t.more"
-      [marked]="photos.format() !== 'all'"
+      [marked]="photos.format() !== 'all' || photos.hasTagFilter()"
       [items]="more()"
     />
   } @else {
@@ -65,6 +65,34 @@
       [text]="t.formats[photos.format()]"
       [marked]="photos.format() !== 'all'"
       [items]="formats()"
+    />
+    <app-popup-menu
+      icon="star"
+      [label]="ratingFilterLabel()"
+      [text]="ratingFilterText()"
+      [marked]="photos.minRating() !== null"
+      [items]="ratingFilters()"
+    />
+    <div class="color-filters" role="group" [attr.aria-label]="st.colorFilterGroup">
+      @for (c of colorLabels; track c) {
+        <button
+          type="button"
+          class="btn quiet color-btn"
+          [attr.aria-pressed]="photos.colors().has(c)"
+          [attr.aria-label]="st.colorFilter(st.colors[c])"
+          [title]="st.colorFilter(st.colors[c])"
+          (click)="photos.toggleColorFilter(c)"
+        >
+          <span class="dot" [class]="'dot dot-' + c" aria-hidden="true"></span>
+        </button>
+      }
+    </div>
+    <app-popup-menu
+      icon="reject"
+      [label]="st.rejectedFilterLabel(st.rejectedFilters[photos.rejectedFilter()])"
+      [text]="rejectedFilterText()"
+      [marked]="photos.rejectedFilter() !== 'all'"
+      [items]="rejectedFilters()"
     />
     <button type="button" class="btn quiet" appAction="folder.toggleRecursive">
       <app-icon name="recursive" />

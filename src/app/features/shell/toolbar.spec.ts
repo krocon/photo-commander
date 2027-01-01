@@ -173,7 +173,7 @@ describe('Toolbar: buttons', () => {
     const entries = () => [...el.querySelectorAll<HTMLElement>('[role=menu] [tabindex]')];
     expect(entries().map((e) => e.getAttribute('aria-checked'))).toEqual([
       'true',
-      ...Array(4).fill('false'),
+      ...Array(5).fill('false'),
     ]);
     expect(document.activeElement).toBe(entries()[0]);
     await key('ArrowUp');
@@ -249,6 +249,43 @@ describe('Toolbar: buttons', () => {
     layout.narrow.set(false);
     await fixture.whenStable();
     expect(button('Include subfolders')).toBeDefined();
+  });
+
+  it('filters by rating, colour labels (multi-select) and rejected flag', async () => {
+    const { el, store, button, fixture, layout } = await setup();
+    const menuItems = () => [...el.querySelectorAll<HTMLElement>('[role=menu] [tabindex]')];
+
+    button('Rating:').click();
+    await fixture.whenStable();
+    // 0: All ratings, 1: Unrated, 2: >=1, 3: >=2, 4: >=3, 5: >=4, 6: 5★
+    menuItems()[5].click();
+    await fixture.whenStable();
+    expect(store.minRating()).toBe(4);
+    expect(button('Rating:').classList.contains('marked')).toBe(true);
+
+    const red = button('Filter: Red');
+    const blue = button('Filter: Blue');
+    red.click();
+    blue.click();
+    await fixture.whenStable();
+    expect([...store.colors()].sort()).toEqual(['blue', 'red']);
+    expect(red.getAttribute('aria-pressed')).toBe('true');
+    expect(blue.getAttribute('aria-pressed')).toBe('true');
+    red.click();
+    await fixture.whenStable();
+    expect([...store.colors()]).toEqual(['blue']);
+
+    button('Rejected:').click();
+    await fixture.whenStable();
+    menuItems()[1].click();
+    await fixture.whenStable();
+    expect(store.rejectedFilter()).toBe('hide');
+    expect(button('Rejected:').classList.contains('marked')).toBe(true);
+
+    // Narrow mode reflects active tag filters on More button
+    layout.narrow.set(true);
+    await fixture.whenStable();
+    expect(button('More').classList.contains('marked')).toBe(true);
   });
 });
 

@@ -68,6 +68,7 @@ describe('ShortcutsDialog', () => {
       'Folders',
       'View',
       'Photos',
+      'Tagging',
       'Selected photo',
       'Folder tree',
       'Large view',

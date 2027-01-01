@@ -47,6 +47,8 @@ export class TileSource {
       failed: (photo, again) => this.imageFailed(url(photo), again),
       names: () => untracked(this.settings.values)['grid.names'],
       badges: () => untracked(this.settings.values)['grid.badges'],
+      tagBadges: () => untracked(this.settings.values)['grid.tagBadges'],
+      tags: (photo) => untracked(() => this.store.tagsOf(photo.id)),
       count: (folder) => this.count(folder),
     };
   }

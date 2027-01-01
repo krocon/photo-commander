@@ -23,6 +23,17 @@ pub struct RecentFolder {
     pub display: String,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Capabilities {
+    /// Desktop: `true`; Server: `PC_WRITABLE` (default `false`, A47).
+    pub writable: bool,
+    /// A native folder dialog exists.
+    pub can_pick: bool,
+    /// Desktop: `true`; Server: `PC_WRITABLE`.
+    pub can_export_to_folder: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LibraryState {
@@ -31,6 +42,7 @@ pub struct LibraryState {
     pub recent: Vec<RecentFolder>,
     /// A native folder dialog exists.
     pub can_pick: bool,
+    pub capabilities: Capabilities,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -209,6 +221,69 @@ pub struct ScanStats {
     pub duration_ms: u64,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ColorLabel {
+    Red,
+    Yellow,
+    Green,
+    Blue,
+}
+
+/// Tags attached to a photo or development variant (E21–E23).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct PhotoTags {
+    pub rating: u8,
+    pub color: Option<ColorLabel>,
+    pub rejected: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub updated_at: Option<String>,
+}
+
+impl PhotoTags {
+    pub fn is_empty(&self) -> bool {
+        self.rating == 0 && self.color.is_none() && !self.rejected
+    }
+}
+
+fn deserialize_some_option<'de, D, T>(deserializer: D) -> Result<Option<Option<T>>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    Option::<T>::deserialize(deserializer).map(Some)
+}
+
+/// Partial tag update sent by `set_tags`: omitted fields stay unchanged, `color: null` clears it.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct PhotoTagsPatch {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rating: Option<u8>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_some_option"
+    )]
+    pub color: Option<Option<ColorLabel>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rejected: Option<bool>,
+}
+
+/// Per-item tag and edit status, kept beside [`PhotoEntry`] so the grid keeps entry identity (A30).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct ItemState {
+    pub id: String,
+    pub tags: PhotoTags,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub edit_hash: Option<String>,
+    pub op_count: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub variant_label: Option<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FolderCount {
@@ -251,6 +326,10 @@ pub enum ScanEvent {
     /// Numbers for the tree (A9).
     Counts {
         items: Vec<FolderCount>,
+    },
+    /// Tag and edit states for photos of this scan (A48, A62).
+    States {
+        items: Vec<ItemState>,
     },
     Done {
         scanned_at: i64,

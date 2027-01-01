@@ -33,6 +33,8 @@ pub struct Config {
     pub photos_roots: Vec<PathBuf>,
     pub password: Option<String>,
     pub allowed_hosts: AllowedHosts,
+    /// Allow writing JSON sidecars and folder exports under photo roots (A47, default `false`).
+    pub writable: bool,
 }
 
 fn absolute(name: &str, value: &str) -> Result<PathBuf, String> {
@@ -112,7 +114,21 @@ impl Config {
             // not trimmed: a password may begin or end with a blank
             password: get("PC_PASSWORD").filter(|p| !p.is_empty()),
             allowed_hosts: allowed_hosts(var("PC_ALLOWED_HOSTS"))?,
+            writable: parse_bool("PC_WRITABLE", var("PC_WRITABLE"))?,
         })
+    }
+}
+
+fn parse_bool(name: &str, value: Option<String>) -> Result<bool, String> {
+    let Some(v) = value else {
+        return Ok(false);
+    };
+    match v.trim().to_ascii_lowercase().as_str() {
+        "true" | "1" => Ok(true),
+        "false" | "0" => Ok(false),
+        _ => Err(format!(
+            "{name}: {v:?} is not a boolean (true, false, 1, 0)"
+        )),
     }
 }
 
@@ -209,6 +225,22 @@ mod tests {
         assert_eq!(c.photos_roots, [PathBuf::from("/photos")]);
         assert_eq!(c.password, None);
         assert_eq!(c.allowed_hosts, AllowedHosts::Private(vec![]));
+        assert!(!c.writable);
+    }
+
+    #[test]
+    fn writable_defaults_to_false_and_rejects_typos() {
+        assert!(!with(&[]).unwrap().writable);
+        for yes in ["true", "TRUE", "1", " true "] {
+            assert!(with(&[("PC_WRITABLE", yes)]).unwrap().writable, "{yes}");
+        }
+        for no in ["false", "FALSE", "0", "  "] {
+            assert!(!with(&[("PC_WRITABLE", no)]).unwrap().writable, "{no}");
+        }
+        for bad in ["yes", "no", "2", "on"] {
+            let err = with(&[("PC_WRITABLE", bad)]).unwrap_err();
+            assert!(err.contains("PC_WRITABLE"), "{bad}: {err}");
+        }
     }
 
     #[test]

@@ -1,5 +1,6 @@
 import type { FsError } from '../errors/fs-error';
 import type { FolderRef } from '../library/library.models';
+import type { ItemState } from '../sidecar/sidecar.models';
 
 /** Mirror of Rust `model.rs` (design 001 §4.1); every change on both sides. */
 
@@ -102,6 +103,7 @@ export type ScanEvent =
   | { kind: 'progress'; photos: number; dirs: number }
   | { kind: 'diff'; added: PhotoEntry[]; removed: string[]; changed: PhotoEntry[] }
   | { kind: 'counts'; items: FolderCount[] }
+  | { kind: 'states'; items: ItemState[] }
   | { kind: 'done'; scannedAt: number; stats: ScanStats }
   | { kind: 'cancelled' }
   | { kind: 'failed'; error: FsError; cacheKept: boolean };

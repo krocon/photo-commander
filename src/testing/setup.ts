@@ -11,10 +11,12 @@ import { PhotosApi } from '../app/core/photos/photos-api';
 import { PhotoEntry } from '../app/core/photos/photos.models';
 import { DEVICE_STORE } from '../app/core/settings/device-store';
 import { SettingsApi } from '../app/core/settings/settings-api';
+import { SidecarApi } from '../app/core/sidecar/sidecar-api';
 import { LibraryStore } from '../app/features/library/library.store';
 import { FakeLibraryApi } from './fake-library-api';
 import { FakeImagesApi, FakePhotosApi } from './fake-photos-api';
 import { FakeSettingsApi } from './fake-settings-api';
+import { FakeSidecarApi } from './fake-sidecar-api';
 
 export class FakeMenuApi extends MenuApi {
   readonly specs: MenuSpec[] = [];
@@ -60,21 +62,31 @@ export class FakeKeymapApi extends KeymapApi {
 }
 
 /** Every backend facade as a fake; nothing is kept between tests. */
-export function fakes(options: { host?: Host; os?: Os; providers?: Provider[] } = {}) {
+export function fakes(
+  options: { host?: Host; os?: Os; writable?: boolean; providers?: Provider[] } = {},
+) {
+  const host = options.host ?? 'web';
+  const writable = options.writable ?? host === 'desktop';
   const library = new FakeLibraryApi();
+  library.state = {
+    ...library.state,
+    capabilities: { writable, canPick: false, canExportToFolder: writable },
+  };
   const photos = new FakePhotosApi();
   const settings = new FakeSettingsApi();
+  const sidecar = new FakeSidecarApi();
   const menu = new FakeMenuApi();
   const keymap = new FakeKeymapApi();
   TestBed.configureTestingModule({
     providers: [
-      { provide: HOST, useValue: options.host ?? 'web' },
+      { provide: HOST, useValue: host },
       { provide: OS, useValue: options.os ?? 'other' },
       { provide: DEVICE_STORE, useValue: null },
       { provide: LibraryApi, useValue: library },
       { provide: PhotosApi, useValue: photos },
       { provide: ImagesApi, useClass: FakeImagesApi },
       { provide: SettingsApi, useValue: settings },
+      { provide: SidecarApi, useValue: sidecar },
       { provide: MenuApi, useValue: menu },
       {
         provide: AboutApi,
@@ -84,7 +96,7 @@ export function fakes(options: { host?: Host; os?: Os; providers?: Provider[] } 
       ...(options.providers ?? []),
     ],
   });
-  return { library, photos, settings, menu, keymap };
+  return { library, photos, settings, sidecar, menu, keymap };
 }
 
 /** Opens `path` with these photos, as after a finished scan. */

@@ -1,7 +1,8 @@
 import { TestBed } from '@angular/core/testing';
 import { fakes, openWith, tick } from '../../../testing/setup';
-import { photo, photos, stats } from '../../../testing/fixtures';
+import { itemState, photo, photos, stats } from '../../../testing/fixtures';
 import { SettingsStore } from '../../core/settings/settings.store';
+import { NoticeService } from '../../shared/notices';
 import { PhotosStore } from './photos.store';
 
 const names = (s: PhotosStore) => s.visible().map((p) => p.name);
@@ -11,7 +12,7 @@ function setup() {
   const store = TestBed.inject(PhotosStore);
   const settings = TestBed.inject(SettingsStore);
   TestBed.tick();
-  return { api: api.photos, library: api.library, store, settings };
+  return { api: api.photos, sidecar: api.sidecar, library: api.library, store, settings };
 }
 
 describe('PhotosStore', () => {
@@ -176,5 +177,92 @@ describe('PhotosStore', () => {
     store.imagesLost('scan-2');
     await tick();
     expect(api.scans).toHaveLength(2);
+  });
+
+  it('loads scan states and preserves PhotoEntry object identity on tagging (A30)', async () => {
+    const { api, sidecar, store } = setup();
+    const list = photos(3);
+    await openWith(api, list);
+    const firstBefore = store.visible()[0];
+    api.last.emit({
+      kind: 'states',
+      items: [itemState(list[0].id, { rating: 4, color: 'green' })],
+    });
+    expect(store.tagsOf(list[0].id)).toMatchObject({ rating: 4, color: 'green', rejected: false });
+    expect(store.visible()[0]).toBe(firstBefore);
+
+    // Optimistic update before backend resolves
+    let finishWrite!: () => void;
+    sidecar.responder = (scanId, ids, patch) =>
+      new Promise((resolve) => {
+        finishWrite = () =>
+          resolve([
+            itemState(ids[0], {
+              rating: patch.rating ?? 4,
+              color: patch.color === undefined ? 'green' : patch.color,
+              rejected: patch.rejected ?? false,
+              updatedAt: '2027-01-01T12:00:00.000Z',
+            }),
+          ]);
+      });
+    const pending = store.setRating([list[0].id], 5);
+    // Synchronously updated (<16 ms) without replacing PhotoEntry
+    expect(store.tagsOf(list[0].id).rating).toBe(5);
+    expect(store.visible()[0]).toBe(firstBefore);
+    await Promise.resolve();
+    expect(store.tagsOf(list[0].id).updatedAt).toBeUndefined();
+    finishWrite();
+    await pending;
+    expect(store.tagsOf(list[0].id).updatedAt).toBe('2027-01-01T12:00:00.000Z');
+  });
+
+  it('rolls back optimistic tags and reports an error when the backend refuses a write', async () => {
+    const { api, sidecar, store } = setup();
+    const notices = TestBed.inject(NoticeService);
+    const list = photos(2);
+    await openWith(api, list);
+    api.last.emit({ kind: 'states', items: [itemState(list[0].id, { rating: 2 })] });
+    sidecar.failSetTags = { code: 'read_only', message: 'read-only' };
+    const p = store.setRating([list[0].id], 5);
+    expect(store.tagsOf(list[0].id).rating).toBe(5);
+    await p;
+    expect(store.tagsOf(list[0].id).rating).toBe(2);
+    expect(notices.notice()).toMatchObject({
+      kind: 'error',
+      text: expect.stringContaining('Read-only'),
+    });
+  });
+
+  it('filters by rating, colour labels and rejected flag, and sorts by rating', async () => {
+    const { api, store, settings } = setup();
+    const list = photos(3);
+    await openWith(api, list);
+    api.last.emit({
+      kind: 'states',
+      items: [
+        itemState(list[0].id, { rating: 2, color: 'red', rejected: false }),
+        itemState(list[1].id, { rating: 5, color: 'blue', rejected: false }),
+        itemState(list[2].id, { rating: 0, color: 'red', rejected: true }),
+      ],
+    });
+    settings.set('library.sort', 'rating');
+    settings.set('library.sortDesc', true);
+    TestBed.tick();
+    expect(names(store)).toEqual(['IMG_0002.jpg', 'IMG_0001.jpg', 'IMG_0003.jpg']);
+
+    store.minRating.set(2);
+    expect(names(store)).toEqual(['IMG_0002.jpg', 'IMG_0001.jpg']);
+    expect(store.folders()).toEqual([]);
+
+    store.toggleColorFilter('red');
+    expect(names(store)).toEqual(['IMG_0001.jpg']);
+
+    store.clearFilter();
+    expect(names(store)).toEqual(['IMG_0002.jpg', 'IMG_0001.jpg', 'IMG_0003.jpg']);
+
+    store.rejectedFilter.set('hide');
+    expect(names(store)).toEqual(['IMG_0002.jpg', 'IMG_0001.jpg']);
+    store.rejectedFilter.set('only');
+    expect(names(store)).toEqual(['IMG_0003.jpg']);
   });
 });

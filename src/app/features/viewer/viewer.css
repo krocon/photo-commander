@@ -5,6 +5,11 @@
   --color-hover: color-mix(in srgb, var(--color-viewer-text) 20%, var(--color-viewer-bg));
   --color-accent: var(--color-viewer-text);
   --color-focus: var(--color-viewer-text);
+  --pc-star: var(--pc-overlay-star);
+  --pc-color-red: var(--pc-overlay-red);
+  --pc-color-yellow: var(--pc-overlay-yellow);
+  --pc-color-green: var(--pc-overlay-green);
+  --pc-color-blue: var(--pc-overlay-blue);
   color-scheme: dark;
   position: relative;
   display: grid;
@@ -91,6 +96,106 @@ app-filmstrip {
 .percent {
   min-width: 3.4em;
   text-align: center;
+}
+
+.tags {
+  gap: var(--space-1);
+}
+
+.stars,
+.colors {
+  display: inline-flex;
+  align-items: center;
+}
+
+.star {
+  min-width: 24px;
+  padding: 0 2px;
+  font-size: 15px;
+  line-height: 1;
+
+  &.active {
+    color: var(--pc-star);
+  }
+}
+
+.color-btn {
+  min-width: 24px;
+  padding: 0 4px;
+
+  &[aria-pressed='true'] {
+    border-color: var(--color-viewer-text);
+    background: var(--color-hover);
+
+    .dot::after {
+      content: '';
+      display: block;
+      width: 4px;
+      height: 4px;
+      border-radius: 50%;
+      background: var(--color-viewer-bg);
+    }
+  }
+}
+
+.dot {
+  display: grid;
+  place-items: center;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+}
+
+.dot-red {
+  background: var(--pc-color-red);
+}
+
+.dot-yellow {
+  background: var(--pc-color-yellow);
+}
+
+.dot-green {
+  background: var(--pc-color-green);
+}
+
+.dot-blue {
+  background: var(--pc-color-blue);
+}
+
+.reject-btn.rejected {
+  background: var(--pc-rejected-bg);
+  color: var(--color-badge-text);
+}
+
+.ro-stars {
+  color: var(--pc-star);
+  font-size: 14px;
+  letter-spacing: 0.04em;
+}
+
+.ro-color {
+  display: inline-flex;
+  align-items: center;
+}
+
+.ro-rejected {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 5px;
+  border-radius: 3px;
+  background: var(--pc-rejected-bg);
+  color: var(--color-badge-text);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+@media (forced-colors: active) {
+  .dot {
+    forced-color-adjust: none;
+  }
 }
 
 /* a narrow window: name and "close" first, the tools below them */

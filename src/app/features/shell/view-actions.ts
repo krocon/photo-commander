@@ -9,6 +9,7 @@ import { ImagesApi } from '../../core/photos/images-api';
 import { PhotosApi } from '../../core/photos/photos-api';
 import { DEFAULTS, SettingsValues } from '../../core/settings/settings.models';
 import { SettingsStore } from '../../core/settings/settings.store';
+import { COLOR_LABELS, RATINGS } from '../../core/sidecar/sidecar.models';
 import { DialogKind, DialogService } from '../../shared/dialog/dialog.service';
 import { NoticeService } from '../../shared/notices';
 import { nextTileWidth } from '../grid/tile-size';
@@ -25,7 +26,7 @@ type BoolSetting = {
   [K in keyof SettingsValues]: SettingsValues[K] extends boolean ? K : never;
 }[keyof SettingsValues];
 
-const SORTS = ['name', 'taken', 'modified', 'size'] as const;
+const SORTS = ['name', 'taken', 'modified', 'size', 'rating'] as const;
 const FORMATS: readonly FormatFilter[] = ['all', 'jpeg', 'raw', 'other'];
 
 /**
@@ -130,6 +131,65 @@ export class ViewActions {
         checked: () => photos.format() === format,
       });
     }
+    const canTag = () =>
+      library.writable() && photos.currentPhoto() !== null && photos.opened() !== null;
+    const tagAction = (
+      apply: (id: string) => void,
+      options: { advance?: boolean; checked?: () => boolean } = {},
+    ): ActionHandler => ({
+      run: () => {
+        const photo = photos.currentPhoto();
+        if (!library.writable() || !photo || !photos.opened()) return;
+        const beforeId = photo.id;
+        apply(beforeId);
+        if (options.advance || settings.get('tagging.autoAdvance')) {
+          if (photos.cursor() === beforeId) photos.step(1);
+        }
+      },
+      enabled: canTag,
+      ...(options.checked ? { checked: options.checked } : {}),
+    });
+    for (const rating of RATINGS) {
+      const checked = () => {
+        const photo = photos.currentPhoto();
+        return photo !== null && photos.tagsOf(photo.id).rating === rating;
+      };
+      this.actions.register(
+        `tag.rating.${rating}`,
+        tagAction((id) => void photos.setRating([id], rating), { checked }),
+      );
+      this.actions.register(
+        `tag.rating.${rating}.advance`,
+        tagAction((id) => void photos.setRating([id], rating), { advance: true }),
+      );
+    }
+    for (const color of COLOR_LABELS) {
+      const checked = () => {
+        const photo = photos.currentPhoto();
+        return photo !== null && photos.tagsOf(photo.id).color === color;
+      };
+      this.actions.register(
+        `tag.color.${color}`,
+        tagAction((id) => void photos.toggleColor([id], color), { checked }),
+      );
+      this.actions.register(
+        `tag.color.${color}.advance`,
+        tagAction((id) => void photos.toggleColor([id], color), { advance: true }),
+      );
+    }
+    this.actions.register(
+      'tag.rejected',
+      tagAction((id) => void photos.toggleRejected([id]), {
+        checked: () => {
+          const photo = photos.currentPhoto();
+          return photo !== null && photos.tagsOf(photo.id).rejected;
+        },
+      }),
+    );
+    this.actions.register(
+      'tag.rejected.advance',
+      tagAction((id) => void photos.toggleRejected([id]), { advance: true }),
+    );
     if (this.actions.host === 'web') {
       this.actions.register(
         'photo.download',

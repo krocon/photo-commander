@@ -254,7 +254,7 @@ describe('MenuBar', () => {
     );
     expect(states).toEqual([
       'menuitemradio true',
-      ...Array(3).fill('menuitemradio false'),
+      ...Array(4).fill('menuitemradio false'),
       'menuitemcheckbox false',
       'menuitemradio true',
       ...Array(3).fill('menuitemradio false'),
@@ -358,6 +358,7 @@ describe('CommandPalette', () => {
     await fixture.whenStable();
     expect(active().getAttribute('aria-selected')).toBe('true');
     expect(active().textContent).toContain('Descending order');
+    press('ArrowUp');
     press('ArrowUp');
     press('ArrowUp');
     await fixture.whenStable();

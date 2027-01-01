@@ -51,9 +51,15 @@ afterEach(() => vi.unstubAllGlobals());
 
 describe('httpCall', () => {
   it('posts the arguments as JSON with our header and returns the answer', async () => {
-    const calls = stubFetch(() => json({ roots: [], recent: [], canPick: false }));
+    const state = {
+      roots: [],
+      recent: [],
+      canPick: false,
+      capabilities: { writable: false, canPick: false, canExportToFolder: false },
+    };
+    const calls = stubFetch(() => json(state));
     const loaded = await httpCall('load_library', { a: 'ä' });
-    expect(loaded).toEqual({ roots: [], recent: [], canPick: false });
+    expect(loaded).toEqual(state);
     expect(calls).toHaveLength(1);
     expect(calls[0].url).toBe('api/load_library');
     expect(calls[0].init.method).toBe('POST');

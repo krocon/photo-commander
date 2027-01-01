@@ -16,6 +16,7 @@ export const ACTION_GROUPS = [
   'folders',
   'view',
   'photos',
+  'tagging',
   'photo',
   'tree',
   'viewer',
@@ -64,6 +65,7 @@ const app = make('global', 'app');
 const folders = make('global', 'folders');
 const view = make('global', 'view');
 const photos = make('global', 'photos');
+const tagging = make('global', 'tagging');
 const photo = make('global', 'photo');
 const grid = make('grid', 'photos');
 const tree = make('tree', 'tree');
@@ -100,11 +102,35 @@ export const ACTIONS: readonly ActionDef[] = [
   photos('photos.sort.taken', 'Sort by date taken'),
   photos('photos.sort.modified', 'Sort by date modified'),
   photos('photos.sort.size', 'Sort by file size'),
+  photos('photos.sort.rating', 'Sort by rating'),
   photos('photos.sort.desc', 'Descending order'),
   photos('photos.format.all', 'Show all formats'),
   photos('photos.format.jpeg', 'Show JPEG only'),
   photos('photos.format.raw', 'Show RAW only'),
   photos('photos.format.other', 'Show other formats only'),
+  // tagging (E21, E22)
+  tagging('tag.rating.0', 'Clear rating'),
+  tagging('tag.rating.1', 'Rate 1 star'),
+  tagging('tag.rating.2', 'Rate 2 stars'),
+  tagging('tag.rating.3', 'Rate 3 stars'),
+  tagging('tag.rating.4', 'Rate 4 stars'),
+  tagging('tag.rating.5', 'Rate 5 stars'),
+  tagging('tag.color.red', 'Toggle red label'),
+  tagging('tag.color.yellow', 'Toggle yellow label'),
+  tagging('tag.color.green', 'Toggle green label'),
+  tagging('tag.color.blue', 'Toggle blue label'),
+  tagging('tag.rejected', 'Toggle rejected'),
+  tagging('tag.rating.0.advance', 'Clear rating and next', quiet),
+  tagging('tag.rating.1.advance', 'Rate 1 star and next', quiet),
+  tagging('tag.rating.2.advance', 'Rate 2 stars and next', quiet),
+  tagging('tag.rating.3.advance', 'Rate 3 stars and next', quiet),
+  tagging('tag.rating.4.advance', 'Rate 4 stars and next', quiet),
+  tagging('tag.rating.5.advance', 'Rate 5 stars and next', quiet),
+  tagging('tag.color.red.advance', 'Toggle red label and next', quiet),
+  tagging('tag.color.yellow.advance', 'Toggle yellow label and next', quiet),
+  tagging('tag.color.green.advance', 'Toggle green label and next', quiet),
+  tagging('tag.color.blue.advance', 'Toggle blue label and next', quiet),
+  tagging('tag.rejected.advance', 'Toggle rejected and next', quiet),
   // the grid: keys of the table (A29)
   grid('grid.move', 'Move between photos', {
     ...quiet,

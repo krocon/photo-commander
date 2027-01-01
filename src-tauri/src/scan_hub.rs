@@ -18,11 +18,13 @@ use crate::counts::Counts;
 use crate::error::{FsError, FsErrorCode};
 use crate::folders::LinkGuard;
 use crate::listener::{ALIVE_INTERVAL, Listener, Slots, lock};
-use crate::model::{FolderCount, PhotoEntry, ScanEvent, ScanStats};
+use crate::model::{FolderCount, ItemState, PhotoEntry, ScanEvent, ScanStats};
 use crate::paths;
 use crate::photo_registry::PhotoRegistry;
-use crate::scan::{self, WalkEvent, WalkOptions};
-use crate::scan_cache::{self, Diff, ScanCache};
+use crate::scan::{self, FoundSidecar, WalkEvent, WalkOptions};
+use crate::scan_cache::{self, CachedSidecar, Diff, ScanCache};
+use crate::sidecar::{self, FolderIndex, SidecarKind};
+use crate::sidecar_store;
 use std::collections::HashMap;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::PathBuf;
@@ -293,6 +295,8 @@ impl Inner {
         };
         let mut all: Vec<PhotoEntry> = Vec::new();
         let mut folders: Vec<(PathBuf, u64)> = Vec::new();
+        let mut folder_indices: Vec<PathBuf> = Vec::new();
+        let mut found_sidecars: Vec<FoundSidecar> = Vec::new();
         let mut pending: Vec<PhotoEntry> = Vec::new();
         let mut last_batch = Instant::now();
         let mut last_progress = Instant::now();
@@ -315,6 +319,12 @@ impl Inner {
                             pending.push(p.clone());
                         }
                         all.push(p);
+                    }
+                    WalkEvent::FolderIndex { dir, .. } => {
+                        folder_indices.push(dir.to_path_buf());
+                    }
+                    WalkEvent::Sidecar(sc) => {
+                        found_sidecars.push(sc);
                     }
                     WalkEvent::Folder { path, photos } => {
                         folders.push((path.to_path_buf(), photos));
@@ -358,6 +368,27 @@ impl Inner {
         if let Some(old) = base {
             events.extend(diff_events(scan_cache::diff(&old.photos, &all)));
         }
+
+        // Reconcile folder indices (.photo-commander.json) and individual sidecars (<photo>.json)
+        // using cached sidecar summaries whenever (size, modified_ms) are unchanged (A48, A62).
+        let (all_states, new_sidecars) = self.collect_states(
+            &target.folder,
+            &all,
+            &folder_indices,
+            &found_sidecars,
+            base.map(|c| &c.sidecars),
+        );
+        let states_to_emit = diff_states(base.map(|c| c.states.as_slice()), &all, &all_states);
+        if !states_to_emit.is_empty() {
+            events.extend(
+                states_to_emit
+                    .chunks(MESSAGE_PHOTOS)
+                    .map(|part| ScanEvent::States {
+                        items: part.to_vec(),
+                    }),
+            );
+        }
+
         // a flat scan knows the whole subtree only when there is nothing below (A9)
         let whole = target.recursive || !outcome.has_folders;
         if whole && !outcome.stats.truncated {
@@ -374,6 +405,8 @@ impl Inner {
             scanned_at,
             photos: all,
             stats: outcome.stats.clone(),
+            states: all_states,
+            sidecars: new_sidecars,
         };
         // a cache that cannot be written only costs speed next time
         let _ = scan_cache::write(&self.cache_dir, &cache);
@@ -383,6 +416,115 @@ impl Inner {
         });
         events
     }
+
+    fn collect_states(
+        &self,
+        root: &std::path::Path,
+        photos: &[PhotoEntry],
+        folder_indices: &[PathBuf],
+        found_sidecars: &[FoundSidecar],
+        cached_sidecars: Option<&HashMap<String, CachedSidecar>>,
+    ) -> (Vec<ItemState>, HashMap<String, CachedSidecar>) {
+        if folder_indices.is_empty() && found_sidecars.is_empty() {
+            return (Vec::new(), HashMap::new());
+        }
+        let mut indices: HashMap<PathBuf, FolderIndex> =
+            HashMap::with_capacity(folder_indices.len());
+        for dir in folder_indices {
+            if let (Some(idx), _) = sidecar_store::read_folder_index(dir, &self.guard) {
+                indices.insert(dir.clone(), idx);
+            }
+        }
+        let mut sidecars: HashMap<String, CachedSidecar> = HashMap::new();
+        for sc in found_sidecars {
+            if !matches!(sc.kind, SidecarKind::Base { .. }) {
+                continue;
+            }
+            if let Some(prev) = cached_sidecars.and_then(|m| m.get(&sc.rel))
+                && prev.size == sc.size
+                && prev.modified_ms == sc.modified_ms
+            {
+                sidecars.insert(sc.rel.clone(), prev.clone());
+                continue;
+            }
+            if let (Some(parsed), _) = sidecar_store::read_sidecar_lenient(&sc.path, &self.guard) {
+                sidecars.insert(
+                    sc.rel.clone(),
+                    CachedSidecar {
+                        size: sc.size,
+                        modified_ms: sc.modified_ms,
+                        tags: parsed.tags.as_ref().map(|t| t.to_photo_tags()),
+                        edit_hash: parsed.edit_hash(),
+                        op_count: parsed.active_op_count(),
+                        label: parsed.label,
+                    },
+                );
+            }
+        }
+
+        let mut states = Vec::new();
+        for p in photos {
+            let Some(photo_path) = paths::from_rel(root, &p.rel) else {
+                continue;
+            };
+            let idx_item = photo_path
+                .parent()
+                .and_then(|dir| indices.get(dir))
+                .and_then(|idx| idx.items.get(&p.name));
+            let sc_key = format!("{}.json", p.rel);
+            let sc_entry = sidecars.get(&sc_key);
+            if idx_item.is_none() && sc_entry.is_none() {
+                continue;
+            }
+            let idx_tags = idx_item.map(|i| i.to_photo_tags());
+            let sc_tags = sc_entry.and_then(|s| s.tags.as_ref());
+            let tags = sidecar::reconcile_tags(idx_tags.as_ref(), sc_tags);
+            let edit_hash = sc_entry.and_then(|s| s.edit_hash.clone());
+            let op_count = sc_entry.map_or(0, |s| s.op_count);
+            let variant_label = sc_entry
+                .and_then(|s| s.label.clone())
+                .or_else(|| idx_item.and_then(|i| i.label.clone()));
+            if !tags.is_empty() || edit_hash.is_some() || op_count > 0 || variant_label.is_some() {
+                states.push(ItemState {
+                    id: p.id.clone(),
+                    tags,
+                    edit_hash,
+                    op_count,
+                    variant_label,
+                });
+            }
+        }
+        (states, sidecars)
+    }
+}
+
+fn diff_states(
+    old_states: Option<&[ItemState]>,
+    photos: &[PhotoEntry],
+    new_states: &[ItemState],
+) -> Vec<ItemState> {
+    let Some(old) = old_states else {
+        return new_states.to_vec();
+    };
+    let old_map: HashMap<&str, &ItemState> = old.iter().map(|s| (s.id.as_str(), s)).collect();
+    let new_map: HashMap<&str, &ItemState> =
+        new_states.iter().map(|s| (s.id.as_str(), s)).collect();
+    let present: std::collections::HashSet<&str> = photos.iter().map(|p| p.id.as_str()).collect();
+    let mut changed = Vec::new();
+    for s in new_states {
+        if old_map.get(s.id.as_str()) != Some(&s) {
+            changed.push(s.clone());
+        }
+    }
+    for s in old {
+        if present.contains(s.id.as_str()) && !new_map.contains_key(s.id.as_str()) {
+            changed.push(ItemState {
+                id: s.id.clone(),
+                ..Default::default()
+            });
+        }
+    }
+    changed
 }
 
 /// What a listener hears first: the cache in parts (if there is one) and `started`.
@@ -403,6 +545,13 @@ fn opening_events(base: Option<&ScanCache>) -> Vec<ScanEvent> {
             } else {
                 ScanEvent::CachedMore { photos, complete }
             });
+        }
+        if !c.states.is_empty() {
+            for part in c.states.chunks(MESSAGE_PHOTOS) {
+                events.push(ScanEvent::States {
+                    items: part.to_vec(),
+                });
+            }
         }
     }
     events.push(ScanEvent::Started {
@@ -549,6 +698,7 @@ mod tests {
                     ScanEvent::Progress { .. } => "progress",
                     ScanEvent::Diff { .. } => "diff",
                     ScanEvent::Counts { .. } => "counts",
+                    ScanEvent::States { .. } => "states",
                     ScanEvent::Done { .. } => "done",
                     ScanEvent::Cancelled => "cancelled",
                     ScanEvent::Failed {
@@ -661,6 +811,8 @@ mod tests {
             scanned_at: 1,
             photos: photos.clone(),
             stats: ScanStats::default(),
+            states: Vec::new(),
+            sidecars: HashMap::new(),
         };
         let sizes: Vec<(usize, bool)> = opening_events(Some(&cache))
             .iter()

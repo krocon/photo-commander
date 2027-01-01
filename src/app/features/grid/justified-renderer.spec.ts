@@ -1,16 +1,19 @@
 import { AreaModelIf } from '@guiexpert/table';
-import { folder, photo } from '../../../testing/fixtures';
+import { folder, photo, photoTags } from '../../../testing/fixtures';
 import { tick } from '../../../testing/setup';
+import { EMPTY_TAGS, PhotoTags } from '../../core/sidecar/sidecar.models';
 import { GridItem } from '../photos/photos.store';
 import { JustifiedPhotoRowRenderer } from './justified-renderer';
 
 function setup() {
-  const look = { names: true, size: 256 };
+  const look = { names: true, size: 256, tagBadges: true, tags: new Map<string, PhotoTags>() };
   const renderer = new JustifiedPhotoRowRenderer({
     src: (p) => `/img/${p.id}.${look.size}`,
     failed: () => undefined,
     names: () => look.names,
     badges: () => true,
+    tagBadges: () => look.tagBadges,
+    tags: (p) => look.tags.get(p.id) ?? EMPTY_TAGS,
     count: () => '3 photos',
   });
   const draw = (items: readonly GridItem[], first = 0, width = 200) => {
@@ -97,5 +100,17 @@ describe('JustifiedPhotoRowRenderer', () => {
     expect(renderer.indexAt(imgs[1])).toBe(5);
     expect(renderer.indexAt(cell.querySelector('.pc-row'))).toBe(-1);
     expect(renderer.indexAt(null)).toBe(-1);
+  });
+
+  it('refreshes tag overlays in place without recreating images', () => {
+    const { renderer, draw, look } = setup();
+    const { cell, imgs } = draw([a, b]);
+    expect(cell.querySelector('.pc-stars')).toBeNull();
+    look.tags.set(a.id, photoTags({ rating: 4, color: 'blue', rejected: true }));
+    renderer.refreshTags();
+    expect([...cell.querySelectorAll('img')]).toEqual(imgs);
+    expect(cell.querySelector('.pc-stars')?.textContent).toBe('★★★★');
+    expect(cell.querySelector('.pc-color-strip.pc-color-blue')).not.toBeNull();
+    expect(cell.querySelector('.pc-rejected')?.textContent).toBe('✕');
   });
 });

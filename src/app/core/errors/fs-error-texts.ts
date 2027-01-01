@@ -23,6 +23,8 @@ const EN = {
   program_not_found: 'The program for this was not found.',
   invalid_menu: 'The menu could not be built.',
   invalid_settings: 'These settings are not valid.',
+  read_only: 'Read-only mode: changes cannot be saved.',
+  invalid_sidecar: 'The sidecar file is damaged or not valid.',
   backend_unavailable: 'No connection to Photo Commander.',
   cancelled: 'Cancelled.',
   unknown: 'Something went wrong.',

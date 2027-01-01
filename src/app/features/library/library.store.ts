@@ -33,6 +33,7 @@ export class LibraryStore {
   readonly loaded = signal(false);
 
   readonly roots = computed(() => this.state()?.roots ?? []);
+  readonly writable = computed(() => this.state()?.capabilities.writable ?? false);
   readonly recursive = computed(() => this.settings.values()['library.recursive']);
 
   private readonly visits = signal<readonly Visit[]>([]);

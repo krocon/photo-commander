@@ -167,7 +167,7 @@ describe('SettingsDialog', () => {
     expect(notes((await render()).el)).toEqual([]);
     TestBed.resetTestingModule();
     expect(notes((await render('web')).el)).toEqual([
-      ...Array(4).fill('Kept in this browser only.'),
+      ...Array(5).fill('Kept in this browser only.'),
       'Kept on the server, for all browsers.',
     ]);
   });
@@ -275,7 +275,7 @@ describe('SettingsDialog', () => {
 
   it('promises not to touch the photos', async () => {
     expect((await render()).el.textContent).toContain(
-      'Photo Commander never writes into your photo folders.',
+      'Photo Commander never changes or deletes your original photos.',
     );
     expect(catalogProblems()).toEqual([]);
   });
