@@ -49,11 +49,11 @@
       "nsis"
     ],
     "publisher": "Marc Kronberg",
-    "copyright": "© 2026 Marc Kronberg",
+    "copyright": "© 2026–2027 Marc Kronberg",
     "homepage": "https://github.com/krocon/photo-commander",
     "category": "Photography",
-    "shortDescription": "Fast, read-only photo viewer",
-    "longDescription": "Photo Commander shows the photos of a folder as a grid of thumbnails, opens them large and tells what the camera wrote into them. It never changes anything in your photo folders – for macOS, Windows and Linux.",
+    "shortDescription": "Fast photo viewer and non-destructive developer",
+    "longDescription": "Photo Commander views, culls, develops, and retouches your photo folders with local AI while keeping every original photo file strictly untouched – for macOS, Windows and Linux.",
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
