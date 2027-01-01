@@ -44,6 +44,8 @@ Hand anlegen.
 | Photos (Pfad) | `/photos` | – | der Share mit den Fotos, Access Mode **Read Only** |
 | Appdata (Pfad) | `/config` | `/mnt/user/appdata/photo-commander` | Einstellungen und Cache (bis etwa 4 GB) |
 | Password | `PC_PASSWORD` | leer | wenn gesetzt, fragt der Browser danach (Benutzername beliebig) |
+| Schreibmodus Sidecars (optional) | `PC_WRITABLE` | `false` | auf `true` setzen (und **Photos** auf **Read/Write** umstellen), um JSON-Seitendateien, Varianten und Exporte zu speichern; Originale bleiben strikt unveränderlich |
+| Kunden-Proofing (optional) | `PC_PROOFING` | `false` | auf `true` zusammen mit `PC_PROOFING_PASSWORD` setzen, um die isolierte Auswahl-Galerie `/proofing` freizuschalten (optional: `PC_PROOFING_WATERMARK`, `PC_PROOFING_ROOTS`) |
 | Allowed host names (advanced) | `PC_ALLOWED_HOSTS` | leer | nur für einen Reverse Proxy oder einen Namen mit Punkt, z. B. `photos.example.com,tower.fritz.box` |
 | PUID, PGID (advanced) | | `99`, `100` | Benutzer `nobody`, Gruppe `users`; muss die Fotos lesen dürfen |
 | UMASK (advanced) | | `022` | Rechte neuer Dateien in appdata |
@@ -71,5 +73,13 @@ von Photo Commander.
   Mal erscheint sie sofort und wird im Hintergrund mit der Platte verglichen.
 - **Update**: Docker-Tab → „Check for Updates“. Einstellungen und Cache bleiben in appdata.
 - **Sicherung**: `appdata/photo-commander` ohne `cache/`.
+- **Bearbeiten & Varianten auf Unraid (`PC_WRITABLE=true`)**: Wenn du im Browser bewerten, Sidecars bearbeiten oder in
+  einen Unterordner exportieren möchtest, ergänze `PC_WRITABLE=true` und stelle den **Photos**-Pfad von *Read Only* auf
+  *Read/Write* um. Original-Fotodateien werden dennoch niemals geändert, umbenannt oder gelöscht (`A46`).
+- **Kunden-Proofing (`/proofing`)**: Damit Kunden bequem Favoriten markieren können, ohne deine Hauptbibliothek oder
+  Originale zu sehen, ergänze `PC_PROOFING=true`, ein eigenes `PC_PROOFING_PASSWORD` sowie optional
+  `PC_PROOFING_WATERMARK` und `PC_PROOFING_ROOTS` (z. B. `/photos/Hochzeit-2026`). Alle Kunden-Auswahlen und Kommentare
+  landen ausschließlich in `appdata/photo-commander/proofing/`, dein **Photos**-Share kann also **Read Only** bleiben.
+  Nach außen immer nur über einen Reverse Proxy mit HTTPS freigeben ([`server-de.md`](server-de.md#kunden-proofing-pc_proofing)).
 - **Der Container startet nicht**: Der Grund steht im Log (Icon anklicken → „Logs“), siehe
   [`server-de.md`](server-de.md#wenn-etwas-nicht-geht).

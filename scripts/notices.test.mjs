@@ -182,7 +182,7 @@ test('notices --check: a CRLF checkout (git autocrlf on Windows) is still up to 
 
 test('bundled ONNX models ship their licence files and special note', () => {
   const models = modelComponents();
-  assert.equal(models.length, 2);
+  assert.equal(models.length, 3);
   for (const m of models) {
     assert.ok(m.texts.length === 1 && m.texts[0].length > 100, m.label);
   }

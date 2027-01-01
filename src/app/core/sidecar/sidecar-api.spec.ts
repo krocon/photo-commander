@@ -198,6 +198,39 @@ describe('BackendSidecarApi', () => {
       },
     });
 
+    await api.listExportProfiles();
+    expect(calls[13]).toEqual({ url: 'api/list_export_profiles', body: {} });
+
+    await api.saveExportProfile({
+      name: 'Client Web',
+      format: 'jpeg',
+      quality: 85,
+      maxSide: 2048,
+      colorSpace: 'srgb',
+      keepExif: false,
+      outputSharpen: 25,
+    });
+    expect(calls[14]).toEqual({
+      url: 'api/save_export_profile',
+      body: {
+        request: {
+          name: 'Client Web',
+          format: 'jpeg',
+          quality: 85,
+          maxSide: 2048,
+          colorSpace: 'srgb',
+          keepExif: false,
+          outputSharpen: 25,
+        },
+      },
+    });
+
+    await api.deleteExportProfile('client-web');
+    expect(calls[15]).toEqual({ url: 'api/delete_export_profile', body: { slug: 'client-web' } });
+
+    await api.listProofingPicks();
+    expect(calls[16]).toEqual({ url: 'api/list_proofing_picks', body: {} });
+
     expect(api.exportDownloadUrl('abc123')).toBe('export/abc123');
   });
 });

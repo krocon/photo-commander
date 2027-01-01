@@ -22,7 +22,11 @@ import {
   ExportDestination,
   ExportEvent,
   ExportFormat,
+  ExportProfile,
   ExportRequest,
+  WATERMARK_POSITIONS,
+  WatermarkPosition,
+  WatermarkSpec,
 } from '../../core/sidecar/sidecar.models';
 import { DialogService } from '../../shared/dialog/dialog.service';
 import { Modal } from '../../shared/dialog/modal';
@@ -87,8 +91,23 @@ export class ExportDialog {
   protected readonly formats = EXPORT_FORMATS;
   protected readonly colorSpaces = EXPORT_COLOR_SPACES;
   protected readonly conflicts = CONFLICT_POLICIES;
+  protected readonly watermarkPositions = WATERMARK_POSITIONS;
   protected readonly sizePixels = SIZE_PIXELS;
   protected readonly isDesktop = this.host === 'desktop';
+
+  // Export profiles (`A87`)
+  protected readonly profiles = signal<readonly ExportProfile[]>([]);
+  protected readonly selectedProfileSlug = signal<string>('');
+  protected readonly newProfileName = signal('');
+  protected readonly savingProfile = signal(false);
+
+  protected readonly selectedProfile = computed<ExportProfile | null>(
+    () => this.profiles().find((p) => p.slug === this.selectedProfileSlug()) ?? null,
+  );
+  protected readonly canDeleteSelectedProfile = computed(() => {
+    const p = this.selectedProfile();
+    return p !== null && !p.builtin && !this.savingProfile();
+  });
 
   // Target selection & rejected exclusion (`E33`: ON by default)
   protected readonly excludeRejected = signal(true);
@@ -125,6 +144,21 @@ export class ExportDialog {
   protected readonly customSizeText = signal('2048');
   protected readonly colorSpace = signal<ExportColorSpace>('srgb');
   protected readonly keepExif = signal(true);
+  protected readonly outputSharpen = signal(0);
+
+  // Pure-Rust text watermark (`A87`)
+  protected readonly watermarkEnabled = signal(false);
+  protected readonly watermarkText = signal('');
+  protected readonly watermarkPosition = signal<WatermarkPosition>('bottomRight');
+  protected readonly watermarkOpacity = signal(65);
+  protected readonly watermarkScale = signal(1.0);
+  protected readonly watermarkScalePct = computed(() => Math.round(this.watermarkScale() * 100));
+
+  protected readonly watermarkTextInvalid = computed(() => {
+    if (!this.watermarkEnabled()) return false;
+    const trimmed = this.watermarkText().trim();
+    return trimmed.length === 0 || trimmed.length > 80 || /\p{Cc}/u.test(trimmed);
+  });
 
   protected readonly showQuality = computed(
     () => this.format() === 'jpeg' || this.format() === 'webp',
@@ -179,6 +213,7 @@ export class ExportDialog {
     if (!this.photos.opened()) return false;
     if (this.effectiveTargets().length === 0) return false;
     if (this.customSizeInvalid()) return false;
+    if (this.watermarkTextInvalid()) return false;
     const dest = this.destKind();
     if (dest === 'subfolder' && !isValidSubfolder(this.subfolder())) return false;
     if (dest === 'folder' && !this.customFolder()) return false;
@@ -212,11 +247,151 @@ export class ExportDialog {
   private destroyed = false;
 
   constructor() {
+    void this.loadProfiles();
     inject(DestroyRef).onDestroy(() => {
       this.destroyed = true;
       this.controller?.abort();
       this.controller = null;
     });
+  }
+
+  private async loadProfiles(): Promise<void> {
+    try {
+      const list = await this.sidecar.listExportProfiles();
+      if (!this.destroyed) this.profiles.set(list);
+    } catch {
+      // ignore non-fatal profile load failures
+    }
+  }
+
+  protected onProfileSelect(event: Event): void {
+    const slug = (event.target as HTMLSelectElement).value;
+    this.selectedProfileSlug.set(slug);
+    const prof = this.profiles().find((p) => p.slug === slug);
+    if (!prof) return;
+    this.format.set(prof.format);
+    this.quality.set(prof.quality);
+    if (prof.bitDepth === 8 || prof.bitDepth === 16) this.bitDepth.set(prof.bitDepth);
+    if (prof.maxSide == null) {
+      this.sizePreset.set('original');
+    } else if ((SIZE_PIXELS as readonly number[]).includes(prof.maxSide)) {
+      this.sizePreset.set(String(prof.maxSide) as SizePreset);
+    } else {
+      this.sizePreset.set('custom');
+      this.customSizeText.set(String(prof.maxSide));
+    }
+    this.colorSpace.set(prof.colorSpace);
+    this.keepExif.set(prof.keepExif);
+    this.outputSharpen.set(prof.outputSharpen ?? 0);
+    if (prof.watermark) {
+      this.watermarkEnabled.set(true);
+      this.watermarkText.set(prof.watermark.text);
+      this.watermarkPosition.set(prof.watermark.position);
+      this.watermarkOpacity.set(Math.round(prof.watermark.opacity));
+      this.watermarkScale.set(prof.watermark.scale);
+    } else {
+      this.watermarkEnabled.set(false);
+    }
+  }
+
+  protected onNewProfileNameInput(event: Event): void {
+    this.newProfileName.set((event.target as HTMLInputElement).value);
+  }
+
+  protected async saveCurrentProfile(): Promise<void> {
+    const name = this.newProfileName().trim();
+    if (!name || this.savingProfile() || this.watermarkTextInvalid() || this.customSizeInvalid()) {
+      return;
+    }
+    this.savingProfile.set(true);
+    this.error.set(null);
+    try {
+      const saved = await this.sidecar.saveExportProfile({
+        name,
+        format: this.format(),
+        quality: this.quality(),
+        ...(this.showBitDepth() ? { bitDepth: this.bitDepth() } : {}),
+        maxSide: this.resolvedMaxSide(),
+        colorSpace: this.colorSpace(),
+        keepExif: this.keepExif(),
+        ...(this.outputSharpen() > 0 ? { outputSharpen: this.outputSharpen() } : {}),
+        ...(this.buildWatermark() ? { watermark: this.buildWatermark() } : {}),
+      });
+      if (this.destroyed) return;
+      const list = await this.sidecar.listExportProfiles();
+      if (this.destroyed) return;
+      this.profiles.set(list);
+      this.selectedProfileSlug.set(saved.slug);
+      this.newProfileName.set('');
+      this.notices.show(this.t.exportProfileSaved(saved.name), 'info');
+    } catch (err) {
+      if (!this.destroyed) this.error.set(describeFsError(toFsError(err)));
+    } finally {
+      if (!this.destroyed) this.savingProfile.set(false);
+    }
+  }
+
+  protected async deleteSelectedProfile(): Promise<void> {
+    const prof = this.selectedProfile();
+    if (!prof || prof.builtin || this.savingProfile()) return;
+    this.savingProfile.set(true);
+    this.error.set(null);
+    try {
+      await this.sidecar.deleteExportProfile(prof.slug);
+      if (this.destroyed) return;
+      const list = await this.sidecar.listExportProfiles();
+      if (this.destroyed) return;
+      this.profiles.set(list);
+      this.selectedProfileSlug.set('');
+      this.notices.show(this.t.exportProfileDeleted(prof.name), 'info');
+    } catch (err) {
+      if (!this.destroyed) this.error.set(describeFsError(toFsError(err)));
+    } finally {
+      if (!this.destroyed) this.savingProfile.set(false);
+    }
+  }
+
+  protected onOutputSharpenInput(event: Event): void {
+    const v = Number((event.target as HTMLInputElement).value);
+    if (Number.isFinite(v)) this.outputSharpen.set(Math.max(0, Math.min(100, Math.round(v))));
+  }
+
+  protected onWatermarkToggle(event: Event): void {
+    const checked = (event.target as HTMLInputElement).checked;
+    this.watermarkEnabled.set(checked);
+    if (checked && !this.watermarkText().trim()) {
+      this.watermarkText.set('PREVIEW');
+    }
+  }
+
+  protected onWatermarkTextInput(event: Event): void {
+    this.watermarkText.set((event.target as HTMLInputElement).value);
+  }
+
+  protected setWatermarkPosition(pos: WatermarkPosition): void {
+    this.watermarkPosition.set(pos);
+  }
+
+  protected onWatermarkOpacityInput(event: Event): void {
+    const v = Number((event.target as HTMLInputElement).value);
+    if (Number.isFinite(v)) this.watermarkOpacity.set(Math.max(5, Math.min(100, Math.round(v))));
+  }
+
+  protected onWatermarkScaleInput(event: Event): void {
+    const v = Number((event.target as HTMLInputElement).value);
+    if (Number.isFinite(v)) this.watermarkScale.set(Math.max(0.5, Math.min(2.0, v / 100)));
+  }
+
+  private buildWatermark(): WatermarkSpec | null {
+    if (!this.watermarkEnabled()) return null;
+    const text = this.watermarkText().trim();
+    if (!text) return null;
+    return {
+      text,
+      position: this.watermarkPosition(),
+      opacity: this.watermarkOpacity(),
+      scale: this.watermarkScale(),
+    };
   }
 
   protected onModalClose(): void {
@@ -298,6 +473,7 @@ export class ExportDialog {
     const destination = this.buildDestination();
     if (!destination) return;
 
+    const watermark = this.buildWatermark();
     const request: ExportRequest = {
       scanId,
       photoIds: targets.map((p) => p.id),
@@ -309,6 +485,8 @@ export class ExportDialog {
       keepExif: this.keepExif(),
       destination,
       conflict: this.showConflict() ? this.conflict() : 'unique',
+      ...(this.outputSharpen() > 0 ? { outputSharpen: this.outputSharpen() } : {}),
+      ...(watermark ? { watermark } : {}),
     };
 
     const controller = new AbortController();

@@ -143,6 +143,8 @@ export class ActionChain {
         const count = Array.isArray(faces) ? faces.length : 0;
         return this.t.contourFaceCount(count);
       }
+      case 'portraitBokeh':
+        return `${this.t.percentInt(num('blur'))} · ${this.t.evValue(num('bgExposure'))}`;
       case 'masked': {
         const shapes = (p['mask'] as { shapes?: unknown[] } | undefined)?.shapes;
         const count = Array.isArray(shapes) ? shapes.length : 0;
@@ -169,6 +171,8 @@ export class ActionChain {
       this.editor.openMasksSection(op.id);
     } else if (op.op === 'colorGrading') {
       this.editor.openColorGradingSection();
+    } else if (op.op === 'portraitBokeh') {
+      this.editor.openPortraitSection();
     } else if (isKnownOp(op.op)) {
       this.editor.setDockTab('edit');
     }

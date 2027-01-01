@@ -45,6 +45,20 @@ const EN = {
   sectionLineHeal: 'Hair & line heal',
   sectionMasks: 'Masks',
   sectionFaceContour: 'Face contours',
+  sectionPortraitBokeh: 'Background & bokeh',
+
+  // Portrait bokeh / subject separation (A86)
+  bokehSeparate: 'Separate background',
+  bokehSeparateHint: 'Detect subject locally to blur, darken or desaturate the background.',
+  bokehRemove: 'Remove background effect',
+  bokehBlur: 'Background blur',
+  bokehRadius: 'Bokeh radius',
+  bokehBgExposure: 'Background exposure',
+  bokehBgSaturation: 'Background saturation',
+  bokehEdgeFeather: 'Edge feather',
+  bokehEmpty:
+    'No subject separated yet. Click “Separate background” to isolate the subject locally.',
+  bokehNoneFound: 'No subject could be separated in this photo.',
 
   // Face contours (A75, Design 010 M5)
   contourDetectFaces: 'Detect faces',
@@ -443,6 +457,7 @@ const EN = {
     skinTone: 'Skin tone',
     wrinkleReduce: 'Wrinkle reduction',
     faceContour: 'Face contours',
+    portraitBokeh: 'Portrait bokeh',
     masked: 'Mask',
   } satisfies Record<KnownOpType, string>,
 

@@ -37,6 +37,14 @@ pub struct Config {
     pub writable: bool,
     /// Expose MCP Streamable HTTP endpoint at `POST /mcp` behind the server guard (A59, default `false`).
     pub mcp_enabled: bool,
+    /// Enable isolated read-only client proofing UI under `/proofing` (A88, default `false`).
+    pub proofing: bool,
+    /// Required password for `/proofing` & `/api/proofing/*` when `proofing == true` (fail closed).
+    pub proofing_password: Option<String>,
+    /// Optional studio watermark text burned server-side onto proofing previews (A88).
+    pub proofing_watermark: Option<String>,
+    /// Allowed photo folders visible in proofing mode (subset of `photos_roots`, A88).
+    pub proofing_roots: Vec<PathBuf>,
 }
 
 fn absolute(name: &str, value: &str) -> Result<PathBuf, String> {
@@ -106,6 +114,39 @@ impl Config {
                 "PC_PHOTOS_ROOTS is not set: listening on {bind} needs the photo folders (e.g. /photos)"
             ));
         }
+        let proofing = parse_bool("PC_PROOFING", var("PC_PROOFING"))?;
+        let proofing_password = get("PC_PROOFING_PASSWORD").filter(|p| !p.is_empty());
+        if proofing && proofing_password.is_none() {
+            return Err(
+                "PC_PROOFING_PASSWORD is required when PC_PROOFING=true (fail closed)".into(),
+            );
+        }
+        let proofing_watermark = match var("PC_PROOFING_WATERMARK") {
+            Some(v) => {
+                let trimmed = v.trim().to_owned();
+                if trimmed.chars().count() > 80 || trimmed.chars().any(char::is_control) {
+                    return Err("PC_PROOFING_WATERMARK must be 1..=80 printable characters".into());
+                }
+                Some(trimmed)
+            }
+            None => None,
+        };
+        let proofing_roots = match var("PC_PROOFING_ROOTS") {
+            Some(v) => {
+                let list = roots_for("PC_PROOFING_ROOTS", Some(v))?;
+                for pr in &list {
+                    let pr_real = pc_lib::paths::real(pr);
+                    let inside = photos_roots
+                        .iter()
+                        .any(|r| pr_real.starts_with(pc_lib::paths::real(r)));
+                    if !inside {
+                        return Err("PC_PROOFING_ROOTS must be a subset of PC_PHOTOS_ROOTS".into());
+                    }
+                }
+                list
+            }
+            None => photos_roots.clone(),
+        };
         Ok(Config {
             bind,
             port,
@@ -118,6 +159,10 @@ impl Config {
             allowed_hosts: allowed_hosts(var("PC_ALLOWED_HOSTS"))?,
             writable: parse_bool("PC_WRITABLE", var("PC_WRITABLE"))?,
             mcp_enabled: parse_bool("PC_MCP_ENABLED", var("PC_MCP_ENABLED"))?,
+            proofing,
+            proofing_password,
+            proofing_watermark,
+            proofing_roots,
         })
     }
 }
@@ -137,6 +182,10 @@ fn parse_bool(name: &str, value: Option<String>) -> Result<bool, String> {
 
 /// Folders separated like `PATH`; doubles count once.
 fn roots(value: Option<String>) -> Result<Vec<PathBuf>, String> {
+    roots_for("PC_PHOTOS_ROOTS", value)
+}
+
+fn roots_for(name: &str, value: Option<String>) -> Result<Vec<PathBuf>, String> {
     let Some(value) = value else {
         return Ok(Vec::new());
     };
@@ -145,13 +194,13 @@ fn roots(value: Option<String>) -> Result<Vec<PathBuf>, String> {
         let Some(text) = part.to_str().filter(|t| !t.trim().is_empty()) else {
             continue;
         };
-        let root = absolute("PC_PHOTOS_ROOTS", text)?;
+        let root = absolute(name, text)?;
         if !roots.contains(&root) {
             roots.push(root);
         }
     }
     if roots.is_empty() {
-        return Err("PC_PHOTOS_ROOTS: no folder given".into());
+        return Err(format!("{name}: no folder given"));
     }
     Ok(roots)
 }
@@ -230,6 +279,39 @@ mod tests {
         assert_eq!(c.allowed_hosts, AllowedHosts::Private(vec![]));
         assert!(!c.writable);
         assert!(!c.mcp_enabled);
+        assert!(!c.proofing);
+        assert_eq!(c.proofing_password, None);
+        assert_eq!(c.proofing_watermark, None);
+        assert_eq!(c.proofing_roots, [PathBuf::from("/photos")]);
+    }
+
+    #[test]
+    fn proofing_is_fail_closed_and_validates_password_watermark_and_roots() {
+        // PC_PROOFING=true without PC_PROOFING_PASSWORD fails closed!
+        let err = with(&[("PC_PROOFING", "true")]).unwrap_err();
+        assert!(err.contains("PC_PROOFING_PASSWORD"), "{err}");
+
+        // Valid config with password, watermark and subset root
+        let c = with(&[
+            ("PC_PROOFING", "true"),
+            ("PC_PROOFING_PASSWORD", "client-pass"),
+            ("PC_PROOFING_WATERMARK", "PREVIEW · Studio"),
+            ("PC_PROOFING_ROOTS", "/photos/clients"),
+        ])
+        .unwrap();
+        assert!(c.proofing);
+        assert_eq!(c.proofing_password.as_deref(), Some("client-pass"));
+        assert_eq!(c.proofing_watermark.as_deref(), Some("PREVIEW · Studio"));
+        assert_eq!(c.proofing_roots, [PathBuf::from("/photos/clients")]);
+
+        // Root outside PC_PHOTOS_ROOTS is rejected
+        let err_root = with(&[
+            ("PC_PROOFING", "true"),
+            ("PC_PROOFING_PASSWORD", "client-pass"),
+            ("PC_PROOFING_ROOTS", "/etc"),
+        ])
+        .unwrap_err();
+        assert!(err_root.contains("PC_PROOFING_ROOTS"), "{err_root}");
     }
 
     #[test]

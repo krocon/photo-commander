@@ -374,6 +374,9 @@ export class EditorPanel {
   protected readonly spotFeatherPct = computed(() => Math.round(this.editor.spotFeather() * 100));
   protected readonly lineWidthUnits = computed(() => Math.round(this.editor.lineWidth() * 1000));
   protected readonly lineFeatherPct = computed(() => Math.round(this.editor.lineFeather() * 100));
+  protected readonly bokehFeatherPct = computed(() =>
+    Math.round(this.editor.bokehParams().edgeFeather * 100),
+  );
 
   protected onSpotSizeInput(event: Event): void {
     const raw = Number((event.target as HTMLInputElement).value);
@@ -407,5 +410,14 @@ export class EditorPanel {
 
   protected onCurvesChange(params: Record<string, unknown>): void {
     this.editor.updateSlider('curves', params);
+  }
+
+  protected onBokehSlider(
+    key: 'blur' | 'radius' | 'bgExposure' | 'bgSaturation' | 'edgeFeather',
+    event: Event,
+  ): void {
+    const raw = Number((event.target as HTMLInputElement).value);
+    if (!Number.isFinite(raw)) return;
+    this.editor.updatePortraitBokeh({ [key]: key === 'edgeFeather' ? raw / 100 : raw });
   }
 }

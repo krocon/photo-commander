@@ -3,7 +3,7 @@
 
 use crate::config::Config;
 use crate::events::{self, Permit};
-use crate::{api, guard, images, web};
+use crate::{api, guard, images, proofing, web};
 use axum::Router;
 use axum::extract::DefaultBodyLimit;
 use axum::http::HeaderValue;
@@ -114,8 +114,15 @@ impl Server {
 pub fn router(server: Arc<Server>) -> Router {
     Router::new()
         .route("/api/health", get(api::health))
+        .route("/api/proofing/galleries", get(proofing::galleries))
+        .route("/api/proofing/photos", get(proofing::photos))
+        .route("/api/proofing/pick", post(proofing::pick))
         .route("/api/{command}", post(api::command))
         .route("/mcp", post(api::mcp))
+        .route("/proofing", get(proofing::page))
+        .route("/proofing/assets/{*path}", get(proofing::asset))
+        .route("/proofing/thumb/{id}", get(proofing::thumb))
+        .route("/proofing/preview/{id}", get(proofing::preview))
         .route("/thumb/{file}", get(images::thumb))
         .route("/photo/{file}", get(images::photo))
         .route("/download/{file}", get(images::download))
@@ -236,6 +243,10 @@ pub mod testing {
             allowed_hosts: AllowedHosts::Private(Vec::new()),
             writable: false,
             mcp_enabled: false,
+            proofing: false,
+            proofing_password: None,
+            proofing_watermark: None,
+            proofing_roots: vec![base.join("lib")],
         }
     }
 

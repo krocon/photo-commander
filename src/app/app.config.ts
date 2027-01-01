@@ -3,6 +3,7 @@ import { AboutApi, BackendAboutApi } from './core/about/about-api';
 import { BackendLibraryApi, LibraryApi } from './core/library/library-api';
 import { BackendImagesApi, ImagesApi } from './core/photos/images-api';
 import { BackendPhotosApi, PhotosApi } from './core/photos/photos-api';
+import { BackendProofingApi, ProofingApi } from './core/proofing/proofing-api';
 import { BackendSettingsApi, SettingsApi } from './core/settings/settings-api';
 import { BackendSidecarApi, SidecarApi } from './core/sidecar/sidecar-api';
 
@@ -19,6 +20,7 @@ export const appConfig: ApplicationConfig = {
     { provide: ImagesApi, useClass: BackendImagesApi },
     { provide: SettingsApi, useClass: BackendSettingsApi },
     { provide: SidecarApi, useClass: BackendSidecarApi },
+    { provide: ProofingApi, useClass: BackendProofingApi },
     { provide: AboutApi, useClass: BackendAboutApi },
   ],
 };

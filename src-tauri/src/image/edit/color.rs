@@ -263,6 +263,7 @@ impl PreparedPointOp {
             | TypedOp::SkinSmooth { .. }
             | TypedOp::WrinkleReduce { .. }
             | TypedOp::FaceContour { .. }
+            | TypedOp::PortraitBokeh(_)
             | TypedOp::Masked { .. }
             | TypedOp::Unknown(_) => None,
         }

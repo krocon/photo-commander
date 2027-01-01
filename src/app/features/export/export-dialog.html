@@ -29,6 +29,71 @@
         </div>
 
         <fieldset class="group">
+          <legend>{{ t.exportProfilesLegend }}</legend>
+          <div class="row">
+            <label for="pc-export-profile" class="row-label">{{
+              t.exportProfileSelectLabel
+            }}</label>
+            <div class="profile-row">
+              <select
+                id="pc-export-profile"
+                name="exportProfile"
+                class="input"
+                [value]="selectedProfileSlug()"
+                (change)="onProfileSelect($event)"
+              >
+                <option value="">{{ t.exportProfileCustom }}</option>
+                @for (p of profiles(); track p.slug) {
+                  <option [value]="p.slug">
+                    {{ p.builtin ? p.name + ' (' + t.exportProfileBuiltinTag + ')' : p.name }}
+                  </option>
+                }
+              </select>
+              @if (canDeleteSelectedProfile()) {
+                <button
+                  type="button"
+                  class="btn"
+                  [disabled]="savingProfile()"
+                  (click)="deleteSelectedProfile()"
+                >
+                  {{ t.exportProfileDeleteAction }}
+                </button>
+              }
+            </div>
+          </div>
+          <div class="row">
+            <label for="pc-export-profile-name" class="row-label">{{
+              t.exportProfileSaveLabel
+            }}</label>
+            <div class="profile-row">
+              <input
+                id="pc-export-profile-name"
+                name="newProfileName"
+                type="text"
+                class="input"
+                maxlength="80"
+                [placeholder]="t.exportProfileSavePlaceholder"
+                [value]="newProfileName()"
+                (input)="onNewProfileNameInput($event)"
+              />
+              <button
+                type="button"
+                class="btn"
+                [disabled]="
+                  savingProfile() ||
+                  !newProfileName().trim() ||
+                  watermarkTextInvalid() ||
+                  customSizeInvalid()
+                "
+                (click)="saveCurrentProfile()"
+              >
+                {{ t.exportProfileSaveAction }}
+              </button>
+            </div>
+          </div>
+        </fieldset>
+
+        <fieldset class="group">
           <legend>{{ t.exportFormatLegend }}</legend>
 
           <div class="row">
@@ -174,6 +239,25 @@
             </div>
           </div>
 
+          <div class="row">
+            <label for="pc-export-sharpen" class="row-label">{{
+              t.exportOutputSharpenLabel
+            }}</label>
+            <div class="range-wrap">
+              <input
+                id="pc-export-sharpen"
+                name="outputSharpen"
+                type="range"
+                min="0"
+                max="100"
+                step="5"
+                [value]="outputSharpen()"
+                (input)="onOutputSharpenInput($event)"
+              />
+              <span class="range-val">{{ t.exportOutputSharpenValue(outputSharpen()) }}</span>
+            </div>
+          </div>
+
           <div class="check-row">
             <input
               id="pc-export-keep-exif"
@@ -184,6 +268,104 @@
             />
             <label for="pc-export-keep-exif">{{ t.exportKeepExif }}</label>
           </div>
+        </fieldset>
+
+        <fieldset class="group">
+          <legend>{{ t.exportWatermarkLegend }}</legend>
+
+          <div class="check-row">
+            <input
+              id="pc-export-wm-enable"
+              name="watermarkEnabled"
+              type="checkbox"
+              [checked]="watermarkEnabled()"
+              (change)="onWatermarkToggle($event)"
+            />
+            <label for="pc-export-wm-enable">{{ t.exportWatermarkEnable }}</label>
+          </div>
+
+          @if (watermarkEnabled()) {
+            <div class="row">
+              <label for="pc-export-wm-text" class="row-label">{{
+                t.exportWatermarkTextLabel
+              }}</label>
+              <div class="size-controls">
+                <input
+                  id="pc-export-wm-text"
+                  name="watermarkText"
+                  type="text"
+                  class="input"
+                  maxlength="80"
+                  [placeholder]="t.exportWatermarkTextPlaceholder"
+                  [attr.aria-invalid]="watermarkTextInvalid() ? 'true' : null"
+                  [value]="watermarkText()"
+                  (input)="onWatermarkTextInput($event)"
+                />
+                @if (watermarkTextInvalid()) {
+                  <span class="field-error">{{ t.exportWatermarkTextInvalid }}</span>
+                }
+              </div>
+            </div>
+
+            <div class="row">
+              <span class="row-label" id="pc-export-wm-pos-label">{{
+                t.exportWatermarkPositionLabel
+              }}</span>
+              <div class="inline-radios" role="radiogroup" aria-labelledby="pc-export-wm-pos-label">
+                @for (pos of watermarkPositions; track pos) {
+                  <div class="radio-chip">
+                    <input
+                      type="radio"
+                      name="watermarkPosition"
+                      [id]="'pc-export-wm-pos-' + pos"
+                      [value]="pos"
+                      [checked]="watermarkPosition() === pos"
+                      (change)="setWatermarkPosition(pos)"
+                    />
+                    <label [for]="'pc-export-wm-pos-' + pos">{{ t.watermarkPositions[pos] }}</label>
+                  </div>
+                }
+              </div>
+            </div>
+
+            <div class="row">
+              <label for="pc-export-wm-opacity" class="row-label">{{
+                t.exportWatermarkOpacityLabel
+              }}</label>
+              <div class="range-wrap">
+                <input
+                  id="pc-export-wm-opacity"
+                  name="watermarkOpacity"
+                  type="range"
+                  min="5"
+                  max="100"
+                  step="5"
+                  [value]="watermarkOpacity()"
+                  (input)="onWatermarkOpacityInput($event)"
+                />
+                <span class="range-val">{{ t.exportQualityValue(watermarkOpacity()) }}</span>
+              </div>
+            </div>
+
+            <div class="row">
+              <label for="pc-export-wm-scale" class="row-label">{{
+                t.exportWatermarkScaleLabel
+              }}</label>
+              <div class="range-wrap">
+                <input
+                  id="pc-export-wm-scale"
+                  name="watermarkScale"
+                  type="range"
+                  min="50"
+                  max="200"
+                  step="10"
+                  [value]="watermarkScalePct()"
+                  (input)="onWatermarkScaleInput($event)"
+                />
+                <span class="range-val">{{ t.exportWatermarkScaleValue(watermarkScale()) }}</span>
+              </div>
+            </div>
+          }
         </fieldset>
 
         <fieldset class="group">

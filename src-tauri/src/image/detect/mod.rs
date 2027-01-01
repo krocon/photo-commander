@@ -15,6 +15,7 @@ pub mod framing;
 pub mod quality;
 pub mod series_match;
 pub mod skin;
+pub mod subject;
 pub mod teeth_seed;
 pub mod wrinkles;
 
@@ -267,6 +268,18 @@ pub fn detect_portrait_masks_with_options(
             }
             MaskTarget::QuickPortrait => beauty::detect_quick_portrait_from_seed(img, pts, opts),
             MaskTarget::BeautySuite => beauty::detect_beauty_suite_from_seed(img, pts, opts),
+            MaskTarget::Subject => {
+                let res = subject::detect_subject_mask_from_seed(img, pts, false, opts.intensity);
+                (res.regions, res.suggested_ops)
+            }
+            MaskTarget::Background => {
+                let res = subject::detect_subject_mask_from_seed(img, pts, true, opts.intensity);
+                (res.regions, res.suggested_ops)
+            }
+            MaskTarget::PortraitBokeh => {
+                let res = subject::detect_portrait_bokeh_from_seed(img, pts, opts.intensity);
+                (res.regions, res.suggested_ops)
+            }
         };
         let suggested_op = suggested_ops.first().cloned();
         return Ok(DetectMasksResponse {
@@ -295,6 +308,9 @@ pub fn detect_portrait_masks_with_options(
             MaskTarget::DodgeBurn => beauty::detect_dodge_burn_auto(img, opts),
             MaskTarget::QuickPortrait => beauty::detect_quick_portrait_auto(img, opts),
             MaskTarget::BeautySuite => beauty::detect_beauty_suite_auto(img, opts),
+            MaskTarget::Subject => subject::detect_subject_mask_auto(img, false, opts.intensity),
+            MaskTarget::Background => subject::detect_subject_mask_auto(img, true, opts.intensity),
+            MaskTarget::PortraitBokeh => subject::detect_portrait_bokeh_auto(img, opts.intensity),
         }
     }
     #[cfg(not(feature = "face-detect"))]

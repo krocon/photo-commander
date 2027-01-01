@@ -53,4 +53,6 @@ export const SHELL_TEXTS_DE: Translation<ShellTextsEn> = {
   sharpestFilterLabel: 'Nach Augenschärfe sortieren',
   compareNeedTwo: 'Wähle mindestens 2 Fotos zum Vergleichen aus.',
   compareCapped: (max) => `Es werden die ersten ${num(max)} ausgewählten Fotos verglichen.`,
+  proofingFavoritesFilter: (count) => `Kunden-Favoriten (${num(count)})`,
+  proofingFavoritesFilterLabel: 'Nur von Kunden als Favorit markierte Fotos anzeigen',
 };

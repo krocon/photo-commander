@@ -18,6 +18,7 @@ const GEOMETRY_OPS = new Set<string>([
   'spotHeal',
   'lineHeal',
   'faceContour',
+  'portraitBokeh',
 ]);
 
 export function isGeometryOp(op: string): boolean {
@@ -119,6 +120,8 @@ export function opDisplaySummary(op: Pick<EditOpTemplate, 'op' | 'params'>): str
       const count = Array.isArray(faces) ? faces.length : 0;
       return EDITOR_TEXTS.contourFaceCount(count);
     }
+    case 'portraitBokeh':
+      return `${EDITOR_TEXTS.percentInt(num('blur'))} · ${EDITOR_TEXTS.evValue(num('bgExposure'))}`;
     case 'masked': {
       const shapes = (p['mask'] as { shapes?: unknown[] } | undefined)?.shapes;
       const count = Array.isArray(shapes) ? shapes.length : 0;

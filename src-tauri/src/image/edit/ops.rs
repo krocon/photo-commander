@@ -4,6 +4,9 @@
 //! `docs/schemas/sidecar-v1.schema.json`. Unknown operation names are preserved as
 //! [`TypedOp::Unknown`] for forward compatibility (`A50`) and skipped during rendering.
 
+pub use super::bokeh::{
+    BokehMatte, DEFAULT_BOKEH_EDGE_FEATHER, DEFAULT_BOKEH_RADIUS, PortraitBokehParams,
+};
 use super::color_grading::DEFAULT_COLOR_GRADING_BLENDING;
 pub use super::contour::{
     FaceContourAnchors, FaceContourFace, FaceContourSliders, MAX_CONTOUR_FACES,
@@ -445,6 +448,7 @@ pub enum TypedOp {
     FaceContour {
         faces: Vec<FaceContourFace>,
     },
+    PortraitBokeh(PortraitBokehParams),
     Masked {
         role: Option<MaskRole>,
         retouch_role: Option<String>,
@@ -499,6 +503,7 @@ impl TypedOp {
             Self::SkinSmooth { .. } => "skinSmooth",
             Self::WrinkleReduce { .. } => "wrinkleReduce",
             Self::FaceContour { .. } => "faceContour",
+            Self::PortraitBokeh(_) => "portraitBokeh",
             Self::Masked { .. } => "masked",
             Self::Unknown(raw) => &raw.op,
         }
@@ -515,6 +520,7 @@ impl TypedOp {
                 | Self::SpotHeal { .. }
                 | Self::LineHeal { .. }
                 | Self::FaceContour { .. }
+                | Self::PortraitBokeh(_)
         )
     }
 
@@ -773,6 +779,22 @@ impl TypedOp {
                     for (name, val) in face.sliders.named_values() {
                         check_range(&format!("{ctx}.sliders.{name}"), val, -100.0, 100.0)?;
                     }
+                }
+            }
+            Self::PortraitBokeh(p) => {
+                check_range("portraitBokeh.blur", p.blur, 0.0, 100.0)?;
+                check_range("portraitBokeh.radius", p.radius, 0.5, 8.0)?;
+                check_range("portraitBokeh.bgExposure", p.bg_exposure, -2.0, 1.0)?;
+                check_range("portraitBokeh.bgSaturation", p.bg_saturation, -100.0, 100.0)?;
+                check_range("portraitBokeh.edgeFeather", p.edge_feather, 0.0, 1.0)?;
+                if !(super::bokeh::MIN_MATTE_SIDE..=super::bokeh::MAX_MATTE_SIDE)
+                    .contains(&p.matte.w)
+                    || !(super::bokeh::MIN_MATTE_SIDE..=super::bokeh::MAX_MATTE_SIDE)
+                        .contains(&p.matte.h)
+                    || p.matte.alpha.len() != (p.matte.w as usize) * (p.matte.h as usize)
+                    || p.matte.alpha.len() > super::bokeh::MAX_MATTE_BYTES
+                {
+                    return Err(invalid("portraitBokeh.matte dimensions or payload invalid"));
                 }
             }
             Self::Masked {
@@ -1125,6 +1147,26 @@ impl TypedOp {
                     "params": { "faces": active }
                 })
             }
+            Self::PortraitBokeh(p) => {
+                if !p.is_active() {
+                    return None;
+                }
+                serde_json::json!({
+                    "op": "portraitBokeh",
+                    "params": {
+                        "blur": z(p.blur),
+                        "radius": z(p.radius),
+                        "bgExposure": z(p.bg_exposure),
+                        "bgSaturation": z(p.bg_saturation),
+                        "edgeFeather": z(p.edge_feather),
+                        "matte": {
+                            "w": p.matte.w,
+                            "h": p.matte.h,
+                            "alpha": p.matte.to_base64(),
+                        }
+                    }
+                })
+            }
             Self::Masked {
                 opacity,
                 invert,
@@ -1201,6 +1243,7 @@ pub fn is_known_op(name: &str) -> bool {
             | "skinSmooth"
             | "wrinkleReduce"
             | "faceContour"
+            | "portraitBokeh"
             | "masked"
     )
 }
@@ -1371,6 +1414,7 @@ pub fn parse_op(raw: &sidecar::EditOp) -> Result<ParsedOp, FsError> {
             )?,
         },
         "faceContour" => parse_face_contour_params(obj)?,
+        "portraitBokeh" => parse_portrait_bokeh_params(obj)?,
         "masked" => parse_masked_params(obj)?,
         _ => unreachable!("is_known_op matched all known operations"),
     };
@@ -1687,6 +1731,46 @@ fn parse_face_contour_params(obj: &Map<String, Value>) -> Result<TypedOp, FsErro
         });
     }
     Ok(TypedOp::FaceContour { faces })
+}
+
+fn parse_portrait_bokeh_params(obj: &Map<String, Value>) -> Result<TypedOp, FsError> {
+    let blur = opt_f32(obj, "portraitBokeh", "blur", 0.0)?;
+    let radius = opt_f32(obj, "portraitBokeh", "radius", DEFAULT_BOKEH_RADIUS)?;
+    let bg_exposure = opt_f32(obj, "portraitBokeh", "bgExposure", 0.0)?;
+    let bg_saturation = opt_f32(obj, "portraitBokeh", "bgSaturation", 0.0)?;
+    let edge_feather = opt_f32(
+        obj,
+        "portraitBokeh",
+        "edgeFeather",
+        DEFAULT_BOKEH_EDGE_FEATHER,
+    )?;
+    let m_obj = obj
+        .get("matte")
+        .and_then(Value::as_object)
+        .ok_or_else(|| invalid("portraitBokeh.matte must be an object"))?;
+    let w = m_obj
+        .get("w")
+        .and_then(Value::as_u64)
+        .and_then(|v| u32::try_from(v).ok())
+        .ok_or_else(|| invalid("portraitBokeh.matte.w must be an integer"))?;
+    let h = m_obj
+        .get("h")
+        .and_then(Value::as_u64)
+        .and_then(|v| u32::try_from(v).ok())
+        .ok_or_else(|| invalid("portraitBokeh.matte.h must be an integer"))?;
+    let alpha_b64 = m_obj
+        .get("alpha")
+        .and_then(Value::as_str)
+        .ok_or_else(|| invalid("portraitBokeh.matte.alpha must be a base64 string"))?;
+    let matte = BokehMatte::from_base64(w, h, alpha_b64).map_err(invalid)?;
+    Ok(TypedOp::PortraitBokeh(PortraitBokehParams {
+        blur,
+        radius,
+        bg_exposure,
+        bg_saturation,
+        edge_feather,
+        matte,
+    }))
 }
 
 fn opt_retouch_role(obj: &Map<String, Value>) -> Result<Option<String>, FsError> {

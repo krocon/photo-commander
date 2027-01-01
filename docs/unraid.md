@@ -44,6 +44,8 @@ table added by hand.
 | Photos (path) | `/photos` | – | the share with the photos, access mode **Read Only** |
 | Appdata (path) | `/config` | `/mnt/user/appdata/photo-commander` | settings and the cache (up to about 4 GB) |
 | Password | `PC_PASSWORD` | empty | if set, the browser asks for it (any user name) |
+| Writable sidecars (optional) | `PC_WRITABLE` | `false` | set to `true` (and switch **Photos** to **Read/Write**) to save JSON sidecars, variants and exports; original photo files remain strictly immutable |
+| Client proofing (optional) | `PC_PROOFING` | `false` | set to `true` together with `PC_PROOFING_PASSWORD` to expose the isolated `/proofing` client gallery (optional: `PC_PROOFING_WATERMARK`, `PC_PROOFING_ROOTS`) |
 | Allowed host names (advanced) | `PC_ALLOWED_HOSTS` | empty | only for a reverse proxy or a name with a dot, e.g. `photos.example.com,tower.fritz.box` |
 | PUID, PGID (advanced) | | `99`, `100` | user `nobody`, group `users`; must be able to read the photos |
 | UMASK (advanced) | | `022` | permissions of new files in appdata |
@@ -70,5 +72,13 @@ Commander.
   compared with the disk in the background.
 - **Update**: Docker tab → “Check for Updates”. Settings and cache stay in appdata.
 - **Backup**: `appdata/photo-commander` without `cache/`.
+- **Editing & variants on Unraid (`PC_WRITABLE=true`)**: To rate photos, edit sidecars or export into a subfolder from
+  the web UI, add `PC_WRITABLE=true` and change the **Photos** mount from *Read Only* to *Read/Write*. Photo Commander
+  still never modifies, renames or deletes original photo files (`A46`).
+- **Client proofing (`/proofing`)**: To let clients select favorites without giving them access to your main library or
+  originals, add `PC_PROOFING=true`, a separate `PC_PROOFING_PASSWORD`, optionally `PC_PROOFING_WATERMARK` and
+  `PC_PROOFING_ROOTS` (e.g. `/photos/Wedding-2026`). Client picks and comments are stored only in
+  `appdata/photo-commander/proofing/`, so your **Photos** share can stay **Read Only**. Expose `/proofing` outside your
+  LAN only via a reverse proxy with HTTPS ([`server.md`](server.md#client-proofing-pc_proofing)).
 - **The container does not start**: the reason is in the log (click the icon → “Logs”), see
   [`server.md`](server.md#if-something-does-not-work).

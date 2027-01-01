@@ -17,11 +17,12 @@ use crate::meta_hub::{MetaHub, MetaListener};
 use crate::model::{
     AnalyzeQualityRequest, AnalyzeQualityResponse, BatchOpMode, CacheKind, CacheUsage,
     CreatedVariant, DetectMasksRequest, DetectMasksResponse, EditOpTemplate, EditPreset,
-    ExportDestination, ExportRequest, ExportStarted, FolderListing, FolderNode,
+    ExportDestination, ExportProfile, ExportRequest, ExportStarted, FolderListing, FolderNode,
     HeadshotFramingItem, HeadshotFramingRequest, HeadshotFramingResult, ItemState, LibraryState,
     MaskTarget, OpenedFolder, PhotoEntry, PhotoInfo, PhotoQualityReport, PhotoSidecar,
     PhotoTagsPatch, PortraitProfileBatchResult, PortraitProfileRequest, PortraitStyle,
-    SeriesMatchRequest, SeriesMatchResult,
+    ProofingGalleryPicks, ProofingPick, SaveExportProfileRequest, SeriesMatchRequest,
+    SeriesMatchResult,
 };
 use crate::photo_file::PhotoFile;
 use crate::photo_registry::{PhotoRegistry, SiblingEntry};
@@ -499,6 +500,82 @@ impl AppCore {
         self.require_writable()?;
         let _one = lock(&self.settings_lock);
         presets::delete(&self.dirs.config, slug)
+    }
+
+    /// Lists built-in and user-saved export profiles from `<config>/export-profiles/` (`A87`).
+    pub fn list_export_profiles(&self) -> Vec<ExportProfile> {
+        let _one = lock(&self.settings_lock);
+        crate::export_profiles::list(&self.dirs.config)
+    }
+
+    /// Finds an export profile by slug (`A87`).
+    pub fn find_export_profile(&self, slug: &str) -> Option<ExportProfile> {
+        let _one = lock(&self.settings_lock);
+        crate::export_profiles::find(&self.dirs.config, slug)
+    }
+
+    /// Validates and atomically saves a custom export profile under `<config>/export-profiles/`
+    /// (`A38`, `A87`). Never touches photo folders.
+    pub fn save_export_profile(
+        &self,
+        request: SaveExportProfileRequest,
+    ) -> Result<ExportProfile, FsError> {
+        let _one = lock(&self.settings_lock);
+        crate::export_profiles::save(&self.dirs.config, request)
+    }
+
+    /// Deletes a user-saved export profile under `<config>/export-profiles/` (`A38`, `A87`).
+    pub fn delete_export_profile(&self, slug: &str) -> Result<(), FsError> {
+        let _one = lock(&self.settings_lock);
+        crate::export_profiles::delete(&self.dirs.config, slug)
+    }
+
+    /// Lists all client proofing pick galleries stored under `<config>/proofing/` (`A88`).
+    pub fn list_proofing_picks(&self) -> Vec<ProofingGalleryPicks> {
+        crate::proofing_store::list_all(&self.dirs.config)
+    }
+
+    /// Reads client proofing picks for one gallery (`A88`).
+    pub fn get_proofing_picks(&self, gallery_id: &str) -> Result<ProofingGalleryPicks, FsError> {
+        crate::proofing_store::get_gallery(&self.dirs.config, gallery_id)
+    }
+
+    /// Atomically updates one client proofing pick under `<config>/proofing/<galleryId>.json`
+    /// (`A38`, `A88`). Never touches photo roots.
+    pub fn set_proofing_pick(
+        &self,
+        gallery_id: &str,
+        photo_id: &str,
+        favorite: bool,
+        rating: u8,
+        comment: &str,
+    ) -> Result<ProofingPick, FsError> {
+        crate::proofing_store::set_pick(
+            &self.dirs.config,
+            gallery_id,
+            photo_id,
+            favorite,
+            rating,
+            comment,
+        )
+    }
+
+    /// Renders an EXIF-stripped sRGB preview (`<= 1600 px`) with active sidecar ops and optional
+    /// watermark for the isolated client proofing endpoints (`A88`).
+    pub fn render_proofing_preview(
+        &self,
+        path: &Path,
+        guard: &crate::folders::LinkGuard,
+        max_side: u32,
+        watermark_text: Option<&str>,
+    ) -> Result<Vec<u8>, FsError> {
+        export_writer::render_proofing_preview(
+            path,
+            guard,
+            self.exports.budget(),
+            max_side,
+            watermark_text,
+        )
     }
 
     /// Develops and exports 1 or N listed photos/variants (A46, A56, A57, E33).
@@ -2027,6 +2104,8 @@ mod tests {
             destination: dest,
             conflict,
             name_template: None,
+            output_sharpen: None,
+            watermark: None,
         };
 
         let err = ro

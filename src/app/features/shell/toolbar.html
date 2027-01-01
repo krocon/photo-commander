@@ -129,6 +129,19 @@
         <span>{{ t.sharpestFilter }}</span>
       </button>
     }
+    @if (photos.proofingFavoritesInFolderCount() > 0) {
+      <button
+        type="button"
+        class="btn quiet eye-chip"
+        [attr.aria-pressed]="photos.proofingFavoritesOnly()"
+        [attr.aria-label]="t.proofingFavoritesFilterLabel"
+        [title]="t.proofingFavoritesFilterLabel"
+        (click)="photos.toggleProofingFavoritesOnly()"
+      >
+        <app-icon name="heart" [size]="14" />
+        <span>{{ t.proofingFavoritesFilter(photos.proofingFavoritesInFolderCount()) }}</span>
+      </button>
+    }
     <button type="button" class="btn quiet" appAction="photos.compareSelected">
       <app-icon name="compare" />
     </button>

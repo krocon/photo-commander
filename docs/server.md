@@ -25,7 +25,7 @@ Then open `http://<server>:8080`. With Compose: [`docker/docker-compose.yml`](..
 | In the container | Content | Access |
 |---|---|---|
 | `/photos` | your photos; map further folders **below** it, e.g. `/photos/scans` | read-only (`:ro`) by default; mount read-write only when enabling `PC_WRITABLE=true` for JSON sidecars (original photos are never modified) |
-| `/config` | `settings.json` and, if you create it, `keymap.json` with your own shortcuts | writable; **map it**, or it is gone with the container |
+| `/config` | `settings.json`, optional `keymap.json`, `presets/`, `export-profiles/`, and (when enabled) `proofing/` | writable; **map it**, or it is gone with the container |
 | `/config/cache` | folder lists, thumbnails (up to 2 GB), scaled photos (up to 2 GB) | may be deleted at any time |
 
 - The container starts as root only to hand `/config` to the user `PUID:PGID`. Then it gives up root for good (`setpriv`, no
@@ -45,6 +45,11 @@ Then open `http://<server>:8080`. With Compose: [`docker/docker-compose.yml`](..
 | `PC_PASSWORD` | – | if set, the browser asks for it (any user name) |
 | `PC_ALLOWED_HOSTS` | – | further host names the server answers to, separated by commas, e.g. `photos.example.com`; `*` switches the check off |
 | `PC_WRITABLE` | `false` | allow writing JSON sidecars (`.photo-commander.json`, `<photo>.json`) under `/photos` (`true`/`false`/`1`/`0`); requires a writable mount for `/photos`. Original photos remain strictly immutable |
+| `PC_MCP_ENABLED` | `false` | expose the Streamable HTTP MCP endpoint on `POST /mcp` (`true`/`false`/`1`/`0`, see [`mcp.md`](mcp.md)) |
+| `PC_PROOFING` | `false` | enable the isolated client proofing gallery under `/proofing` (`true`/`false`/`1`/`0`). When `false`, `/proofing` and `/api/proofing/*` return `404` |
+| `PC_PROOFING_PASSWORD` | – | **required** whenever `PC_PROOFING=true` (fail-closed: container refuses to start if empty). Separate HTTP Basic Auth password for clients on `/proofing` |
+| `PC_PROOFING_WATERMARK` | – | optional watermark text (up to 80 chars, e.g. `PREVIEW · Studio`) rendered server-side onto proofing previews |
+| `PC_PROOFING_ROOTS` | `PC_PHOTOS_ROOTS` | optional `:`-separated subset of folders below `PC_PHOTOS_ROOTS` visible in client proofing |
 | `PC_PHOTOS_ROOTS` | `/photos` | the photo folders, several separated by `:` |
 | `PC_CONFIG_DIR` | `/config` | settings |
 | `PC_CACHE_DIR` | `/config/cache` | cache |
@@ -91,6 +96,37 @@ Manager:
 3. Give the container `PC_ALLOWED_HOSTS=photos.example.com` and `PC_PASSWORD`.
 
 The proxy must pass on the `Host` header. A sub-path (`https://example.com/photos/`) is not supported.
+
+### Client proofing (`PC_PROOFING`)
+
+When you want clients to pick favorites and leave short comments directly on your NAS without exposing your full photo
+library or editor, enable the isolated proofing mode:
+
+```bash
+docker run -d --name photo-commander -p 8080:8080 \
+  -e PUID=1000 -e PGID=1000 \
+  -e PC_PASSWORD="your-photographer-password" \
+  -e PC_PROOFING=true \
+  -e PC_PROOFING_PASSWORD="separate-client-password" \
+  -e PC_PROOFING_WATERMARK="PREVIEW · Studio" \
+  -e PC_PROOFING_ROOTS="/photos/Client-Shoot-2026" \
+  -v /path/to/photos:/photos:ro \
+  -v /path/to/appdata:/config \
+  ghcr.io/krocon/photo-commander:latest
+```
+
+Security guarantees (`A88`):
+
+- **Off by default**: with `PC_PROOFING=false`, `/proofing` and `/api/proofing/*` return `404`.
+- **Fail-closed password**: setting `PC_PROOFING=true` without `PC_PROOFING_PASSWORD` aborts startup.
+- **Strict credential & route isolation**: proofing uses a separate HTTP Basic Auth realm (`Photo Commander Proofing`)
+  and `PC_PROOFING_PASSWORD`. Client credentials are rejected (`401`/`403`) on `/api/*`, `/photo/*`, `/download/*`,
+  and `/mcp`.
+- **Preview-only & no originals**: clients only receive scaled previews (≤ 1600 px, EXIF stripped, optional
+  `PC_PROOFING_WATERMARK` burned in) — never original files, never the editor, and never file paths.
+- **Zero writes to `/photos`**: client favorites, star ratings and comments (≤ 500 chars) are stored atomically in
+  `/config/proofing/<galleryId>.json`. Your `/photos` share can remain mounted read-only (`:ro`), and you can filter by
+  client favorites directly in the main Photo Commander toolbar.
 
 ## Different in the browser
 

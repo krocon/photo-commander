@@ -119,8 +119,21 @@ export class PhotosStore {
   readonly minRating = signal<RatingFilter>(null);
   readonly colors = signal<ReadonlySet<ColorLabel>>(new Set());
   readonly rejectedFilter = signal<RejectedFilter>('all');
+  /** Client proofing favorites loaded from `<config>/proofing/*.json` (`A88`). */
+  readonly proofingFavorites = signal<ReadonlySet<string>>(new Set());
+  readonly proofingFavoritesOnly = signal(false);
   /** `sourceId`s whose variant stack is temporarily expanded while `grid.stackVariants` is on. */
   readonly expandedStacks = signal<ReadonlySet<string>>(new Set());
+
+  readonly proofingFavoritesInFolderCount = computed(() => {
+    const favs = this.proofingFavorites();
+    if (favs.size === 0) return 0;
+    let count = 0;
+    for (const p of this.all()) {
+      if (favs.has(p.sourceId) || favs.has(p.id)) count++;
+    }
+    return count;
+  });
 
   readonly tagFilter = computed<TagFilter>(() => ({
     minRating: this.minRating(),
@@ -133,13 +146,15 @@ export class PhotosStore {
       this.query().trim() !== '' ||
       this.format() !== 'all' ||
       this.hasTagFilter() ||
-      this.quality.openEyesOnly(),
+      this.quality.openEyesOnly() ||
+      this.proofingFavoritesOnly(),
   );
   readonly filterKey = computed(() => {
     const colors = [...this.colors()].sort().join(',');
     const eyes = this.quality.openEyesOnly() ? '1' : '0';
     const sharp = this.quality.sortBySharpness() ? '1' : '0';
-    return `${this.format()}|${this.minRating() ?? ''}|${colors}|${this.rejectedFilter()}|${eyes}|${sharp}|${this.query().trim()}`;
+    const pf = this.proofingFavoritesOnly() ? '1' : '0';
+    return `${this.format()}|${this.minRating() ?? ''}|${colors}|${this.rejectedFilter()}|${eyes}|${sharp}|${pf}|${this.query().trim()}`;
   });
 
   readonly sort = computed(() => this.settings.values()['library.sort']);
@@ -175,6 +190,8 @@ export class PhotosStore {
     const desc = this.sortDesc();
     const openEyesOnly = this.quality.openEyesOnly();
     const sortBySharpness = this.quality.sortBySharpness();
+    const proofingOnly = this.proofingFavoritesOnly();
+    const proofingFavs = proofingOnly ? this.proofingFavorites() : null;
     if (isTagFilterActive(tagFilter) || sort === 'rating') this.stateVersion();
     if (openEyesOnly || sortBySharpness) this.quality.reportsRead();
     let hits = filterPhotos(
@@ -184,6 +201,9 @@ export class PhotosStore {
       tagFilter,
       (id) => this.states.get(id)?.tags ?? EMPTY_TAGS,
     );
+    if (proofingFavs) {
+      hits = hits.filter((p) => proofingFavs.has(p.sourceId) || proofingFavs.has(p.id));
+    }
     if (openEyesOnly) {
       hits = hits.filter((p) => {
         const rep = this.quality.reportOf(p.id);
@@ -643,6 +663,7 @@ export class PhotosStore {
       if (listening.signal.aborted) return;
       this.opened.set(opened);
       this.phase.set('scanning');
+      void this.refreshProofingPicks();
       const waiting = early;
       early = null;
       for (const e of waiting) this.take(e);
@@ -693,6 +714,26 @@ export class PhotosStore {
     return this.currentPhoto() ?? photos.find((p) => p.id === last) ?? photos[0] ?? null;
   }
 
+  toggleProofingFavoritesOnly(): void {
+    this.proofingFavoritesOnly.update((v) => !v);
+  }
+
+  /** Reloads incoming client proofing favorites from `<config>/proofing/*.json` (`A88`). */
+  async refreshProofingPicks(): Promise<void> {
+    try {
+      const galleries = await this.sidecar.listProofingPicks();
+      const favs = new Set<string>();
+      for (const g of galleries) {
+        for (const [pid, pick] of Object.entries(g.picks)) {
+          if (pick.favorite) favs.add(pid);
+        }
+      }
+      this.proofingFavorites.set(favs);
+    } catch {
+      // ignore optional proofing picks load failure
+    }
+  }
+
   clearFilter(): void {
     // the cursor stays on the hit it is on
     const key = this.cursor();
@@ -702,6 +743,7 @@ export class PhotosStore {
     this.minRating.set(null);
     this.colors.set(new Set());
     this.rejectedFilter.set('all');
+    this.proofingFavoritesOnly.set(false);
     this.quality.clearFilters();
   }
 

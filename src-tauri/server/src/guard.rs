@@ -95,16 +95,32 @@ pub enum Kind {
     Page,
 }
 
+pub fn is_proofing_path(path: &str) -> bool {
+    path == "/proofing"
+        || path.starts_with("/proofing/")
+        || path.starts_with("/api/proofing/")
+        || path == "/api/proofing"
+}
+
 pub fn kind_of(method: &Method, path: &str) -> Kind {
     if path == "/api/health" && method != Method::POST {
         Kind::Page
     } else if path == "/mcp" {
         Kind::Mcp
+    } else if path.starts_with("/api/proofing/") && method == Method::GET {
+        Kind::Resource
     } else if path.starts_with("/api/") || path == "/api" {
         Kind::Command
-    } else if ["/thumb/", "/photo/", "/download/", "/export/"]
-        .iter()
-        .any(|p| path.starts_with(p))
+    } else if [
+        "/thumb/",
+        "/photo/",
+        "/download/",
+        "/export/",
+        "/proofing/thumb/",
+        "/proofing/preview/",
+    ]
+    .iter()
+    .any(|p| path.starts_with(p))
     {
         Kind::Resource
     } else {
@@ -233,6 +249,42 @@ pub async fn guard(State(server): State<Arc<Server>>, req: Request, next: Next) 
         );
     }
     let path = req.uri().path();
+    // Isolated client proofing surface (A88): 404 when disabled, separate Basic Auth realm when on.
+    if is_proofing_path(path) {
+        if !server.config.proofing {
+            return refuse(StatusCode::NOT_FOUND, "Not found.\n".into());
+        }
+        let Some(proofing_password) = server.config.proofing_password.as_deref() else {
+            return refuse(StatusCode::NOT_FOUND, "Not found.\n".into());
+        };
+        match check_password(req.headers(), proofing_password) {
+            Login::Ok => {}
+            login => {
+                if login == Login::Wrong {
+                    tokio::time::sleep(server.wrong_password_delay).await;
+                }
+                let mut response = refuse(
+                    StatusCode::UNAUTHORIZED,
+                    "Proofing password is needed.\n".into(),
+                );
+                response.headers_mut().insert(
+                    header::WWW_AUTHENTICATE,
+                    HeaderValue::from_static(
+                        "Basic realm=\"Photo Commander Proofing\", charset=\"UTF-8\"",
+                    ),
+                );
+                return response;
+            }
+        }
+        if !same_origin(kind_of(req.method(), path), req.headers(), &host) {
+            return refuse(
+                StatusCode::FORBIDDEN,
+                "This request does not come from Photo Commander's own pages.\n".into(),
+            );
+        }
+        return next.run(req).await;
+    }
+
     // the health check of the container has no password
     let open = path == "/api/health";
     if let Some(password) = server.config.password.as_deref().filter(|_| !open) {
@@ -251,6 +303,17 @@ pub async fn guard(State(server): State<Arc<Server>>, req: Request, next: Next) 
                 return response;
             }
         }
+    } else if !open
+        && server.config.proofing
+        && let Some(proofing_password) = server.config.proofing_password.as_deref()
+        && check_password(req.headers(), proofing_password) == Login::Ok
+    {
+        // Even if PC_PASSWORD is unset, a client authenticated with PC_PROOFING_PASSWORD must
+        // never reach the main photographer API, originals or editor (A88).
+        return refuse(
+            StatusCode::FORBIDDEN,
+            "Proofing credentials cannot access the main Photo Commander interface.\n".into(),
+        );
     }
     if !same_origin(kind_of(req.method(), path), req.headers(), &host) {
         return refuse(

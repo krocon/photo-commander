@@ -26,7 +26,7 @@ Dann `http://<server>:8080` öffnen. Mit Compose: [`docker/docker-compose.yml`](
 | Im Container | Inhalt | Zugriff |
 |---|---|---|
 | `/photos` | deine Fotos; weitere Ordner **darunter** einhängen, z. B. `/photos/scans` | standardmäßig nur lesend (`:ro`); schreibend nur einhängen, wenn `PC_WRITABLE=true` für JSON-Seitendateien aktiv ist (Originale bleiben immer unverändert) |
-| `/config` | `settings.json` und, wenn du sie anlegst, `keymap.json` mit eigenen Kürzeln | schreibend; **einhängen**, sonst ist alles mit dem Container weg |
+| `/config` | `settings.json`, optional `keymap.json`, `presets/`, `export-profiles/` und (falls aktiv) `proofing/` | schreibend; **einhängen**, sonst ist alles mit dem Container weg |
 | `/config/cache` | Ordnerlisten, Thumbnails (bis 2 GB), verkleinerte Fotos (bis 2 GB) | darf jederzeit gelöscht werden |
 
 - Der Container startet als root nur, um `/config` dem Benutzer `PUID:PGID` zu übergeben. Dann gibt er root endgültig ab
@@ -46,6 +46,11 @@ Dann `http://<server>:8080` öffnen. Mit Compose: [`docker/docker-compose.yml`](
 | `PC_PASSWORD` | – | wenn gesetzt, fragt der Browser danach (Benutzername beliebig) |
 | `PC_ALLOWED_HOSTS` | – | weitere Hostnamen, unter denen der Server antwortet, durch Komma getrennt, z. B. `photos.example.com`; `*` schaltet die Prüfung ab |
 | `PC_WRITABLE` | `false` | Schreiben von JSON-Seitendateien (`.photo-commander.json`, `<foto>.json`) unter `/photos` erlauben (`true`/`false`/`1`/`0`); erfordert schreibenden Mount für `/photos`. Originaldateien werden niemals verändert |
+| `PC_MCP_ENABLED` | `false` | Streamable-HTTP-MCP-Endpunkt unter `POST /mcp` aktivieren (`true`/`false`/`1`/`0`, siehe [`mcp-de.md`](mcp-de.md)) |
+| `PC_PROOFING` | `false` | isolierten Kunden-Proofing-Modus unter `/proofing` aktivieren (`true`/`false`/`1`/`0`). Bei `false` liefern `/proofing` und `/api/proofing/*` hart `404` |
+| `PC_PROOFING_PASSWORD` | – | **Pflicht**, sobald `PC_PROOFING=true` gesetzt ist (Fail Closed: Container startet sonst nicht). Eigenes HTTP-Basic-Auth-Passwort für Kunden unter `/proofing` |
+| `PC_PROOFING_WATERMARK` | – | optionaler Wasserzeichen-Text (bis 80 Zeichen, z. B. `VORSCHAU · Studio`), der serverseitig auf Proofing-Vorschauen eingebrannt wird |
+| `PC_PROOFING_ROOTS` | `PC_PHOTOS_ROOTS` | optionale `:`-getrennte Teilmenge von Ordnern unterhalb von `PC_PHOTOS_ROOTS`, die im Proofing sichtbar sind |
 | `PC_PHOTOS_ROOTS` | `/photos` | die Foto-Ordner, mehrere durch `:` getrennt |
 | `PC_CONFIG_DIR` | `/config` | Einstellungen |
 | `PC_CACHE_DIR` | `/config/cache` | Cache |
@@ -92,6 +97,37 @@ Manager:
 3. Dem Container `PC_ALLOWED_HOSTS=photos.example.com` und `PC_PASSWORD` geben.
 
 Der Proxy muss den `Host`-Header durchreichen. Ein Unterpfad (`https://example.com/photos/`) wird nicht unterstützt.
+
+### Kunden-Proofing (`PC_PROOFING`)
+
+Wenn Kunden direkt auf deinem NAS Favoriten auswählen und kurze Kommentare hinterlassen sollen, ohne Zugriff auf deine
+übrigen Ordner, Originale oder den Editor zu erhalten, aktiviere den isolierten Proofing-Modus:
+
+```bash
+docker run -d --name photo-commander -p 8080:8080 \
+  -e PUID=1000 -e PGID=1000 \
+  -e PC_PASSWORD="dein-fotografen-passwort" \
+  -e PC_PROOFING=true \
+  -e PC_PROOFING_PASSWORD="separates-kunden-passwort" \
+  -e PC_PROOFING_WATERMARK="VORSCHAU · Studio" \
+  -e PC_PROOFING_ROOTS="/photos/Kundenshooting-2026" \
+  -v /pfad/zu/fotos:/photos:ro \
+  -v /pfad/zu/appdata:/config \
+  ghcr.io/krocon/photo-commander:latest
+```
+
+Sicherheitsgarantien (`A88`):
+
+- **Standardmäßig aus**: Bei `PC_PROOFING=false` antworten `/proofing` und `/api/proofing/*` mit `404`.
+- **Pflicht-Passwort (Fail Closed)**: `PC_PROOFING=true` ohne `PC_PROOFING_PASSWORD` bricht den Start sofort ab.
+- **Strikte Trennung von Zugängen und Routen**: Proofing nutzt einen eigenen Basic-Auth-Realm (`Photo Commander Proofing`)
+  und `PC_PROOFING_PASSWORD`. Kunden-Zugangsdaten werden auf `/api/*`, `/photo/*`, `/download/*` und `/mcp` mit
+  `401`/`403` abgewiesen.
+- **Nur Vorschauen, keine Originale**: Kunden erhalten ausschließlich skalierte Vorschauen (≤ 1 600 px, ohne EXIF,
+  optional mit eingebranntem `PC_PROOFING_WATERMARK`) – keine Originaldateien, kein Editor, keine Dateipfade.
+- **Kein Schreiben in `/photos`**: Favoriten, Bewertungen und Kommentare (≤ 500 Zeichen) landen ausschließlich atomar in
+  `/config/proofing/<galleryId>.json`. Der Share `/photos` kann dauerhaft schreibgeschützt (`:ro`) bleiben; die
+  eingegangenen Kunden-Favoriten lassen sich in der normalen Photo-Commander-Leiste direkt als Filter anzeigen.
 
 ## Im Browser anders
 

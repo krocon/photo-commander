@@ -118,6 +118,10 @@ impl ExportHub {
         self.active.load(Ordering::SeqCst) == 0
     }
 
+    pub fn budget(&self) -> &Budget {
+        &self.budget
+    }
+
     /// Cleans leftover temp export files on startup.
     pub fn tidy_up(&self) {
         self.purge_expired();
@@ -607,6 +611,14 @@ pub fn validate_request_params(req: &ExportRequest) -> Result<(), FsError> {
     if let Some(tpl) = req.name_template.as_deref() {
         export_writer::validate_name_template(tpl)?;
     }
+    if let Some(s) = req.output_sharpen
+        && (!s.is_finite() || !(0.0..=100.0).contains(&s))
+    {
+        return Err(bad("export outputSharpen must be finite in 0..=100"));
+    }
+    if let Some(wm) = req.watermark.as_ref() {
+        let _ = crate::image::watermark::validate_watermark(wm)?;
+    }
     Ok(())
 }
 
@@ -742,6 +754,8 @@ mod tests {
                 destination: ExportDestination::Download,
                 conflict: ConflictPolicy::Unique,
                 name_template: None,
+                output_sharpen: None,
+                watermark: None,
             },
             entries: entries.clone(),
             protected,
@@ -779,6 +793,8 @@ mod tests {
                 destination: ExportDestination::Subfolder { name: "out".into() },
                 conflict: ConflictPolicy::Unique,
                 name_template: None,
+                output_sharpen: None,
+                watermark: None,
             },
             entries,
             protected: protected2,
@@ -825,6 +841,8 @@ mod tests {
                 destination: ExportDestination::Download,
                 conflict: ConflictPolicy::Unique,
                 name_template: None,
+                output_sharpen: None,
+                watermark: None,
             },
             entries: vec![entries[0].clone()],
             protected: ProtectedOriginals::from_paths([&entries[0].path]),
@@ -877,6 +895,8 @@ mod tests {
                 destination: ExportDestination::Download,
                 conflict: ConflictPolicy::Unique,
                 name_template: None,
+                output_sharpen: None,
+                watermark: None,
             },
             entries: entries.clone(),
             protected: ProtectedOriginals::from_paths(entries.iter().map(|e| &e.path)),
@@ -929,6 +949,8 @@ mod tests {
                 destination: ExportDestination::Download,
                 conflict: ConflictPolicy::Unique,
                 name_template: None,
+                output_sharpen: None,
+                watermark: None,
             },
             entries: vec![entries[0].clone()],
             protected: ProtectedOriginals::from_paths([&entries[0].path]),

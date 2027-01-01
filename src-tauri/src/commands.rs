@@ -19,9 +19,10 @@ use crate::listener::Listener;
 use crate::model::{
     AnalyzeQualityRequest, AnalyzeQualityResponse, AppInfo, BatchOpMode, CacheKind, CacheUsage,
     CreatedVariant, DetectMasksRequest, DetectMasksResponse, EditOpTemplate, EditPreset,
-    ExportEvent, ExportRequest, ExportStarted, FolderListing, HeadshotFramingRequest,
-    HeadshotFramingResult, ItemState, LibraryState, MetaEvent, OpenedFolder, PhotoInfo,
-    PhotoSidecar, PhotoTagsPatch, PortraitProfileBatchResult, PortraitProfileRequest, ScanEvent,
+    ExportEvent, ExportProfile, ExportRequest, ExportStarted, FolderListing,
+    HeadshotFramingRequest, HeadshotFramingResult, ItemState, LibraryState, MetaEvent,
+    OpenedFolder, PhotoInfo, PhotoSidecar, PhotoTagsPatch, PortraitProfileBatchResult,
+    PortraitProfileRequest, ProofingGalleryPicks, SaveExportProfileRequest, ScanEvent,
     SeriesMatchRequest, SeriesMatchResult,
 };
 use crate::paths;
@@ -363,6 +364,33 @@ pub async fn delete_preset(app: AppHandle, slug: String) -> Result<(), FsError> 
     blocking(move || core(&app)?.delete_preset(&slug)).await
 }
 
+/// Lists built-in and saved export profiles (`A87`).
+#[tauri::command]
+pub async fn list_export_profiles(app: AppHandle) -> Result<Vec<ExportProfile>, FsError> {
+    blocking(move || Ok(core(&app)?.list_export_profiles())).await
+}
+
+/// Saves a custom export profile under `<config>/export-profiles/` (`A38`, `A87`).
+#[tauri::command]
+pub async fn save_export_profile(
+    app: AppHandle,
+    request: SaveExportProfileRequest,
+) -> Result<ExportProfile, FsError> {
+    blocking(move || core(&app)?.save_export_profile(request)).await
+}
+
+/// Deletes a user-saved export profile by slug (`A38`, `A87`).
+#[tauri::command]
+pub async fn delete_export_profile(app: AppHandle, slug: String) -> Result<(), FsError> {
+    blocking(move || core(&app)?.delete_export_profile(&slug)).await
+}
+
+/// Lists all client proofing picks stored under `<config>/proofing/` (`A88`).
+#[tauri::command]
+pub async fn list_proofing_picks(app: AppHandle) -> Result<Vec<ProofingGalleryPicks>, FsError> {
+    blocking(move || Ok(core(&app)?.list_proofing_picks())).await
+}
+
 /// Native folder picker for choosing a desktop export destination (E33).
 #[tauri::command]
 pub async fn pick_export_folder(
@@ -596,6 +624,6 @@ mod command_rules {
                 count += 1;
             }
         }
-        assert_eq!(count, 40);
+        assert_eq!(count, 44);
     }
 }

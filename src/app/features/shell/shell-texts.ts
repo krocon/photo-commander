@@ -57,6 +57,8 @@ const EN = {
   sharpestFilterLabel: 'Sort by eye sharpness',
   compareNeedTwo: 'Select at least 2 photos to compare.',
   compareCapped: (max: number) => `Comparing the first ${num(max)} selected photos.`,
+  proofingFavoritesFilter: (count: number) => `Client favorites (${num(count)})`,
+  proofingFavoritesFilterLabel: 'Show only photos marked as favorite by clients',
 } as const;
 
 export type ShellTextsEn = typeof EN;

@@ -699,6 +699,18 @@ pub fn render_photo(
     if !is_alive() {
         return Ok(None);
     }
+    if let Some(amount) = req.output_sharpen
+        && amount > 0.0
+    {
+        img = edit::sharpen::sharpen(img, amount, 1.0);
+    }
+    if let Some(ref wm) = req.watermark {
+        crate::image::watermark::apply_watermark(&mut img, wm);
+    }
+
+    if !is_alive() {
+        return Ok(None);
+    }
 
     let width = img.width;
     let height = img.height;
@@ -714,6 +726,64 @@ pub fn render_photo(
         width,
         height,
     }))
+}
+
+/// Renders an EXIF-stripped sRGB JPEG preview (`<= 1600 px`) with active non-destructive edits
+/// and optional studio watermark burned in for the isolated client proofing view (`A88`).
+pub fn render_proofing_preview(
+    path: &Path,
+    guard: &LinkGuard,
+    budget: &Budget,
+    max_side: u32,
+    watermark_text: Option<&str>,
+) -> Result<Vec<u8>, FsError> {
+    let clamped_side = max_side.clamp(128, 1600);
+    let sidecar = sidecar_store::get_sidecar(path, None, guard)?;
+    let parsed_ops = edit::ops::parse_ops(&sidecar.ops)?;
+    let active_ops = edit::ops::active_known_ops(&parsed_ops);
+
+    let photo = PhotoFile::open(path, guard)?;
+    let source = Source::read(&photo)?;
+    let alive = || true;
+    let Some(mut img) = decode_full_working(&photo, source, budget, &alive)? else {
+        return Err(FsError::new(
+            FsErrorCode::Io,
+            "proofing preview cancelled",
+            None,
+        ));
+    };
+    if !active_ops.is_empty() {
+        let _lease = budget.take(img.memory_bytes());
+        img = edit::apply_ops(img, &active_ops, RenderQuality::Fast);
+    }
+    img = edit::geometry::scale(img, clamped_side);
+    if let Some(text) = watermark_text.map(str::trim).filter(|t| !t.is_empty()) {
+        crate::image::watermark::apply_watermark(
+            &mut img,
+            &crate::model::WatermarkSpec {
+                text: text.to_owned(),
+                position: crate::model::WatermarkPosition::Tiled,
+                opacity: 65.0,
+                scale: 1.0,
+            },
+        );
+    }
+    let req = ExportRequest {
+        scan_id: String::new(),
+        photo_ids: Vec::new(),
+        format: ExportFormat::Jpeg,
+        quality: 84,
+        bit_depth: None,
+        max_side: Some(clamped_side),
+        color_space: ExportColorSpace::Srgb,
+        keep_exif: false,
+        destination: ExportDestination::Download,
+        conflict: ConflictPolicy::Unique,
+        name_template: None,
+        output_sharpen: None,
+        watermark: None,
+    };
+    encode_working(img, &req, None)
 }
 
 fn decode_full_working(
@@ -1541,6 +1611,8 @@ mod tests {
             },
             conflict: ConflictPolicy::Unique,
             name_template: None,
+            output_sharpen: None,
+            watermark: None,
         }
     }
 

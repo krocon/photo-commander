@@ -113,6 +113,18 @@ legend {
   gap: var(--space-2);
 }
 
+.profile-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+
+  .input {
+    flex: 1 1 10rem;
+    min-width: 0;
+  }
+}
+
 .custom-size {
   display: flex;
   flex-wrap: wrap;

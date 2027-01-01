@@ -1,0 +1,225 @@
+<div class="proofing-shell">
+  <header class="proofing-header">
+    <div class="header-brand">
+      <h1 class="brand-title">{{ t.title }}</h1>
+      @if (watermarked()) {
+        <span class="badge">{{ t.watermarkedBadge }}</span>
+      }
+    </div>
+
+    <div class="header-controls">
+      @if (galleries().length > 1) {
+        <div class="gallery-picker">
+          <label for="pc-proofing-gallery" class="visually-hidden">{{ t.galleryLabel }}</label>
+          <select
+            id="pc-proofing-gallery"
+            name="gallery"
+            class="input"
+            [value]="activeGalleryId() ?? ''"
+            (change)="onGalleryChange($event)"
+          >
+            @for (g of galleries(); track g.id) {
+              <option [value]="g.id">{{ g.name }} ({{ g.photoCount }})</option>
+            }
+          </select>
+        </div>
+      }
+
+      <div class="filter-group" role="group" [attr.aria-label]="t.filterFavorites">
+        <button
+          type="button"
+          class="btn quiet"
+          [class.active]="!favoritesOnly()"
+          [attr.aria-pressed]="!favoritesOnly()"
+          (click)="favoritesOnly.set(false)"
+        >
+          {{ t.filterAll }}
+        </button>
+        <button
+          type="button"
+          class="btn quiet"
+          [class.active]="favoritesOnly()"
+          [attr.aria-pressed]="favoritesOnly()"
+          (click)="favoritesOnly.set(true)"
+        >
+          <app-icon name="heart" [size]="15" />
+          <span>{{ t.filterFavorites }}</span>
+        </button>
+      </div>
+
+      <p class="fav-counter" role="status" aria-live="polite">
+        {{ t.favoritesCounter(favoriteCount()) }}
+      </p>
+
+      <div class="util-btns">
+        <button
+          type="button"
+          class="btn quiet"
+          [attr.aria-label]="t.toggleLanguage"
+          [title]="t.toggleLanguage"
+          (click)="toggleLanguage()"
+        >
+          {{ lang() === 'de' ? 'EN' : 'DE' }}
+        </button>
+        <button
+          type="button"
+          class="btn quiet"
+          [attr.aria-label]="t.toggleTheme"
+          [title]="t.toggleTheme"
+          (click)="toggleTheme()"
+        >
+          <app-icon [name]="theme() === 'dark' ? 'sun' : 'moon'" [size]="16" />
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="proofing-main">
+    @if (loading()) {
+      <p class="status-msg" role="status">{{ t.loading }}</p>
+    } @else if (error(); as err) {
+      <p class="status-msg error" role="alert">{{ err }}</p>
+    } @else if (galleries().length === 0) {
+      <p class="status-msg">{{ t.emptyGalleries }}</p>
+    } @else if (visiblePhotos().length === 0) {
+      <p class="status-msg">{{ t.emptyPhotos }}</p>
+    } @else {
+      <div class="photo-grid">
+        @for (photo of visiblePhotos(); track photo.id) {
+          <article class="photo-card" [class.is-fav]="photo.pick.favorite">
+            <button
+              type="button"
+              class="thumb-btn"
+              [attr.aria-label]="t.openPreview(photo.name)"
+              (click)="openLoupe(photo)"
+            >
+              <img class="thumb-img" [src]="photo.thumbUrl" [alt]="photo.name" loading="lazy" />
+            </button>
+
+            <div class="card-bar">
+              <span class="photo-name" [title]="photo.name">{{ photo.name }}</span>
+              <div class="card-actions">
+                @if (photo.pick.comment) {
+                  <span
+                    class="note-dot"
+                    [attr.aria-label]="t.hasCommentLabel"
+                    [title]="photo.pick.comment"
+                    aria-hidden="false"
+                  ></span>
+                }
+                <button
+                  type="button"
+                  class="heart-btn"
+                  [class.active]="photo.pick.favorite"
+                  [attr.aria-pressed]="photo.pick.favorite"
+                  [attr.aria-label]="photo.pick.favorite ? t.favoriteRemove : t.favoriteAdd"
+                  (click)="toggleFavorite(photo, $event)"
+                >
+                  <app-icon name="heart" [size]="18" />
+                </button>
+              </div>
+            </div>
+          </article>
+        }
+      </div>
+    }
+  </main>
+
+  @if (openPhoto(); as current) {
+    <div class="loupe-backdrop" role="dialog" aria-modal="true" [attr.aria-label]="current.name">
+      <div class="loupe-bar">
+        <span class="loupe-name">{{ current.name }}</span>
+        <button
+          type="button"
+          class="btn quiet loupe-close"
+          [attr.aria-label]="t.closePreview"
+          (click)="closeLoupe()"
+        >
+          <app-icon name="close" [size]="18" />
+        </button>
+      </div>
+
+      <div class="loupe-body">
+        <div class="loupe-stage">
+          <button
+            type="button"
+            class="nav-btn prev"
+            [attr.aria-label]="t.prevPhoto"
+            (click)="stepLoupe(-1)"
+          >
+            <app-icon name="back" [size]="20" />
+          </button>
+          <img class="preview-img" [src]="current.previewUrl" [alt]="current.name" />
+          <button
+            type="button"
+            class="nav-btn next"
+            [attr.aria-label]="t.nextPhoto"
+            (click)="stepLoupe(1)"
+          >
+            <app-icon name="forward" [size]="20" />
+          </button>
+        </div>
+
+        <aside class="loupe-panel">
+          <div class="pick-row">
+            <button
+              type="button"
+              class="btn fav-toggle"
+              [class.primary]="current.pick.favorite"
+              [attr.aria-pressed]="current.pick.favorite"
+              (click)="toggleFavorite(current)"
+            >
+              <app-icon name="heart" [size]="16" />
+              <span>{{ current.pick.favorite ? t.favoriteRemove : t.favoriteAdd }}</span>
+            </button>
+          </div>
+
+          <fieldset class="rating-group">
+            <legend>{{ t.ratingLabel }}</legend>
+            <div class="star-row">
+              @for (n of stars; track n) {
+                <button
+                  type="button"
+                  class="star-btn"
+                  [class.filled]="current.pick.rating >= n"
+                  [attr.aria-pressed]="current.pick.rating >= n"
+                  [attr.aria-label]="t.ratingStar(n)"
+                  (click)="setRating(current, n)"
+                >
+                  <app-icon name="star" [size]="18" />
+                </button>
+              }
+            </div>
+          </fieldset>
+
+          <form class="comment-form" (submit)="saveComment($event)">
+            <div class="comment-head">
+              <label for="pc-proofing-comment">{{ t.commentLabel }}</label>
+              <span class="counter">{{ t.commentCounter(commentDraft().length, maxComment) }}</span>
+            </div>
+            <textarea
+              id="pc-proofing-comment"
+              name="comment"
+              class="input comment-input"
+              rows="4"
+              [attr.maxlength]="maxComment"
+              [placeholder]="t.commentPlaceholder"
+              [value]="commentDraft()"
+              (input)="onCommentInput($event)"
+            ></textarea>
+            <div class="comment-actions">
+              <button type="submit" class="btn primary" [disabled]="saveStatus() === 'saving'">
+                {{ saveStatus() === 'saving' ? t.saving : t.saveNote }}
+              </button>
+              @if (saveStatus() === 'saved') {
+                <span class="save-msg" role="status" aria-live="polite">{{ t.saved }}</span>
+              } @else if (saveStatus() === 'error') {
+                <span class="save-msg error" role="alert">{{ t.saveError }}</span>
+              }
+            </div>
+          </form>
+        </aside>
+      </div>
+    </div>
+  }
+</div>

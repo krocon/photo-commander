@@ -317,4 +317,54 @@ describe('ExportDialog', () => {
     expect(link.getAttribute('href')).toBe('export/tok-test-123');
     expect(link.textContent?.trim()).toBe('Download again');
   });
+
+  it('applies built-in export profiles, saves/deletes custom profiles, and sends outputSharpen & watermark', async () => {
+    const { api, el, fixture } = await setup({ host: 'desktop' });
+    await tick();
+    fixture.detectChanges();
+
+    // Built-in Client Preview profile populates size 1600, JPEG 82, outputSharpen 20 & watermark
+    const select = el.querySelector<HTMLSelectElement>('#pc-export-profile')!;
+    select.value = 'client-preview';
+    select.dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+
+    expect(el.querySelector<HTMLInputElement>('#pc-export-quality')!.value).toBe('82');
+    expect(el.querySelector<HTMLInputElement>('#pc-export-sharpen')!.value).toBe('20');
+    expect(el.querySelector<HTMLInputElement>('#pc-export-wm-enable')!.checked).toBe(true);
+    expect(el.querySelector<HTMLInputElement>('#pc-export-wm-text')!.value).toBe('PREVIEW');
+
+    // Customize watermark text + tiled position and save as custom profile
+    const wmText = el.querySelector<HTMLInputElement>('#pc-export-wm-text')!;
+    wmText.value = '© Studio Test';
+    wmText.dispatchEvent(new Event('input'));
+    el.querySelector<HTMLInputElement>('#pc-export-wm-pos-tiled')!.click();
+    fixture.detectChanges();
+
+    const nameInput = el.querySelector<HTMLInputElement>('#pc-export-profile-name')!;
+    nameInput.value = 'Studio Proof';
+    nameInput.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+
+    const saveBtn = Array.from(
+      el.querySelectorAll<HTMLButtonElement>('button[type="button"]'),
+    ).find((b) => b.textContent?.trim() === 'Save profile')!;
+    saveBtn.click();
+    await tick();
+    fixture.detectChanges();
+
+    expect(api.sidecar.exportProfiles.some((p) => p.slug === 'studio-proof')).toBe(true);
+
+    // Submit export -> sends outputSharpen + watermark
+    el.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true }));
+    await tick();
+    const req = api.sidecar.exportRuns[0].request;
+    expect(req.outputSharpen).toBe(20);
+    expect(req.watermark).toEqual({
+      text: '© Studio Test',
+      position: 'tiled',
+      opacity: 60,
+      scale: 1,
+    });
+  });
 });

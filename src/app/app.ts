@@ -30,6 +30,7 @@ import { MenuBar } from './features/menus/menu-bar';
 import { MenuService } from './features/menus/menu.service';
 import { DeleteVariantDialog } from './features/photos/delete-variant-dialog';
 import { RenameVariantDialog } from './features/photos/rename-variant-dialog';
+import { ProofingView } from './features/proofing/proofing-view';
 import { ImportDialog } from './features/settings/import-dialog';
 import { SettingsDialog } from './features/settings/settings-dialog';
 import { LayoutStore } from './features/shell/layout.store';
@@ -72,6 +73,7 @@ const WHILE_VIEWING = new Set([
     Notices,
     PhotoGrid,
     PresetsDialog,
+    ProofingView,
     RenameVariantDialog,
     SettingsDialog,
     ShortcutsDialog,
@@ -97,11 +99,18 @@ export class App {
   protected readonly t = SHELL_TEXTS;
   /** Windows and Linux desktop; macOS has the native menu bar, a browser its own. */
   protected readonly htmlMenu = inject(MenuService).htmlBar;
+  /** True when opened at the isolated Unraid client proofing URL (`/proofing`, `A88`). */
+  protected readonly proofingMode: boolean;
 
   private readonly actions = inject(ActionService);
   private readonly grid = viewChild(PhotoGrid);
 
   constructor() {
+    const doc = inject(DOCUMENT);
+    const pathname = doc.defaultView?.location?.pathname ?? '/';
+    this.proofingMode = pathname === '/proofing' || pathname.startsWith('/proofing/');
+    if (this.proofingMode) return;
+
     const library = inject(LibraryStore);
     const settings = inject(SettingsStore);
     // the folder of the last session is a setting

@@ -936,6 +936,7 @@ function makePointOp(op: EditOp): PointFn | 'spatial' | null {
     case 'skinSmooth':
     case 'wrinkleReduce':
     case 'faceContour':
+    case 'portraitBokeh':
     case 'masked':
       return 'spatial';
     default:
@@ -1368,6 +1369,7 @@ export function parseMaskSpec(params: Record<string, unknown>): ParsedMaskSpec |
       sub.op !== 'spotHeal' &&
       sub.op !== 'lineHeal' &&
       sub.op !== 'faceContour' &&
+      sub.op !== 'portraitBokeh' &&
       sub.op !== 'masked',
   );
 
@@ -3070,6 +3072,307 @@ function applyFaceContour(
   return img;
 }
 
+export const BOKEH_REF_SIDE = 2000;
+export const BOKEH_MIN_SIGMA = 0.6;
+export const BOKEH_MAX_SIGMA = 24.0;
+export const BOKEH_RADIUS_MULT = 2.5;
+export const MAX_BOKEH_HALF = 60;
+export const MIN_MATTE_SIDE = 16;
+export const MAX_MATTE_SIDE = 64;
+export const MAX_MATTE_BYTES = 4096;
+export const DEFAULT_BOKEH_RADIUS = 3.0;
+export const DEFAULT_BOKEH_EDGE_FEATHER = 0.35;
+
+export interface ParsedPortraitBokeh {
+  readonly blur: number;
+  readonly radius: number;
+  readonly bgExposure: number;
+  readonly bgSaturation: number;
+  readonly edgeFeather: number;
+  readonly matteW: number;
+  readonly matteH: number;
+  readonly matteAlpha: Uint8Array;
+  readonly matteKey: string;
+}
+
+export function bokehSigma(radius: number, width: number, height: number): number {
+  const longSide = Math.max(width, height);
+  return clamp(radius * 2.5 * (longSide / BOKEH_REF_SIDE), BOKEH_MIN_SIGMA, BOKEH_MAX_SIGMA);
+}
+
+export function bokehHalfWidth(sigma: number): number {
+  return clamp(Math.ceil(sigma * BOKEH_RADIUS_MULT), 1, MAX_BOKEH_HALF);
+}
+
+export function shapeMatteAlpha(raw: number, edgeFeather: number): number {
+  const half = 0.02 + 0.48 * clamp(edgeFeather, 0, 1);
+  return smoothstep(0.5 - half, 0.5 + half, clamp(raw, 0, 1));
+}
+
+function decodeBase64Bytes(encoded: string): Uint8Array | null {
+  const trimmed = encoded.trim();
+  if (trimmed.length === 0 || trimmed.length % 4 !== 0) return null;
+  const decodeChar = (c: number): number => {
+    if (c >= 65 && c <= 90) return c - 65;
+    if (c >= 97 && c <= 122) return c - 97 + 26;
+    if (c >= 48 && c <= 57) return c - 48 + 52;
+    if (c === 43) return 62;
+    if (c === 47) return 63;
+    return -1;
+  };
+  let pad = 0;
+  if (trimmed.endsWith('==')) pad = 2;
+  else if (trimmed.endsWith('=')) pad = 1;
+  const out = new Uint8Array((trimmed.length / 4) * 3 - pad);
+  let oi = 0;
+  for (let i = 0; i < trimmed.length; i += 4) {
+    const isLast = i + 4 === trimmed.length;
+    const v0 = decodeChar(trimmed.charCodeAt(i));
+    const v1 = decodeChar(trimmed.charCodeAt(i + 1));
+    if (v0 < 0 || v1 < 0) return null;
+    const c2 = trimmed.charCodeAt(i + 2);
+    const c3 = trimmed.charCodeAt(i + 3);
+    if (c2 === 61 && c3 === 61 && isLast) {
+      out[oi++] = (v0 << 2) | (v1 >> 4);
+    } else if (c3 === 61 && isLast) {
+      const v2 = decodeChar(c2);
+      if (v2 < 0) return null;
+      out[oi++] = (v0 << 2) | (v1 >> 4);
+      out[oi++] = ((v1 << 4) | (v2 >> 2)) & 0xff;
+    } else {
+      const v2 = decodeChar(c2);
+      const v3 = decodeChar(c3);
+      if (v2 < 0 || v3 < 0) return null;
+      out[oi++] = (v0 << 2) | (v1 >> 4);
+      out[oi++] = ((v1 << 4) | (v2 >> 2)) & 0xff;
+      out[oi++] = ((v2 << 6) | v3) & 0xff;
+    }
+  }
+  return out;
+}
+
+export function parsePortraitBokeh(params: Record<string, unknown>): ParsedPortraitBokeh | null {
+  const blur = clamp(num(params, 'blur', 0), 0, 100);
+  const radius = clamp(num(params, 'radius', DEFAULT_BOKEH_RADIUS), 0.5, 8.0);
+  const bgExposure = clamp(num(params, 'bgExposure', 0), -2.0, 1.0);
+  const bgSaturation = clamp(num(params, 'bgSaturation', 0), -100.0, 100.0);
+  const edgeFeather = clamp(num(params, 'edgeFeather', DEFAULT_BOKEH_EDGE_FEATHER), 0, 1);
+  if (blur <= 0 && Math.abs(bgExposure) <= 1e-4 && Math.abs(bgSaturation) <= 1e-4) {
+    return null;
+  }
+  const matte = params['matte'];
+  if (!matte || typeof matte !== 'object') return null;
+  const mObj = matte as Record<string, unknown>;
+  const mw = Math.round(num(mObj, 'w', 0));
+  const mh = Math.round(num(mObj, 'h', 0));
+  const alphaStr = typeof mObj['alpha'] === 'string' ? mObj['alpha'] : '';
+  if (
+    mw < MIN_MATTE_SIDE ||
+    mw > MAX_MATTE_SIDE ||
+    mh < MIN_MATTE_SIDE ||
+    mh > MAX_MATTE_SIDE ||
+    mw * mh > MAX_MATTE_BYTES
+  ) {
+    return null;
+  }
+  const bytes = decodeBase64Bytes(alphaStr);
+  if (!bytes || bytes.length !== mw * mh) return null;
+  return {
+    blur,
+    radius,
+    bgExposure,
+    bgSaturation,
+    edgeFeather,
+    matteW: mw,
+    matteH: mh,
+    matteAlpha: bytes,
+    matteKey: `${mw}x${mh}:${alphaStr}`,
+  };
+}
+
+function sampleMatteRaw(alpha: Uint8Array, mw: number, mh: number, u: number, v: number): number {
+  const fx = clamp(u * mw - 0.5, 0, mw - 1);
+  const fy = clamp(v * mh - 0.5, 0, mh - 1);
+  const x0 = Math.floor(fx);
+  const y0 = Math.floor(fy);
+  const x1 = Math.min(x0 + 1, mw - 1);
+  const y1 = Math.min(y0 + 1, mh - 1);
+  const tx = fx - x0;
+  const ty = fy - y0;
+  const a00 = alpha[y0 * mw + x0] / 255;
+  const a10 = alpha[y0 * mw + x1] / 255;
+  const a01 = alpha[y1 * mw + x0] / 255;
+  const a11 = alpha[y1 * mw + x1] / 255;
+  const top = a00 + (a10 - a00) * tx;
+  const bot = a01 + (a11 - a01) * tx;
+  return top + (bot - top) * ty;
+}
+
+function applyBgGrade(
+  r: number,
+  g: number,
+  b: number,
+  expMult: number,
+  satFactor: number,
+): [number, number, number] {
+  const er = r * expMult;
+  const eg = g * expMult;
+  const eb = b * expMult;
+  const y = LUMA_R * er + LUMA_G * eg + LUMA_B * eb;
+  return [
+    Math.max(y + (er - y) * satFactor, 0),
+    Math.max(y + (eg - y) * satFactor, 0),
+    Math.max(y + (eb - y) * satFactor, 0),
+  ];
+}
+
+function applyPortraitBokeh(img: WorkingRgb, params: Record<string, unknown>): WorkingRgb {
+  const parsed = parsePortraitBokeh(params);
+  if (!parsed || img.width === 0 || img.height === 0) return img;
+  const { width: w, height: h, data } = img;
+  const n = w * h;
+  const invW = 1 / w;
+  const invH = 1 / h;
+
+  const wBg = new Float32Array(n);
+  for (let y = 0; y < h; y++) {
+    const v = (y + 0.5) * invH;
+    const rowBase = y * w;
+    for (let x = 0; x < w; x++) {
+      const u = (x + 0.5) * invW;
+      const raw = sampleMatteRaw(parsed.matteAlpha, parsed.matteW, parsed.matteH, u, v);
+      wBg[rowBase + x] = 1 - shapeMatteAlpha(raw, parsed.edgeFeather);
+    }
+  }
+
+  const blurT = clamp(parsed.blur / 100, 0, 1);
+  const expMult = Math.pow(2, parsed.bgExposure);
+  const satFactor = Math.max(1 + parsed.bgSaturation / 100, 0);
+
+  if (blurT <= 0) {
+    for (let i = 0; i < n; i++) {
+      const wb = wBg[i];
+      if (wb <= 1e-6) continue;
+      const pi = i * 3;
+      const [br, bg, bb] = applyBgGrade(data[pi], data[pi + 1], data[pi + 2], expMult, satFactor);
+      data[pi] = data[pi] + (br - data[pi]) * wb;
+      data[pi + 1] = data[pi + 1] + (bg - data[pi + 1]) * wb;
+      data[pi + 2] = data[pi + 2] + (bb - data[pi + 2]) * wb;
+    }
+    return img;
+  }
+
+  const sigma = bokehSigma(parsed.radius, w, h);
+  const half = bokehHalfWidth(sigma);
+  const inv2s2 = 1 / (2 * sigma * sigma);
+  const weights = new Float32Array(half + 1);
+  let normW = 0;
+  for (let k = 0; k <= half; k++) {
+    const wk = Math.exp(-(k * k) * inv2s2);
+    weights[k] = wk;
+    normW += k === 0 ? wk : 2 * wk;
+  }
+  const invNormW = 1 / normW;
+
+  // Pass 1: Horizontal foreground-aware blur -> RGBA packed [r, g, b, sumW / normW]
+  const horiz = new Float32Array(n * 4);
+  const maxX = w - 1;
+  for (let y = 0; y < h; y++) {
+    const rowBase = y * w;
+    for (let x = 0; x < w; x++) {
+      const cIdx = (rowBase + x) * 3;
+      const wb0 = wBg[rowBase + x];
+      let sr = data[cIdx] * wb0;
+      let sg = data[cIdx + 1] * wb0;
+      let sb = data[cIdx + 2] * wb0;
+      let sw = wb0;
+      for (let k = 1; k <= half; k++) {
+        const wk = weights[k];
+        const xl = Math.max(x - k, 0);
+        const xr = Math.min(x + k, maxX);
+        const wl = wk * wBg[rowBase + xl];
+        const wr = wk * wBg[rowBase + xr];
+        const li = (rowBase + xl) * 3;
+        const ri = (rowBase + xr) * 3;
+        sr += data[li] * wl + data[ri] * wr;
+        sg += data[li + 1] * wl + data[ri + 1] * wr;
+        sb += data[li + 2] * wl + data[ri + 2] * wr;
+        sw += wl + wr;
+      }
+      const hi = (rowBase + x) * 4;
+      if (sw > 1e-5) {
+        const invSw = 1 / sw;
+        horiz[hi] = sr * invSw;
+        horiz[hi + 1] = sg * invSw;
+        horiz[hi + 2] = sb * invSw;
+        horiz[hi + 3] = sw * invNormW;
+      } else {
+        horiz[hi] = data[cIdx];
+        horiz[hi + 1] = data[cIdx + 1];
+        horiz[hi + 2] = data[cIdx + 2];
+        horiz[hi + 3] = 0;
+      }
+    }
+  }
+
+  // Pass 2: Vertical foreground-aware blur + exposure/saturation + exact foreground preserve
+  const out = new Float32Array(n * 3);
+  const maxY = h - 1;
+  for (let y = 0; y < h; y++) {
+    const rowBase = y * w;
+    for (let x = 0; x < w; x++) {
+      const idx = rowBase + x;
+      const pi = idx * 3;
+      const srcR = data[pi];
+      const srcG = data[pi + 1];
+      const srcB = data[pi + 2];
+      const wb = wBg[idx];
+      if (wb <= 1e-6) {
+        out[pi] = srcR;
+        out[pi + 1] = srcG;
+        out[pi + 2] = srcB;
+        continue;
+      }
+      const h0 = idx * 4;
+      let sr = horiz[h0] * horiz[h0 + 3];
+      let sg = horiz[h0 + 1] * horiz[h0 + 3];
+      let sb = horiz[h0 + 2] * horiz[h0 + 3];
+      let sw = horiz[h0 + 3];
+      for (let k = 1; k <= half; k++) {
+        const wk = weights[k];
+        const yu = Math.max(y - k, 0);
+        const yd = Math.min(y + k, maxY);
+        const ui = (yu * w + x) * 4;
+        const di = (yd * w + x) * 4;
+        const wu = wk * horiz[ui + 3];
+        const wd = wk * horiz[di + 3];
+        sr += horiz[ui] * wu + horiz[di] * wd;
+        sg += horiz[ui + 1] * wu + horiz[di + 1] * wd;
+        sb += horiz[ui + 2] * wu + horiz[di + 2] * wd;
+        sw += wu + wd;
+      }
+      let br = srcR;
+      let bg = srcG;
+      let bb = srcB;
+      if (sw > 1e-5) {
+        const invSw = 1 / sw;
+        br = sr * invSw;
+        bg = sg * invSw;
+        bb = sb * invSw;
+      }
+      const mr = srcR + (br - srcR) * blurT;
+      const mg = srcG + (bg - srcG) * blurT;
+      const mb = srcB + (bb - srcB) * blurT;
+      const [gr, gg, gb] = applyBgGrade(mr, mg, mb, expMult, satFactor);
+      out[pi] = srcR + (gr - srcR) * wb;
+      out[pi + 1] = srcG + (gg - srcG) * wb;
+      out[pi + 2] = srcB + (gb - srcB) * wb;
+    }
+  }
+
+  return { width: w, height: h, data: out };
+}
+
 /**
  * Executes active (`enabled: true`) operations in strict array order (`A52`).
  * Unknown ops are safely skipped. When `overlay` is given, composites the selected mask's
@@ -3177,6 +3480,9 @@ export function applyOps(
             quality,
           );
         }
+        break;
+      case 'portraitBokeh':
+        img = applyPortraitBokeh(img, p);
         break;
       case 'masked':
         img = applyMasked(img, p, quality);

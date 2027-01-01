@@ -22,6 +22,7 @@ mod config;
 mod events;
 mod guard;
 mod images;
+mod proofing;
 mod server;
 mod web;
 
@@ -49,7 +50,12 @@ Settings come from the environment:
   PC_WEB_DIR         the built frontend (default: web/ next to the program)
   PC_PASSWORD        ask for this password (HTTP Basic, any user name)
   PC_ALLOWED_HOSTS   further host names to answer to (a reverse proxy's domain), * = any
-  PC_WRITABLE        allow writing JSON sidecars and folder exports (true/false, default: false)
+  PC_WRITABLE            allow writing JSON sidecars and folder exports (true/false, default: false)
+  PC_MCP_ENABLED         expose MCP Streamable HTTP endpoint at POST /mcp (true/false, default: false)
+  PC_PROOFING            enable isolated client proofing view at /proofing (true/false, default: false)
+  PC_PROOFING_PASSWORD   required HTTP Basic password when PC_PROOFING=true (fail closed)
+  PC_PROOFING_WATERMARK  optional text watermark burned onto proofing previews (max 80 chars)
+  PC_PROOFING_ROOTS      optional subset of PC_PHOTOS_ROOTS visible in proofing mode
 ";
 
 fn main() -> ExitCode {
@@ -172,6 +178,10 @@ fn announcement(config: &Config, addr: SocketAddr) -> Vec<String> {
         "off"
     };
     lines.push(format!("  password: {password}"));
+    lines.push(format!(
+        "  proofing: {}",
+        if config.proofing { "on" } else { "off" }
+    ));
     lines.push(match &config.allowed_hosts {
         AllowedHosts::Any => "  hosts:    any (PC_ALLOWED_HOSTS=*)".into(),
         AllowedHosts::Private(extra) if extra.is_empty() => {

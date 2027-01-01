@@ -1,69 +1,73 @@
-@if (htmlMenu && !layout.focusMode()) {
-  <app-menu-bar [inert]="viewer.open() || compare.open()" />
+@if (proofingMode) {
+  <app-proofing-view />
+} @else {
+  @if (htmlMenu && !layout.focusMode()) {
+    <app-menu-bar [inert]="viewer.open() || compare.open()" />
+  }
+  @if (!layout.focusMode()) {
+    <app-toolbar [inert]="viewer.open() || compare.open()" />
+  }
+  @if (layout.sidebar()) {
+    <app-sidebar [inert]="viewer.open() || compare.open()" />
+  }
+  <app-photo-grid [inert]="viewer.open() || compare.open()" />
+  @if (!layout.focusMode()) {
+    <app-status-bar [inert]="viewer.open() || compare.open()" />
+  }
+  @if (viewer.open()) {
+    <app-viewer [inert]="compare.open()" />
+  }
+  @if (compare.open()) {
+    <app-compare-view />
+  }
+  @if (layout.overlay()) {
+    <!-- the keyboard closes the panel with Esc -->
+    <div class="scrim" aria-hidden="true" (pointerdown)="layout.closeOverlay()"></div>
+  }
+  @if (layout.inspector()) {
+    <app-inspector />
+  }
+  @if (status.restarted()) {
+    <p class="restarted" role="alert">
+      {{ t.restarted }}
+      <button type="button" class="btn primary" (click)="status.reload()">{{ t.reload }}</button>
+    </p>
+  }
+  @switch (dialogs.open()) {
+    @case ('palette') {
+      <app-command-palette />
+    }
+    @case ('shortcuts') {
+      <app-shortcuts-dialog />
+    }
+    @case ('settings') {
+      <app-settings-dialog />
+    }
+    @case ('importSettings') {
+      <app-import-dialog />
+    }
+    @case ('about') {
+      <app-about-dialog />
+    }
+    @case ('folderPicker') {
+      <app-folder-picker />
+    }
+    @case ('renameVariant') {
+      <app-rename-variant-dialog />
+    }
+    @case ('deleteVariant') {
+      <app-delete-variant-dialog />
+    }
+    @case ('batchDevelop') {
+      <app-batch-develop-dialog />
+    }
+    @case ('presets') {
+      <app-presets-dialog />
+    }
+    @case ('export') {
+      <app-export-dialog />
+    }
+  }
+  <app-context-menu />
+  <app-notices />
 }
-@if (!layout.focusMode()) {
-  <app-toolbar [inert]="viewer.open() || compare.open()" />
-}
-@if (layout.sidebar()) {
-  <app-sidebar [inert]="viewer.open() || compare.open()" />
-}
-<app-photo-grid [inert]="viewer.open() || compare.open()" />
-@if (!layout.focusMode()) {
-  <app-status-bar [inert]="viewer.open() || compare.open()" />
-}
-@if (viewer.open()) {
-  <app-viewer [inert]="compare.open()" />
-}
-@if (compare.open()) {
-  <app-compare-view />
-}
-@if (layout.overlay()) {
-  <!-- the keyboard closes the panel with Esc -->
-  <div class="scrim" aria-hidden="true" (pointerdown)="layout.closeOverlay()"></div>
-}
-@if (layout.inspector()) {
-  <app-inspector />
-}
-@if (status.restarted()) {
-  <p class="restarted" role="alert">
-    {{ t.restarted }}
-    <button type="button" class="btn primary" (click)="status.reload()">{{ t.reload }}</button>
-  </p>
-}
-@switch (dialogs.open()) {
-  @case ('palette') {
-    <app-command-palette />
-  }
-  @case ('shortcuts') {
-    <app-shortcuts-dialog />
-  }
-  @case ('settings') {
-    <app-settings-dialog />
-  }
-  @case ('importSettings') {
-    <app-import-dialog />
-  }
-  @case ('about') {
-    <app-about-dialog />
-  }
-  @case ('folderPicker') {
-    <app-folder-picker />
-  }
-  @case ('renameVariant') {
-    <app-rename-variant-dialog />
-  }
-  @case ('deleteVariant') {
-    <app-delete-variant-dialog />
-  }
-  @case ('batchDevelop') {
-    <app-batch-develop-dialog />
-  }
-  @case ('presets') {
-    <app-presets-dialog />
-  }
-  @case ('export') {
-    <app-export-dialog />
-  }
-}
-<app-context-menu />
-<app-notices />

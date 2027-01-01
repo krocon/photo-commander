@@ -7,6 +7,7 @@
 //!   full-image allocations and parallelizing with `std::thread::scope` for images with
 //!   `>= 512_000` pixels.
 
+pub mod bokeh;
 pub mod color;
 pub mod color_grading;
 pub mod contour;
@@ -30,10 +31,10 @@ use ops::{ParsedOp, TypedOp, active_known_ops, parse_ops};
 use std::sync::Mutex;
 
 pub use ops::{
-    BrushAutoMask, ColorGradeZone, CropAspect, FaceContourAnchors, FaceContourFace,
+    BokehMatte, BrushAutoMask, ColorGradeZone, CropAspect, FaceContourAnchors, FaceContourFace,
     FaceContourSliders, LineHealStroke, MaskCombineMode, MaskDefinition, MaskRole, MaskShape,
-    MaskShapeKind, OklabRange, OklabRangeBand, SpotHealEntry, SpotHealMode, is_known_op,
-    known_edit_hash, parse_op,
+    MaskShapeKind, OklabRange, OklabRangeBand, PortraitBokehParams, SpotHealEntry, SpotHealMode,
+    is_known_op, known_edit_hash, parse_op,
 };
 
 /// Pixel threshold above which strips are processed across worker threads via `std::thread::scope`.
@@ -318,6 +319,7 @@ pub fn apply_ops(mut img: WorkingImage, ops: &[TypedOp], quality: RenderQuality)
                 },
             ),
             TypedOp::FaceContour { faces } => contour::apply_face_contour(img, faces, quality),
+            TypedOp::PortraitBokeh(params) => bokeh::portrait_bokeh(img, params),
             TypedOp::Masked {
                 opacity,
                 invert,

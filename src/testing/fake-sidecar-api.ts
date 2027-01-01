@@ -17,6 +17,7 @@ import {
   EMPTY_TAGS,
   emptyItemState,
   ExportEvent,
+  ExportProfile,
   ExportRequest,
   ExportStarted,
   HeadshotFramingItem,
@@ -28,6 +29,8 @@ import {
   PhotoTagsPatch,
   PortraitProfileBatchResult,
   PortraitProfileRequest,
+  ProofingGalleryPicks,
+  SaveExportProfileRequest,
   SeriesMatchRequest,
   SeriesMatchResult,
 } from '../app/core/sidecar/sidecar.models';
@@ -141,6 +144,46 @@ export class FakeSidecarApi extends SidecarApi {
   readonly batchApplyCalls: BatchApplyOpsCall[] = [];
   readonly exportRuns: ExportRun[] = [];
   readonly presets: EditPreset[] = [];
+  readonly exportProfiles: ExportProfile[] = [
+    {
+      slug: 'web-social',
+      name: 'Web / Social',
+      builtin: true,
+      format: 'jpeg',
+      quality: 88,
+      maxSide: 2048,
+      colorSpace: 'srgb',
+      keepExif: false,
+      outputSharpen: 30,
+      updatedAt: '2026-01-01T00:00:00Z',
+    },
+    {
+      slug: 'print-original',
+      name: 'Print (16-Bit TIFF)',
+      builtin: true,
+      format: 'tiff',
+      quality: 100,
+      bitDepth: 16,
+      maxSide: null,
+      colorSpace: 'original',
+      keepExif: true,
+      updatedAt: '2026-01-01T00:00:00Z',
+    },
+    {
+      slug: 'client-preview',
+      name: 'Client Preview',
+      builtin: true,
+      format: 'jpeg',
+      quality: 82,
+      maxSide: 1600,
+      colorSpace: 'srgb',
+      keepExif: false,
+      outputSharpen: 20,
+      watermark: { text: 'PREVIEW', position: 'bottomRight', opacity: 60, scale: 1 },
+      updatedAt: '2026-01-01T00:00:00Z',
+    },
+  ];
+  readonly proofingPicks: ProofingGalleryPicks[] = [];
   readonly states = new Map<string, ItemState>();
   readonly sidecars = new Map<string, PhotoSidecar>();
   /** Optional per-photo portrait quality reports for deterministic M1 tests. */
@@ -166,6 +209,8 @@ export class FakeSidecarApi extends SidecarApi {
   failBatchApply: FsError | null = null;
   failSavePreset: FsError | null = null;
   failDeletePreset: FsError | null = null;
+  failSaveExportProfile: FsError | null = null;
+  failDeleteExportProfile: FsError | null = null;
   failExport: FsError | null = null;
   pickedExportFolder: string | null = '/exports';
   /** When set, `exportPhotos` resolves and lets the test drive events via `exportRuns.at(-1)`. */
@@ -387,6 +432,98 @@ export class FakeSidecarApi extends SidecarApi {
     if (this.failDetectMasks) return Promise.reject(this.failDetectMasks);
     const seeds = request.seeds && request.seeds.length > 0 ? request.seeds : [{ x: 0.5, y: 0.5 }];
     const method = request.seeds && request.seeds.length > 0 ? 'seed' : 'autoFace';
+
+    if (request.target === 'portraitBokeh') {
+      const w = 16;
+      const h = 16;
+      const bytes = new Uint8Array(w * h);
+      for (let y = 4; y < 12; y++) {
+        for (let x = 4; x < 12; x++) {
+          bytes[y * w + x] = 255;
+        }
+      }
+      let bin = '';
+      for (const b of bytes) bin += String.fromCharCode(b);
+      const alpha = btoa(bin);
+      const suggestedOp: EditOp = {
+        id: 'op_bokeh_1',
+        op: 'portraitBokeh',
+        enabled: true,
+        label: 'Portrait Bokeh',
+        params: {
+          blur: 40,
+          radius: 3.0,
+          bgExposure: -0.35,
+          bgSaturation: -15,
+          edgeFeather: 0.35,
+          matte: { w, h, alpha },
+        },
+      };
+      return Promise.resolve({
+        method,
+        regions: [
+          {
+            id: 'subject_1',
+            label: 'Subject',
+            confidence: 0.92,
+            bounds: { x: 0.25, y: 0.25, width: 0.5, height: 0.5 },
+            shape: { kind: 'grid', w, h, alpha },
+            range: {},
+            floorB: 0,
+          },
+        ],
+        suggestedOp,
+        suggestedOps: [suggestedOp],
+      });
+    }
+
+    if (request.target === 'subject' || request.target === 'background') {
+      const isBg = request.target === 'background';
+      const shape = {
+        id: isBg ? 'background_1' : 'subject_1',
+        enabled: true,
+        mode: 'add',
+        strength: 1,
+        kind: 'polygon',
+        points: [
+          [0.25, 0.2],
+          [0.75, 0.2],
+          [0.75, 0.85],
+          [0.25, 0.85],
+        ],
+        feather: 0.015,
+      };
+      const suggestedOp: EditOp = {
+        id: isBg ? 'op_background_1' : 'op_subject_1',
+        op: 'masked',
+        enabled: true,
+        label: isBg ? 'Background' : 'Subject',
+        params: {
+          role: 'custom',
+          retouchRole: isBg ? 'background' : 'subject',
+          opacity: 100,
+          invert: isBg,
+          mask: { shapes: [shape] },
+          ops: [{ id: 'sub_1', op: 'exposure', enabled: true, params: { ev: isBg ? -0.4 : 0.25 } }],
+        },
+      };
+      return Promise.resolve({
+        method,
+        regions: [
+          {
+            id: shape.id,
+            label: isBg ? 'Background' : 'Subject',
+            confidence: 0.92,
+            bounds: { x: 0.25, y: 0.2, width: 0.5, height: 0.65 },
+            shape,
+            range: {},
+            floorB: 0,
+          },
+        ],
+        suggestedOp,
+        suggestedOps: [suggestedOp],
+      });
+    }
 
     if (request.target === 'blemishes') {
       const regions = seeds.map((s, idx) => {
@@ -1540,6 +1677,68 @@ export class FakeSidecarApi extends SidecarApi {
 
   pickExportFolder(): Promise<string | null> {
     return Promise.resolve(this.pickedExportFolder);
+  }
+
+  listExportProfiles(): Promise<ExportProfile[]> {
+    return Promise.resolve(this.exportProfiles.map((p) => structuredClone(p)));
+  }
+
+  saveExportProfile(request: SaveExportProfileRequest): Promise<ExportProfile> {
+    if (this.failSaveExportProfile) return Promise.reject(this.failSaveExportProfile);
+    const trimmed = request.name.trim();
+    if (!trimmed) {
+      return Promise.reject({
+        code: 'invalid_settings',
+        message: 'profile name required',
+      } satisfies FsError);
+    }
+    let slug =
+      trimmed
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-+|-+$/g, '') || 'profile';
+    if (this.exportProfiles.some((p) => p.builtin && p.slug === slug)) {
+      slug = `${slug}-custom`;
+    }
+    const saved: ExportProfile = {
+      slug,
+      name: trimmed,
+      builtin: false,
+      format: request.format,
+      quality: request.quality,
+      ...(request.bitDepth != null ? { bitDepth: request.bitDepth } : {}),
+      maxSide: request.maxSide ?? null,
+      colorSpace: request.colorSpace,
+      keepExif: request.keepExif,
+      ...(request.nameTemplate ? { nameTemplate: request.nameTemplate } : {}),
+      ...(request.outputSharpen != null ? { outputSharpen: request.outputSharpen } : {}),
+      ...(request.watermark ? { watermark: structuredClone(request.watermark) } : {}),
+      updatedAt: new Date().toISOString(),
+    };
+    const idx = this.exportProfiles.findIndex((p) => p.slug === slug && !p.builtin);
+    if (idx >= 0) this.exportProfiles[idx] = saved;
+    else this.exportProfiles.push(saved);
+    return Promise.resolve(structuredClone(saved));
+  }
+
+  deleteExportProfile(slug: string): Promise<void> {
+    if (this.failDeleteExportProfile) return Promise.reject(this.failDeleteExportProfile);
+    const idx = this.exportProfiles.findIndex((p) => p.slug === slug);
+    if (idx < 0) {
+      return Promise.reject({ code: 'not_found', message: 'not found' } satisfies FsError);
+    }
+    if (this.exportProfiles[idx].builtin) {
+      return Promise.reject({
+        code: 'invalid_settings',
+        message: 'cannot delete built-in profile',
+      } satisfies FsError);
+    }
+    this.exportProfiles.splice(idx, 1);
+    return Promise.resolve();
+  }
+
+  listProofingPicks(): Promise<ProofingGalleryPicks[]> {
+    return Promise.resolve(this.proofingPicks.map((g) => structuredClone(g)));
   }
 
   analyzePortraitQuality(request: AnalyzeQualityRequest): Promise<AnalyzeQualityResponse> {

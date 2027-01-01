@@ -22,6 +22,7 @@ mod service;
 #[cfg(test)]
 pub(crate) mod testimg;
 pub mod url;
+pub mod watermark;
 
 pub use decode::Picture;
 pub use develop::develop_linear;

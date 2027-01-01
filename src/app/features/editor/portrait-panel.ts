@@ -110,4 +110,13 @@ export class PortraitPanel {
     const raw = Number((event.target as HTMLInputElement).value);
     if (Number.isFinite(raw)) this.editor.seriesStrength.set(Math.max(0, Math.min(100, raw)));
   }
+
+  protected onBokehSlider(
+    key: 'blur' | 'radius' | 'bgExposure' | 'bgSaturation' | 'edgeFeather',
+    event: Event,
+  ): void {
+    const raw = Number((event.target as HTMLInputElement).value);
+    if (!Number.isFinite(raw)) return;
+    this.editor.updatePortraitBokeh({ [key]: key === 'edgeFeather' ? raw / 100 : raw });
+  }
 }

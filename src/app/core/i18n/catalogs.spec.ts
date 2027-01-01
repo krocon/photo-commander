@@ -9,6 +9,7 @@ import '../../features/help/help-texts';
 import '../../features/inspector/inspector-texts';
 import '../../features/library/library-texts';
 import '../../features/menus/menus-texts';
+import '../../features/proofing/proofing-texts';
 import '../../features/settings/settings-texts';
 import '../../features/shell/shell-texts';
 import '../../features/viewer/viewer-texts';

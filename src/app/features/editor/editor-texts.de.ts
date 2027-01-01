@@ -41,6 +41,19 @@ export const EDITOR_TEXTS_DE: Translation<EditorTextsEn> = {
   sectionLineHeal: 'Haare & Linien entfernen',
   sectionMasks: 'Masken',
   sectionFaceContour: 'Gesichtskonturen',
+  sectionPortraitBokeh: 'Hintergrund & Bokeh',
+
+  bokehSeparate: 'Hintergrund freistellen',
+  bokehSeparateHint: 'Motiv lokal erkennen, um den Hintergrund weichzuzeichnen oder abzudunkeln.',
+  bokehRemove: 'Hintergrund-Effekt entfernen',
+  bokehBlur: 'Hintergrund-Unschärfe',
+  bokehRadius: 'Bokeh-Radius',
+  bokehBgExposure: 'Hintergrund-Belichtung',
+  bokehBgSaturation: 'Hintergrund-Sättigung',
+  bokehEdgeFeather: 'Kantenübergang',
+  bokehEmpty:
+    'Noch kein Motiv freigestellt. „Hintergrund freistellen“ erkennt das Motiv lokal auf dem Gerät.',
+  bokehNoneFound: 'In diesem Foto konnte kein Motiv freigestellt werden.',
 
   contourDetectFaces: 'Gesichter erkennen',
   contourRemove: 'Konturen entfernen',
@@ -431,6 +444,7 @@ export const EDITOR_TEXTS_DE: Translation<EditorTextsEn> = {
     skinTone: 'Hautton angleichen',
     wrinkleReduce: 'Falten reduzieren',
     faceContour: 'Gesichtskonturen',
+    portraitBokeh: 'Porträt-Bokeh',
     masked: 'Maske',
   },
 

@@ -9,12 +9,14 @@ import { KeymapApi, KeymapOverrides, MenuApi, MenuSpec } from '../app/core/menu/
 import { ImagesApi } from '../app/core/photos/images-api';
 import { PhotosApi } from '../app/core/photos/photos-api';
 import { PhotoEntry } from '../app/core/photos/photos.models';
+import { ProofingApi } from '../app/core/proofing/proofing-api';
 import { DEVICE_STORE } from '../app/core/settings/device-store';
 import { SettingsApi } from '../app/core/settings/settings-api';
 import { SidecarApi } from '../app/core/sidecar/sidecar-api';
 import { LibraryStore } from '../app/features/library/library.store';
 import { FakeLibraryApi } from './fake-library-api';
 import { FakeImagesApi, FakePhotosApi } from './fake-photos-api';
+import { FakeProofingApi } from './fake-proofing-api';
 import { FakeSettingsApi } from './fake-settings-api';
 import { FakeSidecarApi } from './fake-sidecar-api';
 
@@ -75,6 +77,7 @@ export function fakes(
   const photos = new FakePhotosApi();
   const settings = new FakeSettingsApi();
   const sidecar = new FakeSidecarApi();
+  const proofing = new FakeProofingApi();
   const menu = new FakeMenuApi();
   const keymap = new FakeKeymapApi();
   TestBed.configureTestingModule({
@@ -87,6 +90,7 @@ export function fakes(
       { provide: ImagesApi, useClass: FakeImagesApi },
       { provide: SettingsApi, useValue: settings },
       { provide: SidecarApi, useValue: sidecar },
+      { provide: ProofingApi, useValue: proofing },
       { provide: MenuApi, useValue: menu },
       {
         provide: AboutApi,

@@ -24,7 +24,7 @@ use pc_lib::listener::Listener;
 use pc_lib::model::{
     AnalyzeQualityRequest, BatchOpMode, CacheKind, DetectMasksRequest, EditOpTemplate,
     ExportRequest, HeadshotFramingRequest, PhotoTagsPatch, PortraitProfileRequest,
-    SeriesMatchRequest,
+    SaveExportProfileRequest, SeriesMatchRequest,
 };
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -265,6 +265,16 @@ struct MatchSeriesLook {
 }
 
 #[derive(Deserialize)]
+struct SaveExportProfile {
+    request: SaveExportProfileRequest,
+}
+
+#[derive(Deserialize)]
+struct DeleteExportProfile {
+    slug: String,
+}
+
+#[derive(Deserialize)]
 struct SaveSettings {
     settings: serde_json::Map<String, serde_json::Value>,
 }
@@ -427,6 +437,16 @@ pub async fn command(
             let a = args!(DeletePreset);
             run(move || core.delete_preset(&a.slug)).await
         }
+        "list_export_profiles" => run(move || Ok(core.list_export_profiles())).await,
+        "save_export_profile" => {
+            let a = args!(SaveExportProfile);
+            run(move || core.save_export_profile(a.request)).await
+        }
+        "delete_export_profile" => {
+            let a = args!(DeleteExportProfile);
+            run(move || core.delete_export_profile(&a.slug)).await
+        }
+        "list_proofing_picks" => run(move || Ok(core.list_proofing_picks())).await,
         "export_photos" => {
             let a = args!(ExportPhotos);
             stream(&server, move |out| {

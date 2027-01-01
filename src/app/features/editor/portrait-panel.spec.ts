@@ -151,4 +151,21 @@ describe('PortraitPanel (Design 010 M6)', () => {
     expect(api.sidecar.seriesMatchCalls[0].referencePhotoId).toBe(list[0].id);
     expect(api.sidecar.seriesMatchCalls[0].targetPhotoIds).toEqual([list[0].id, list[1].id]);
   });
+
+  it('separates background locally and exposes bokeh blur, radius, exposure & saturation sliders', async () => {
+    const { api, editor, fixture, el } = await setup();
+
+    el.querySelector<HTMLButtonElement>('.bokeh-separate-btn')!.click();
+    await new Promise((r) => setTimeout(r, 0));
+    fixture.detectChanges();
+
+    expect(api.sidecar.detectMaskCalls.some((c) => c.target === 'portraitBokeh')).toBe(true);
+    expect(editor.activeBokehOp()?.op).toBe('portraitBokeh');
+    const blurInput = el.querySelector<HTMLInputElement>('#pc-portrait-bokeh-blur')!;
+    expect(blurInput).not.toBeNull();
+    blurInput.value = '65';
+    blurInput.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    expect(editor.bokehParams().blur).toBe(65);
+  });
 });

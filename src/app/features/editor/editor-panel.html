@@ -93,6 +93,184 @@
   }
 </section>
 
+<!-- Background & Portrait Bokeh (A86) -->
+<section class="group">
+  <button
+    type="button"
+    class="group-head"
+    [attr.aria-expanded]="editor.bokehSectionOpen()"
+    (click)="editor.bokehSectionOpen.set(!editor.bokehSectionOpen())"
+  >
+    <app-icon [name]="editor.bokehSectionOpen() ? 'expanded' : 'collapsed'" [size]="14" />
+    <span>{{ t.sectionPortraitBokeh }}</span>
+  </button>
+  @if (editor.bokehSectionOpen()) {
+    <div class="group-body">
+      <div class="spot-actions">
+        <button
+          type="button"
+          class="btn"
+          [class.primary]="!editor.activeBokehOp()"
+          [disabled]="!editor.writable() || editor.bokehBusy()"
+          (click)="editor.separateBackground()"
+        >
+          <app-icon name="sparkle" [size]="14" />
+          <span>{{ editor.bokehBusy() ? t.maskDetecting : t.bokehSeparate }}</span>
+        </button>
+        @if (editor.activeBokehOp()) {
+          <button
+            type="button"
+            class="btn quiet"
+            [disabled]="!editor.writable()"
+            (click)="editor.removePortraitBokeh()"
+          >
+            {{ t.bokehRemove }}
+          </button>
+        }
+      </div>
+
+      @if (editor.activeBokehOp()) {
+        <div class="slider-row">
+          <div class="slider-meta">
+            <label
+              for="pc-ed-bokeh-blur"
+              [title]="t.doubleClickReset"
+              (dblclick)="editor.updatePortraitBokeh({ blur: 0 })"
+            >
+              {{ t.bokehBlur }}
+            </label>
+            <span class="val">{{ t.percentInt(editor.bokehParams().blur) }}</span>
+          </div>
+          <input
+            id="pc-ed-bokeh-blur"
+            type="range"
+            min="0"
+            max="100"
+            step="1"
+            [value]="editor.bokehParams().blur"
+            [disabled]="!editor.writable()"
+            (pointerdown)="editor.beginGesture()"
+            (pointerup)="editor.commitGesture()"
+            (pointercancel)="editor.commitGesture()"
+            (input)="onBokehSlider('blur', $event)"
+            (dblclick)="editor.updatePortraitBokeh({ blur: 0 })"
+          />
+        </div>
+
+        <div class="slider-row">
+          <div class="slider-meta">
+            <label
+              for="pc-ed-bokeh-radius"
+              [title]="t.doubleClickReset"
+              (dblclick)="editor.updatePortraitBokeh({ radius: 3 })"
+            >
+              {{ t.bokehRadius }}
+            </label>
+            <span class="val">{{ t.radiusPx(editor.bokehParams().radius) }}</span>
+          </div>
+          <input
+            id="pc-ed-bokeh-radius"
+            type="range"
+            min="0.5"
+            max="8"
+            step="0.1"
+            [value]="editor.bokehParams().radius"
+            [disabled]="!editor.writable()"
+            (pointerdown)="editor.beginGesture()"
+            (pointerup)="editor.commitGesture()"
+            (pointercancel)="editor.commitGesture()"
+            (input)="onBokehSlider('radius', $event)"
+            (dblclick)="editor.updatePortraitBokeh({ radius: 3 })"
+          />
+        </div>
+
+        <div class="slider-row">
+          <div class="slider-meta">
+            <label
+              for="pc-ed-bokeh-exp"
+              [title]="t.doubleClickReset"
+              (dblclick)="editor.updatePortraitBokeh({ bgExposure: 0 })"
+            >
+              {{ t.bokehBgExposure }}
+            </label>
+            <span class="val">{{ t.evValue(editor.bokehParams().bgExposure) }}</span>
+          </div>
+          <input
+            id="pc-ed-bokeh-exp"
+            type="range"
+            min="-2"
+            max="1"
+            step="0.05"
+            [value]="editor.bokehParams().bgExposure"
+            [disabled]="!editor.writable()"
+            (pointerdown)="editor.beginGesture()"
+            (pointerup)="editor.commitGesture()"
+            (pointercancel)="editor.commitGesture()"
+            (input)="onBokehSlider('bgExposure', $event)"
+            (dblclick)="editor.updatePortraitBokeh({ bgExposure: 0 })"
+          />
+        </div>
+
+        <div class="slider-row">
+          <div class="slider-meta">
+            <label
+              for="pc-ed-bokeh-sat"
+              [title]="t.doubleClickReset"
+              (dblclick)="editor.updatePortraitBokeh({ bgSaturation: 0 })"
+            >
+              {{ t.bokehBgSaturation }}
+            </label>
+            <span class="val">{{ t.signedInt(editor.bokehParams().bgSaturation) }}</span>
+          </div>
+          <input
+            id="pc-ed-bokeh-sat"
+            type="range"
+            min="-100"
+            max="100"
+            step="1"
+            [value]="editor.bokehParams().bgSaturation"
+            [disabled]="!editor.writable()"
+            (pointerdown)="editor.beginGesture()"
+            (pointerup)="editor.commitGesture()"
+            (pointercancel)="editor.commitGesture()"
+            (input)="onBokehSlider('bgSaturation', $event)"
+            (dblclick)="editor.updatePortraitBokeh({ bgSaturation: 0 })"
+          />
+        </div>
+
+        <div class="slider-row">
+          <div class="slider-meta">
+            <label
+              for="pc-ed-bokeh-feather"
+              [title]="t.doubleClickReset"
+              (dblclick)="editor.updatePortraitBokeh({ edgeFeather: 0.35 })"
+            >
+              {{ t.bokehEdgeFeather }}
+            </label>
+            <span class="val">{{ t.percentInt(editor.bokehParams().edgeFeather * 100) }}</span>
+          </div>
+          <input
+            id="pc-ed-bokeh-feather"
+            type="range"
+            min="0"
+            max="100"
+            step="1"
+            [value]="bokehFeatherPct()"
+            [disabled]="!editor.writable()"
+            (pointerdown)="editor.beginGesture()"
+            (pointerup)="editor.commitGesture()"
+            (pointercancel)="editor.commitGesture()"
+            (input)="onBokehSlider('edgeFeather', $event)"
+            (dblclick)="editor.updatePortraitBokeh({ edgeFeather: 0.35 })"
+          />
+        </div>
+      } @else {
+        <p class="spot-empty">{{ t.bokehEmpty }}</p>
+      }
+    </div>
+  }
+</section>
+
 <!-- Spot Heal (E43) -->
 <section class="group">
   <button

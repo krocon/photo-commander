@@ -15,7 +15,7 @@ use pc_lib::model::{
     EditOpTemplate, ExportColorSpace, ExportDestination, ExportEvent, ExportFormat, ExportRequest,
     HeadshotFramingRequest, HeadshotPreset, ItemState, MaskSeedPoint, MaskTarget, PhotoEntry,
     PhotoFormat, PhotoTagsPatch, PortraitProfileRequest, PortraitStyle, ScanEvent,
-    SeriesMatchRequest,
+    SeriesMatchRequest, WatermarkSpec,
 };
 use pc_lib::sidecar::EditOp;
 use serde::Deserialize;
@@ -146,7 +146,7 @@ pub fn list(writable: bool) -> Value {
         ),
         tool_def(
             "detect_portrait_masks",
-            "Locally detect portrait regions (teeth, eyes, iris, glasses, catchlight, blemishes, skin, skinTone, underEyes, wrinkles, lips, dodgeBurn, faceContour, quickPortrait, beautySuite) and return calibrated masks or retouch ops. Read-only: never modifies files.",
+            "Locally detect portrait regions (teeth, eyes, iris, glasses, catchlight, blemishes, skin, skinTone, underEyes, wrinkles, lips, dodgeBurn, faceContour, quickPortrait, beautySuite, subject, background, portraitBokeh) and return calibrated masks or retouch ops. Read-only: never modifies files.",
             json!({
                 "type": "object",
                 "required": ["scanId", "photoId", "target"],
@@ -170,7 +170,10 @@ pub fn list(writable: bool) -> Value {
                             "dodgeBurn",
                             "faceContour",
                             "quickPortrait",
-                            "beautySuite"
+                            "beautySuite",
+                            "subject",
+                            "background",
+                            "portraitBokeh"
                         ]
                     },
                     "faceIndices": {
@@ -382,12 +385,25 @@ pub fn list(writable: bool) -> Value {
                     "properties": {
                         "scanId": { "type": "string" },
                         "photoIds": { "type": "array", "items": { "type": "string" }, "minItems": 1, "maxItems": 500 },
+                        "profile": { "type": "string", "description": "Optional built-in or saved export profile slug (e.g. web-social, print-original, client-preview)." },
                         "format": { "type": "string", "enum": ["jpeg", "png", "webp", "tiff"], "default": "jpeg" },
                         "quality": { "type": "integer", "minimum": 60, "maximum": 100, "default": 90 },
                         "bitDepth": { "type": "integer", "enum": [8, 16] },
                         "maxSide": { "type": ["integer", "null"], "minimum": 64, "maximum": 16384 },
                         "colorSpace": { "type": "string", "enum": ["srgb", "displayP3", "original"], "default": "srgb" },
                         "keepExif": { "type": "boolean", "default": true },
+                        "outputSharpen": { "type": "number", "minimum": 0, "maximum": 100 },
+                        "watermark": {
+                            "type": "object",
+                            "required": ["text"],
+                            "properties": {
+                                "text": { "type": "string", "minLength": 1, "maxLength": 80 },
+                                "position": { "type": "string", "enum": ["bottomRight", "bottomLeft", "center", "tiled"], "default": "bottomRight" },
+                                "opacity": { "type": "number", "minimum": 5, "maximum": 100, "default": 65 },
+                                "scale": { "type": "number", "minimum": 0.5, "maximum": 2.0, "default": 1.0 }
+                            },
+                            "additionalProperties": false
+                        },
                         "subfolder": { "type": "string", "default": "jpg-out" },
                         "conflict": { "type": "string", "enum": ["unique", "skip", "overwrite"], "default": "unique" },
                         "excludeRejected": { "type": "boolean", "default": true }
@@ -1384,16 +1400,15 @@ fn tool_batch_apply_ops(core: &AppCore, args: Value) -> Result<Value, ToolRpcErr
 struct ExportArgs {
     scan_id: String,
     photo_ids: Vec<String>,
-    #[serde(default = "default_export_format")]
-    format: ExportFormat,
-    #[serde(default = "default_export_quality")]
-    quality: u8,
+    profile: Option<String>,
+    format: Option<ExportFormat>,
+    quality: Option<u8>,
     bit_depth: Option<u8>,
     max_side: Option<u32>,
-    #[serde(default = "default_color_space")]
-    color_space: ExportColorSpace,
-    #[serde(default = "default_true")]
-    keep_exif: bool,
+    color_space: Option<ExportColorSpace>,
+    keep_exif: Option<bool>,
+    output_sharpen: Option<f32>,
+    watermark: Option<WatermarkSpec>,
     #[serde(default = "default_subfolder")]
     subfolder: String,
     #[serde(default = "default_conflict")]
@@ -1402,15 +1417,6 @@ struct ExportArgs {
     exclude_rejected: bool,
 }
 
-fn default_export_format() -> ExportFormat {
-    ExportFormat::Jpeg
-}
-fn default_export_quality() -> u8 {
-    90
-}
-fn default_color_space() -> ExportColorSpace {
-    ExportColorSpace::Srgb
-}
 fn default_true() -> bool {
     true
 }
@@ -1432,6 +1438,19 @@ fn tool_export_photos(core: &AppCore, args: Value) -> Result<Value, ToolRpcError
             "export_photos accepts at most {MAX_EXPORT_BATCH} photos per call"
         )));
     }
+
+    let profile = match input.profile.as_deref() {
+        Some(slug) => match core.find_export_profile(slug) {
+            Some(p) => Some(p),
+            None => {
+                return Ok(err_code(
+                    FsErrorCode::NotFound,
+                    format!("export profile {slug:?} not found"),
+                ));
+            }
+        },
+        None => None,
+    };
 
     // Filter out rejected items when `excludeRejected` is true (default).
     let mut effective_ids = Vec::with_capacity(input.photo_ids.len());
@@ -1464,17 +1483,39 @@ fn tool_export_photos(core: &AppCore, args: Value) -> Result<Value, ToolRpcError
     let request = ExportRequest {
         scan_id: input.scan_id,
         photo_ids: effective_ids,
-        format: input.format,
-        quality: input.quality,
-        bit_depth: input.bit_depth,
-        max_side: input.max_side,
-        color_space: input.color_space,
-        keep_exif: input.keep_exif,
+        format: input
+            .format
+            .or_else(|| profile.as_ref().map(|p| p.format))
+            .unwrap_or(ExportFormat::Jpeg),
+        quality: input
+            .quality
+            .or_else(|| profile.as_ref().map(|p| p.quality))
+            .unwrap_or(90),
+        bit_depth: input
+            .bit_depth
+            .or_else(|| profile.as_ref().and_then(|p| p.bit_depth)),
+        max_side: input
+            .max_side
+            .or_else(|| profile.as_ref().and_then(|p| p.max_side)),
+        color_space: input
+            .color_space
+            .or_else(|| profile.as_ref().map(|p| p.color_space))
+            .unwrap_or(ExportColorSpace::Srgb),
+        keep_exif: input
+            .keep_exif
+            .or_else(|| profile.as_ref().map(|p| p.keep_exif))
+            .unwrap_or(true),
         destination: ExportDestination::Subfolder {
             name: input.subfolder,
         },
         conflict: input.conflict,
-        name_template: None,
+        name_template: profile.as_ref().and_then(|p| p.name_template.clone()),
+        output_sharpen: input
+            .output_sharpen
+            .or_else(|| profile.as_ref().and_then(|p| p.output_sharpen)),
+        watermark: input
+            .watermark
+            .or_else(|| profile.as_ref().and_then(|p| p.watermark.clone())),
     };
 
     let (tx, rx) = mpsc::channel();

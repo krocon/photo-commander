@@ -52,7 +52,17 @@ export interface EditOp {
 export type MaskRole = 'teeth' | 'eyes' | 'sky' | 'custom';
 /** Optional fine-grained portrait retouch role on a `masked` op (`A77`, excluded from `editHash`). */
 export type MaskRetouchRole =
-  'skin' | 'underEyes' | 'wrinkles' | 'iris' | 'lips' | 'dodge' | 'burn' | 'glasses' | 'catchlight';
+  | 'skin'
+  | 'underEyes'
+  | 'wrinkles'
+  | 'iris'
+  | 'lips'
+  | 'dodge'
+  | 'burn'
+  | 'glasses'
+  | 'catchlight'
+  | 'subject'
+  | 'background';
 export type MaskCombineMode = 'add' | 'subtract' | 'intersect';
 
 export interface MaskShapeBase {
@@ -259,6 +269,21 @@ export interface FaceContourOpParams {
   readonly faces: readonly FaceContourFace[];
 }
 
+export interface BokehMatte {
+  readonly w: number;
+  readonly h: number;
+  readonly alpha: string;
+}
+
+export interface PortraitBokehOpParams {
+  readonly blur?: number;
+  readonly radius?: number;
+  readonly bgExposure?: number;
+  readonly bgSaturation?: number;
+  readonly edgeFeather?: number;
+  readonly matte: BokehMatte;
+}
+
 export type MaskTarget =
   | 'teeth'
   | 'eyes'
@@ -274,7 +299,10 @@ export type MaskTarget =
   | 'lips'
   | 'dodgeBurn'
   | 'quickPortrait'
-  | 'beautySuite';
+  | 'beautySuite'
+  | 'subject'
+  | 'background'
+  | 'portraitBokeh';
 export type DetectMasksMethod = 'seed' | 'autoFace';
 export type PortraitStyle = 'natural' | 'studio' | 'editorial';
 
@@ -458,7 +486,17 @@ export type ExportDestination =
   | { readonly kind: 'folder'; readonly path: string }
   | { readonly kind: 'download' };
 
-/** Parameters for `export_photos` (A56, A57, E33). */
+export const WATERMARK_POSITIONS = ['bottomRight', 'bottomLeft', 'center', 'tiled'] as const;
+export type WatermarkPosition = (typeof WATERMARK_POSITIONS)[number];
+
+export interface WatermarkSpec {
+  readonly text: string;
+  readonly position: WatermarkPosition;
+  readonly opacity: number;
+  readonly scale: number;
+}
+
+/** Parameters for `export_photos` (A56, A57, A87, E33). */
 export interface ExportRequest {
   readonly scanId: string;
   readonly photoIds: readonly string[];
@@ -471,6 +509,52 @@ export interface ExportRequest {
   readonly destination: ExportDestination;
   readonly conflict: ConflictPolicy;
   readonly nameTemplate?: string;
+  readonly outputSharpen?: number | null;
+  readonly watermark?: WatermarkSpec | null;
+}
+
+/** Built-in or user-saved export profile under `<config>/export-profiles/` (`A87`). */
+export interface ExportProfile {
+  readonly slug: string;
+  readonly name: string;
+  readonly builtin: boolean;
+  readonly format: ExportFormat;
+  readonly quality: number;
+  readonly bitDepth?: 8 | 16 | null;
+  readonly maxSide?: number | null;
+  readonly colorSpace: ExportColorSpace;
+  readonly keepExif: boolean;
+  readonly nameTemplate?: string | null;
+  readonly outputSharpen?: number | null;
+  readonly watermark?: WatermarkSpec | null;
+  readonly updatedAt: string;
+}
+
+export interface SaveExportProfileRequest {
+  readonly name: string;
+  readonly format: ExportFormat;
+  readonly quality: number;
+  readonly bitDepth?: 8 | 16 | null;
+  readonly maxSide?: number | null;
+  readonly colorSpace: ExportColorSpace;
+  readonly keepExif: boolean;
+  readonly nameTemplate?: string | null;
+  readonly outputSharpen?: number | null;
+  readonly watermark?: WatermarkSpec | null;
+}
+
+/** Client selection record stored under `<config>/proofing/<galleryId>.json` (`A88`). */
+export interface ProofingPick {
+  readonly favorite: boolean;
+  readonly rating: number;
+  readonly comment: string;
+  readonly updatedAt: string;
+}
+
+/** Summary of client proofing picks for one gallery (`A88`). */
+export interface ProofingGalleryPicks {
+  readonly galleryId: string;
+  readonly picks: Readonly<Record<string, ProofingPick>>;
 }
 
 export interface ExportStarted {

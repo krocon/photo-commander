@@ -1,6 +1,6 @@
-# Bundled ONNX Models for Local Portrait Detection (`A68`)
+# Bundled ONNX Models for Local Portrait Detection (`A68`, `A86`)
 
-Photo Commander embeds two small, permissively licensed ONNX models directly into `pc_lib` behind
+Photo Commander embeds three small, permissively licensed ONNX models directly into `pc_lib` behind
 the Cargo feature `face-detect` (default enabled for Desktop, Server and MCP). Inference runs 100%
 locally and offline via pure-Rust `tract-onnx` — no network calls, no C++ runtime, no external
 downloads.
@@ -23,3 +23,13 @@ downloads.
 - **License:** Apache License 2.0 (`LICENSE-FACEMESH`, Google LLC / Yakhyokhuja Valikhujaev)
 - **Role:** 468-point facial landmarks (inner/outer lip contours + left/right eye contours for
   open-mouth filtering and sclera reference estimation).
+
+## 3. MediaPipe Selfie Segmentation (`selfie_segmentation.onnx`)
+
+- **Upstream:** <https://huggingface.co/onnx-community/mediapipe_selfie_segmentation>
+  (weights from Google MediaPipe `selfie_segmentation.tflite`, <https://github.com/google-ai-edge/mediapipe>)
+- **File:** `selfie_segmentation.onnx` (462,352 bytes)
+- **SHA-256:** `3241ac4ad8aa35bdaf33946776db29f7c283a413aa0b0dacb9483594b4531aad`
+- **License:** Apache License 2.0 (`LICENSE-SELFIE-SEG`, Google LLC / onnx-community)
+- **Role:** Local foreground/background alpha matte estimation (`256×256` input/output) for
+  `MaskTarget::Subject`, `MaskTarget::Background` and `op: "portraitBokeh"` (`A86`).

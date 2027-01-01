@@ -15,6 +15,8 @@ import {
   BLACKS_HI,
   BLACKS_LO,
   BLACKS_SHIFT,
+  bokehHalfWidth,
+  bokehSigma,
   BRIGHTNESS_BELL,
   BRIGHTNESS_SHIFT,
   buildCombinedCurveTexture,
@@ -50,6 +52,7 @@ import {
   LUMA_R,
   MaskOverlayOptions,
   MAX_BILATERAL_HALF,
+  MAX_BOKEH_HALF,
   MAX_CONTOUR_KERNELS_PER_FACE,
   NEUTRALIZE_HI_0,
   NEUTRALIZE_HI_1,
@@ -61,9 +64,11 @@ import {
   ParsedLineHealStroke,
   ParsedMaskRange,
   ParsedMaskShape,
+  ParsedPortraitBokeh,
   ParsedSpotHealEntry,
   parseLineHealStrokes,
   parseMaskSpec,
+  parsePortraitBokeh,
   parseSpotHealEntries,
   prepareColorGrading,
   SHADOWS_EV_PER_UNIT,
@@ -1009,6 +1014,97 @@ void main() {
 }
 `;
 
+const BOKEH_FRAG_SRC = `#version 300 es
+precision highp float;
+in vec2 vUv;
+uniform sampler2D uSrcTex;
+uniform sampler2D uHorizTex;
+uniform sampler2D uMatteTex;
+uniform int uInputSrgb;
+uniform int uOutputSrgb;
+uniform int uMode; // 0 = horiz blur, 1 = vert blur + composite, 2 = fast exposure/sat only
+uniform vec2 uTexel;
+uniform int uHalf;
+uniform float uInv2SigmaSq;
+uniform float uInvNormW;
+uniform vec4 uParams; // [blurT, expMult, satFactor, edgeFeather]
+out vec4 outColor;
+${COMMON_GLSL}
+vec3 readLin(sampler2D t, vec2 uv, int isSrgb) {
+  vec3 c = texture(t, clamp(uv, vec2(0.0), vec2(1.0))).rgb;
+  return isSrgb == 1 ? srgbToLinear(c) : c;
+}
+float bgWeight(vec2 uv, float feather) {
+  float raw = texture(uMatteTex, clamp(uv, vec2(0.0), vec2(1.0))).r;
+  float halfW = ${glslFloat(0.02)} + ${glslFloat(0.48)} * clamp(feather, 0.0, 1.0);
+  float alpha = smoothstep(0.5 - halfW, 0.5 + halfW, clamp(raw, 0.0, 1.0));
+  return 1.0 - alpha;
+}
+vec3 gradeBg(vec3 c, float expMult, float satFactor) {
+  vec3 e = c * expMult;
+  float y = ${glslFloat(LUMA_R)} * e.r + ${glslFloat(LUMA_G)} * e.g + ${glslFloat(LUMA_B)} * e.b;
+  return max(vec3(y) + (e - vec3(y)) * satFactor, vec3(0.0));
+}
+void main() {
+  vec3 src = readLin(uSrcTex, vUv, uInputSrgb);
+  float wb0 = bgWeight(vUv, uParams.w);
+
+  if (uMode == 0) {
+    vec3 sumC = src * wb0;
+    float sumW = wb0;
+    for (int k = 1; k <= ${MAX_BOKEH_HALF}; k++) {
+      if (k > uHalf) break;
+      float fk = float(k);
+      float wk = exp(-(fk * fk) * uInv2SigmaSq);
+      vec2 du = vec2(fk * uTexel.x, 0.0);
+      vec2 ul = clamp(vUv - du, vec2(0.5) * uTexel, vec2(1.0) - vec2(0.5) * uTexel);
+      vec2 ur = clamp(vUv + du, vec2(0.5) * uTexel, vec2(1.0) - vec2(0.5) * uTexel);
+      float wl = wk * bgWeight(ul, uParams.w);
+      float wr = wk * bgWeight(ur, uParams.w);
+      sumC += readLin(uSrcTex, ul, uInputSrgb) * wl + readLin(uSrcTex, ur, uInputSrgb) * wr;
+      sumW += wl + wr;
+    }
+    if (sumW > ${glslFloat(1e-5)}) {
+      outColor = vec4(sumC / sumW, clamp(sumW * uInvNormW, 0.0, 1.0));
+    } else {
+      outColor = vec4(src, 0.0);
+    }
+    return;
+  }
+
+  vec3 res = src;
+  if (wb0 > ${glslFloat(1e-6)}) {
+    vec3 baseBg = src;
+    if (uMode == 1) {
+      vec4 h0 = texture(uHorizTex, vUv);
+      vec3 sumC = h0.rgb * h0.a;
+      float sumW = h0.a;
+      for (int k = 1; k <= ${MAX_BOKEH_HALF}; k++) {
+        if (k > uHalf) break;
+        float fk = float(k);
+        float wk = exp(-(fk * fk) * uInv2SigmaSq);
+        vec2 dv = vec2(0.0, fk * uTexel.y);
+        vec2 uu = clamp(vUv - dv, vec2(0.5) * uTexel, vec2(1.0) - vec2(0.5) * uTexel);
+        vec2 ud = clamp(vUv + dv, vec2(0.5) * uTexel, vec2(1.0) - vec2(0.5) * uTexel);
+        vec4 hu = texture(uHorizTex, uu);
+        vec4 hd = texture(uHorizTex, ud);
+        float wu = wk * hu.a;
+        float wd = wk * hd.a;
+        sumC += hu.rgb * wu + hd.rgb * wd;
+        sumW += wu + wd;
+      }
+      vec3 blurred = sumW > ${glslFloat(1e-5)} ? (sumC / sumW) : src;
+      baseBg = mix(src, blurred, uParams.x);
+    }
+    vec3 graded = gradeBg(baseBg, uParams.y, uParams.z);
+    res = mix(src, graded, wb0);
+  }
+  res = max(res, vec3(0.0));
+  if (uOutputSrgb == 1) res = linearToSrgb(res);
+  outColor = vec4(res, 1.0);
+}
+`;
+
 /** Exported for unit-test static validation of GLSL ES 3.00 syntax. */
 export const GLSL_SHADERS = {
   vert: VERT_SRC,
@@ -1021,6 +1117,7 @@ export const GLSL_SHADERS = {
   lineHeal: LINE_HEAL_FRAG_SRC,
   bilateral: BILATERAL_FRAG_SRC,
   contour: CONTOUR_FRAG_SRC,
+  bokeh: BOKEH_FRAG_SRC,
 } as const;
 
 interface FboSlot {
@@ -1057,9 +1154,12 @@ export class GlEditPipeline {
   private readonly lineHealProg: WebGLProgram;
   private readonly bilateralProg: WebGLProgram;
   private readonly contourProg: WebGLProgram;
+  private readonly bokehProg: WebGLProgram;
   private readonly vao: WebGLVertexArrayObject;
   private readonly curveTex: WebGLTexture;
   private readonly dummyMaskTex: WebGLTexture;
+  private readonly bokehMatteTex: WebGLTexture;
+  private bokehMatteKey = '';
   private srcTex: WebGLTexture | null = null;
   private srcWidth = 0;
   private srcHeight = 0;
@@ -1102,11 +1202,13 @@ export class GlEditPipeline {
     this.lineHealProg = compileProgram(gl, VERT_SRC, LINE_HEAL_FRAG_SRC);
     this.bilateralProg = compileProgram(gl, VERT_SRC, BILATERAL_FRAG_SRC);
     this.contourProg = compileProgram(gl, VERT_SRC, CONTOUR_FRAG_SRC);
+    this.bokehProg = compileProgram(gl, VERT_SRC, BOKEH_FRAG_SRC);
     const vao = gl.createVertexArray();
     if (!vao) throw new Error('WebGL2 VAO creation failed');
     this.vao = vao;
     this.curveTex = create1x1Tex(gl, gl.RGBA8, gl.RGBA, new Uint8Array([0, 0, 0, 255]));
     this.dummyMaskTex = create1x1Tex(gl, gl.R8, gl.RED, new Uint8Array([0]));
+    this.bokehMatteTex = create1x1Tex(gl, gl.R8, gl.RED, new Uint8Array([255]));
     this.onLost = (e: Event) => {
       e.preventDefault();
       this.lost = true;
@@ -1618,6 +1720,27 @@ export class GlEditPipeline {
           curSlot = dst.idx;
           curIsSrgb = targetIsSrgb;
         }
+        continue;
+      }
+
+      if (op.op === 'portraitBokeh') {
+        const parsed = parsePortraitBokeh(p);
+        if (!parsed) continue;
+        const horiz = parsed.blur > 0 ? pickSlotExcluding(curSlot, -1, curW, curH) : null;
+        const dst = pickSlotExcluding(curSlot, horiz ? horiz.idx : -1, curW, curH);
+        this.drawPortraitBokeh(
+          curTex,
+          horiz ? horiz.slot : null,
+          dst.slot.fbo,
+          curW,
+          curH,
+          curIsSrgb,
+          targetIsSrgb,
+          parsed,
+        );
+        curTex = dst.slot.tex;
+        curSlot = dst.idx;
+        curIsSrgb = targetIsSrgb;
       }
     }
 
@@ -1678,6 +1801,7 @@ export class GlEditPipeline {
     this.clearMaskCache();
     gl.deleteTexture(this.curveTex);
     gl.deleteTexture(this.dummyMaskTex);
+    gl.deleteTexture(this.bokehMatteTex);
     gl.deleteVertexArray(this.vao);
     gl.deleteProgram(this.pointProg);
     gl.deleteProgram(this.geomProg);
@@ -1688,6 +1812,7 @@ export class GlEditPipeline {
     gl.deleteProgram(this.lineHealProg);
     gl.deleteProgram(this.bilateralProg);
     gl.deleteProgram(this.contourProg);
+    gl.deleteProgram(this.bokehProg);
   }
 
   private clearMaskCache(): void {
@@ -2496,6 +2621,93 @@ export class GlEditPipeline {
     gl.uniform4fv(gl.getUniformLocation(this.contourProg, 'uKernelsA'), this.contourABuf);
     gl.uniform4fv(gl.getUniformLocation(this.contourProg, 'uKernelsB'), this.contourBBuf);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
+  }
+
+  private drawPortraitBokeh(
+    srcTex: WebGLTexture,
+    horizSlot: FboSlot | null,
+    dstFbo: WebGLFramebuffer,
+    w: number,
+    h: number,
+    inputSrgb: boolean,
+    outputSrgb: boolean,
+    parsed: ParsedPortraitBokeh,
+  ): void {
+    const gl = this.gl;
+    if (this.bokehMatteKey !== parsed.matteKey) {
+      gl.bindTexture(gl.TEXTURE_2D, this.bokehMatteTex);
+      gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+      gl.texImage2D(
+        gl.TEXTURE_2D,
+        0,
+        gl.R8,
+        parsed.matteW,
+        parsed.matteH,
+        0,
+        gl.RED,
+        gl.UNSIGNED_BYTE,
+        parsed.matteAlpha,
+      );
+      gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+      this.bokehMatteKey = parsed.matteKey;
+    }
+
+    const blurT = clamp(parsed.blur / 100, 0, 1);
+    const expMult = Math.pow(2, parsed.bgExposure);
+    const satFactor = Math.max(1 + parsed.bgSaturation / 100, 0);
+    const sigma = bokehSigma(parsed.radius, w, h);
+    const half = bokehHalfWidth(sigma);
+    const inv2s2 = 1 / (2 * sigma * sigma);
+    let normW = 0;
+    for (let k = 0; k <= half; k++) {
+      const wk = Math.exp(-(k * k) * inv2s2);
+      normW += k === 0 ? wk : 2 * wk;
+    }
+
+    gl.useProgram(this.bokehProg);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, srcTex);
+    gl.uniform1i(gl.getUniformLocation(this.bokehProg, 'uSrcTex'), 0);
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, this.dummyMaskTex);
+    gl.uniform1i(gl.getUniformLocation(this.bokehProg, 'uHorizTex'), 1);
+    gl.activeTexture(gl.TEXTURE2);
+    gl.bindTexture(gl.TEXTURE_2D, this.bokehMatteTex);
+    gl.uniform1i(gl.getUniformLocation(this.bokehProg, 'uMatteTex'), 2);
+    gl.uniform1i(gl.getUniformLocation(this.bokehProg, 'uInputSrgb'), inputSrgb ? 1 : 0);
+    gl.uniform2f(gl.getUniformLocation(this.bokehProg, 'uTexel'), 1 / w, 1 / h);
+    gl.uniform1i(gl.getUniformLocation(this.bokehProg, 'uHalf'), half);
+    gl.uniform1f(gl.getUniformLocation(this.bokehProg, 'uInv2SigmaSq'), inv2s2);
+    gl.uniform1f(gl.getUniformLocation(this.bokehProg, 'uInvNormW'), 1 / normW);
+    gl.uniform4f(
+      gl.getUniformLocation(this.bokehProg, 'uParams'),
+      blurT,
+      expMult,
+      satFactor,
+      parsed.edgeFeather,
+    );
+
+    if (horizSlot && blurT > 0) {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, horizSlot.fbo);
+      gl.viewport(0, 0, w, h);
+      gl.uniform1i(gl.getUniformLocation(this.bokehProg, 'uOutputSrgb'), 0);
+      gl.uniform1i(gl.getUniformLocation(this.bokehProg, 'uMode'), 0);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+      gl.bindFramebuffer(gl.FRAMEBUFFER, dstFbo);
+      gl.viewport(0, 0, w, h);
+      gl.activeTexture(gl.TEXTURE1);
+      gl.bindTexture(gl.TEXTURE_2D, horizSlot.tex);
+      gl.uniform1i(gl.getUniformLocation(this.bokehProg, 'uOutputSrgb'), outputSrgb ? 1 : 0);
+      gl.uniform1i(gl.getUniformLocation(this.bokehProg, 'uMode'), 1);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+    } else {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, dstFbo);
+      gl.viewport(0, 0, w, h);
+      gl.uniform1i(gl.getUniformLocation(this.bokehProg, 'uOutputSrgb'), outputSrgb ? 1 : 0);
+      gl.uniform1i(gl.getUniformLocation(this.bokehProg, 'uMode'), 2);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+    }
   }
 
   private drawGeom(

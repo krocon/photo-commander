@@ -147,3 +147,45 @@ export async function httpHealth(): Promise<ServerHealth | null> {
     return null;
   }
 }
+
+/** Isolated GET call for client proofing routes (`/api/proofing/...`, `A88`). */
+export async function httpProofingGet<T>(url: string): Promise<T> {
+  let response: Response;
+  try {
+    response = await fetch(url, {
+      method: 'GET',
+      credentials: 'same-origin',
+      cache: 'no-store',
+    });
+  } catch {
+    throw unavailable();
+  }
+  if (!response.ok) throw await errorOf(response);
+  try {
+    return (await response.json()) as T;
+  } catch {
+    throw unavailable('the answer is no JSON');
+  }
+}
+
+/** Isolated POST call for client proofing mutations (`/api/proofing/pick`, `A88`). */
+export async function httpProofingPost<T>(url: string, body: unknown): Promise<T> {
+  let response: Response;
+  try {
+    response = await fetch(url, {
+      method: 'POST',
+      headers: HEADERS,
+      body: JSON.stringify(body),
+      credentials: 'same-origin',
+      cache: 'no-store',
+    });
+  } catch {
+    throw unavailable();
+  }
+  if (!response.ok) throw await errorOf(response);
+  try {
+    return (await response.json()) as T;
+  } catch {
+    throw unavailable('the answer is no JSON');
+  }
+}

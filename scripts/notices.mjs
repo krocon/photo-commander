@@ -39,6 +39,12 @@ const BUNDLED_MODELS = [
     license: 'Apache-2.0',
     licenceFile: 'LICENSE-FACEMESH',
   },
+  {
+    name: 'mediapipe-selfie-segmentation',
+    label: 'MediaPipe Selfie Segmentation (selfie_segmentation.onnx, Apache-2.0, ONNX model)',
+    license: 'Apache-2.0',
+    licenceFile: 'LICENSE-SELFIE-SEG',
+  },
 ];
 
 /**

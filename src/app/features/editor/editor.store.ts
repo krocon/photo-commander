@@ -233,6 +233,10 @@ export class EditorStore {
   readonly seriesStrength = signal(85);
   readonly seriesBusy = signal(false);
 
+  // Portrait Bokeh / Subject Separation state (`A86`)
+  readonly bokehSectionOpen = signal(false);
+  readonly bokehBusy = signal(false);
+
   private readonly history = new EditHistory();
   private readonly historyTick = signal(0);
 
@@ -257,6 +261,30 @@ export class EditorStore {
       if (found) return found;
     }
     return list.find((o) => o.op === 'spotHeal') ?? null;
+  });
+
+  readonly activeBokehOp = computed<EditOp | null>(() => {
+    const sel = this.selectedOpId();
+    const list = this.ops();
+    if (sel) {
+      const found = list.find((o) => o.id === sel && o.op === 'portraitBokeh');
+      if (found) return found;
+    }
+    return list.find((o) => o.op === 'portraitBokeh') ?? null;
+  });
+
+  readonly bokehParams = computed(() => {
+    const op = this.activeBokehOp();
+    const p = op?.params ?? {};
+    const num = (k: string, d: number) =>
+      typeof p[k] === 'number' && Number.isFinite(p[k]) ? (p[k] as number) : d;
+    return {
+      blur: num('blur', 0),
+      radius: num('radius', 3.0),
+      bgExposure: num('bgExposure', 0),
+      bgSaturation: num('bgSaturation', 0),
+      edgeFeather: num('edgeFeather', 0.35),
+    };
   });
   readonly activeSpots = computed<readonly SpotHealEntry[]>(() => readSpots(this.activeSpotOp()));
   readonly hasSpots = computed(() => this.activeSpots().length > 0);
@@ -1876,6 +1904,89 @@ export class EditorStore {
     if (!this.active() || this.dockTab() !== 'edit') this.openEditor('edit');
     this.colorGradingSectionOpen.set(true);
     this.colorGradingSectionFocusTick.update((n) => n + 1);
+  }
+
+  openBokehSection(): void {
+    if (!this.viewer.open()) return;
+    if (!this.active() || this.dockTab() !== 'edit') this.openEditor('edit');
+    this.bokehSectionOpen.set(true);
+  }
+
+  /** Runs local subject segmentation (`selfie_segmentation.onnx`, `A86`) and inserts/replaces `portraitBokeh`. */
+  async separateBackground(): Promise<void> {
+    if (!this.writable() || this.bokehBusy()) return;
+    const scanId = this.loadedScanId ?? this.photos.opened()?.scanId ?? null;
+    const photoId = this.photoId() ?? this.viewer.photo()?.id ?? null;
+    if (!scanId || !photoId) return;
+
+    this.bokehBusy.set(true);
+    try {
+      const current = this.ops();
+      const existingIdx = current.findIndex((o) => o.op === 'portraitBokeh');
+      const opsBefore = existingIdx >= 0 ? current.slice(0, existingIdx) : current;
+      const resp = await this.sidecar.detectPortraitMasks({
+        scanId,
+        photoId,
+        target: 'portraitBokeh',
+        opsBefore,
+        intensity: this.portraitIntensity(),
+      });
+      const op = resp.suggestedOp;
+      if (!op) {
+        this.notices.show(EDITOR_TEXTS.bokehNoneFound, 'info');
+        return;
+      }
+      const next = cloneOps(current);
+      if (existingIdx >= 0) {
+        next[existingIdx] = { ...op, id: next[existingIdx].id };
+      } else {
+        next.push({ ...op, id: nextOpId(next) });
+      }
+      const savedId = existingIdx >= 0 ? next[existingIdx].id : next[next.length - 1].id;
+      this.applyDiscreteMutation(current, next, savedId);
+      this.bokehSectionOpen.set(true);
+    } catch (e) {
+      this.notices.show(describeFsError(toFsError(e)), 'error');
+    } finally {
+      this.bokehBusy.set(false);
+    }
+  }
+
+  /** Updates numeric sliders on the active `portraitBokeh` op while preserving its matte (`A86`). */
+  updatePortraitBokeh(
+    patch: Partial<{
+      blur: number;
+      radius: number;
+      bgExposure: number;
+      bgSaturation: number;
+      edgeFeather: number;
+    }>,
+  ): void {
+    if (!this.writable()) return;
+    const existing = this.activeBokehOp();
+    if (!existing) return;
+    const before = this.ops();
+    const next = before.map((op) =>
+      op.id === existing.id
+        ? {
+            ...op,
+            enabled: true,
+            params: { ...op.params, ...patch },
+          }
+        : op,
+    );
+    this.applyLiveOrDiscreteMutation(before, next, existing.id);
+  }
+
+  /** Removes the active `portraitBokeh` step from the action chain (`A86`). */
+  removePortraitBokeh(): void {
+    if (!this.writable()) return;
+    const existing = this.activeBokehOp();
+    if (!existing) return;
+    const before = this.ops();
+    const next = before.filter((op) => op.id !== existing.id);
+    const nextSel = this.selectedOpId() === existing.id ? null : this.selectedOpId();
+    this.applyDiscreteMutation(before, next, nextSel);
   }
 
   openHeadshotSection(): void {

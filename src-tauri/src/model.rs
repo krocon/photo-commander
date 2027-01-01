@@ -264,8 +264,40 @@ pub enum ExportDestination {
     Download,
 }
 
-/// Parameters for `export_photos` (A56, A57, E33).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+/// Placement of a pure-Rust export text watermark (`A87`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum WatermarkPosition {
+    #[default]
+    BottomRight,
+    BottomLeft,
+    Center,
+    Tiled,
+}
+
+fn default_watermark_opacity() -> f32 {
+    65.0
+}
+
+fn default_watermark_scale() -> f32 {
+    1.0
+}
+
+/// Optional text watermark applied only to temporary exported images (`A87`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WatermarkSpec {
+    pub text: String,
+    #[serde(default)]
+    pub position: WatermarkPosition,
+    #[serde(default = "default_watermark_opacity")]
+    pub opacity: f32,
+    #[serde(default = "default_watermark_scale")]
+    pub scale: f32,
+}
+
+/// Parameters for `export_photos` (A56, A57, A87, E33).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ExportRequest {
     pub scan_id: String,
@@ -282,6 +314,78 @@ pub struct ExportRequest {
     pub conflict: ConflictPolicy,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name_template: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub output_sharpen: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub watermark: Option<WatermarkSpec>,
+}
+
+/// Reusable export recipe stored under `<config>/export-profiles/<slug>.json` or built in (`A87`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExportProfile {
+    pub slug: String,
+    pub name: String,
+    #[serde(default)]
+    pub builtin: bool,
+    pub format: ExportFormat,
+    pub quality: u8,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bit_depth: Option<u8>,
+    #[serde(default)]
+    pub max_side: Option<u32>,
+    pub color_space: ExportColorSpace,
+    pub keep_exif: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name_template: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub output_sharpen: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub watermark: Option<WatermarkSpec>,
+    pub updated_at: String,
+}
+
+/// Request payload for `save_export_profile` (`A87`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SaveExportProfileRequest {
+    pub name: String,
+    pub format: ExportFormat,
+    pub quality: u8,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bit_depth: Option<u8>,
+    #[serde(default)]
+    pub max_side: Option<u32>,
+    pub color_space: ExportColorSpace,
+    pub keep_exif: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name_template: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub output_sharpen: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub watermark: Option<WatermarkSpec>,
+}
+
+/// Client selection record stored exclusively under `<config>/proofing/<galleryId>.json` (`A88`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProofingPick {
+    #[serde(default)]
+    pub favorite: bool,
+    #[serde(default)]
+    pub rating: u8,
+    #[serde(default)]
+    pub comment: String,
+    #[serde(default)]
+    pub updated_at: String,
+}
+
+/// Summary of client proofing picks for one gallery (`A88`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProofingGalleryPicks {
+    pub gallery_id: String,
+    pub picks: std::collections::BTreeMap<String, ProofingPick>,
 }
 
 /// Immediate return value of `export_photos` before progress events stream (A56).
@@ -600,6 +704,9 @@ pub enum MaskTarget {
     DodgeBurn,
     QuickPortrait,
     BeautySuite,
+    Subject,
+    Background,
+    PortraitBokeh,
 }
 
 /// Beauty style preset for `MaskTarget::BeautySuite` and Smart Portrait Profiles (`A78`, `E45`).

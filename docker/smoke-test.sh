@@ -202,6 +202,10 @@ step "the guard: foreign host names and foreign pages are refused"
 [ "$(status -H 'sec-fetch-site: cross-site' "$BASE/thumb/$scan_id.$portrait.256")" = "403" ] ||
   fail "a foreign page got a thumbnail"
 
+step "client proofing is disabled by default (404)"
+[ "$(status "$BASE/proofing")" = "404" ] || fail "/proofing did not return 404 by default"
+[ "$(status "$BASE/api/proofing/galleries")" = "404" ] || fail "/api/proofing/galleries did not return 404 by default"
+
 step "restart: the cache is still there, the ids are the same"
 files="$(docker exec "$NAME" find /config/cache -type f | wc -l)"
 [ "$files" -gt 0 ] || fail "nothing was cached below /config/cache"

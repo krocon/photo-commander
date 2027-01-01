@@ -17,6 +17,8 @@ import type {
   SpotHealEntry,
 } from '../../core/sidecar/sidecar.models';
 import {
+  DEFAULT_BOKEH_EDGE_FEATHER,
+  DEFAULT_BOKEH_RADIUS,
   DEFAULT_COLOR_GRADING_BLENDING,
   DEFAULT_MONO_BLUE,
   DEFAULT_MONO_GREEN,
@@ -60,6 +62,7 @@ export const KNOWN_OPS = [
   'skinSmooth',
   'wrinkleReduce',
   'faceContour',
+  'portraitBokeh',
   'masked',
 ] as const;
 
@@ -168,6 +171,14 @@ export function defaultParams(op: KnownOpType): Record<string, unknown> {
       };
     case 'faceContour':
       return { faces: [] };
+    case 'portraitBokeh':
+      return {
+        blur: 0,
+        radius: DEFAULT_BOKEH_RADIUS,
+        bgExposure: 0,
+        bgSaturation: 0,
+        edgeFeather: DEFAULT_BOKEH_EDGE_FEATHER,
+      };
     case 'masked':
       return {
         role: 'custom',
@@ -255,6 +266,10 @@ export function isNeutralParams(op: string, params: Record<string, unknown>): bo
         );
       });
     }
+    case 'portraitBokeh':
+      return (
+        n('blur') <= 0 && Math.abs(n('bgExposure')) <= 1e-4 && Math.abs(n('bgSaturation')) <= 1e-4
+      );
     case 'monochrome':
     case 'rotate':
     case 'masked':

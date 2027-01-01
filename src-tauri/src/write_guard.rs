@@ -12,7 +12,7 @@
 use std::path::{Path, PathBuf};
 
 /// Below `src-tauri/`: modules allowed to contain raw writing `std::fs` calls.
-const MAY_WRITE: [&str; 7] = [
+const MAY_WRITE: [&str; 8] = [
     "src/fs_atomic.rs",
     "src/config_file.rs",
     "src/scan_cache.rs",
@@ -22,17 +22,21 @@ const MAY_WRITE: [&str; 7] = [
     "src/sidecar_store.rs",
     // Needs `remove_file` to delete `<config>/presets/<slug>.json` after slug & symlink checks.
     "src/presets.rs",
+    // Needs `remove_file` to delete `<config>/export-profiles/<slug>.json` after slug & symlink checks (A87).
+    "src/export_profiles.rs",
     // Controlled export writer (A46): creates target subfolders/archives and deletes temp export
     // files; refuses overwriting originals (`WouldOverwriteOriginal`) and symlinks.
     "src/export_writer.rs",
 ];
 
 /// Who has `fs_atomic` write a file into a folder of `Dirs`.
-const OWN_FILES: [&str; 6] = [
+const OWN_FILES: [&str; 8] = [
     "src/counts.rs",
+    "src/export_profiles.rs",
     "src/keymap_file.rs",
     "src/library.rs",
     "src/presets.rs",
+    "src/proofing_store.rs",
     "src/scan_cache.rs",
     "src/settings.rs",
 ];
@@ -188,6 +192,9 @@ fn only_the_audited_writers_call_write_atomic_outside_own_folders() {
         "sidecar_store::batch_apply_ops",
         "presets::save",
         "presets::delete",
+        "export_profiles::save",
+        "export_profiles::delete",
+        "proofing_store::set_pick",
     ] {
         assert_eq!(who(call), [MAY_EXPORT], "{call}");
     }

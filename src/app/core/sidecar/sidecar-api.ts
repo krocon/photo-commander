@@ -11,6 +11,7 @@ import {
   EditOpTemplate,
   EditPreset,
   ExportEvent,
+  ExportProfile,
   ExportRequest,
   ExportStarted,
   HeadshotFramingRequest,
@@ -20,6 +21,8 @@ import {
   PhotoTagsPatch,
   PortraitProfileBatchResult,
   PortraitProfileRequest,
+  ProofingGalleryPicks,
+  SaveExportProfileRequest,
   SeriesMatchRequest,
   SeriesMatchResult,
 } from './sidecar.models';
@@ -81,6 +84,18 @@ export abstract class SidecarApi {
   abstract savePreset(name: string, ops: readonly EditOpTemplate[]): Promise<EditPreset>;
 
   abstract deletePreset(slug: string): Promise<void>;
+
+  /** Lists built-in and saved export profiles (`A87`). */
+  abstract listExportProfiles(): Promise<ExportProfile[]>;
+
+  /** Saves a custom export profile under `<config>/export-profiles/` (`A87`). */
+  abstract saveExportProfile(request: SaveExportProfileRequest): Promise<ExportProfile>;
+
+  /** Deletes a user-saved export profile by slug (`A87`). */
+  abstract deleteExportProfile(slug: string): Promise<void>;
+
+  /** Lists client proofing picks stored under `<config>/proofing/` (`A88`). */
+  abstract listProofingPicks(): Promise<ProofingGalleryPicks[]>;
 
   /** Desktop only: native OS folder chooser for export output. */
   abstract pickExportFolder(defaultPath?: string | null): Promise<string | null>;
@@ -181,6 +196,22 @@ export class BackendSidecarApi extends SidecarApi {
 
   deletePreset(slug: string): Promise<void> {
     return call<void>('delete_preset', { slug });
+  }
+
+  listExportProfiles(): Promise<ExportProfile[]> {
+    return call<ExportProfile[]>('list_export_profiles');
+  }
+
+  saveExportProfile(request: SaveExportProfileRequest): Promise<ExportProfile> {
+    return call<ExportProfile>('save_export_profile', { request });
+  }
+
+  deleteExportProfile(slug: string): Promise<void> {
+    return call<void>('delete_export_profile', { slug });
+  }
+
+  listProofingPicks(): Promise<ProofingGalleryPicks[]> {
+    return call<ProofingGalleryPicks[]>('list_proofing_picks');
   }
 
   pickExportFolder(defaultPath?: string | null): Promise<string | null> {
