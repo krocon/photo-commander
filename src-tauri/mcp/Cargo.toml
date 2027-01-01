@@ -17,6 +17,10 @@ path = "src/lib.rs"
 name = "photo-commander-mcp"
 path = "src/main.rs"
 
+[features]
+default = ["face-detect"]
+face-detect = ["pc_lib/face-detect"]
+
 [dependencies]
 # Core library without Tauri/WebKit (A2, A3, A59)
 pc_lib = { package = "photo-commander", path = "..", default-features = false }

@@ -13,7 +13,9 @@
 !src-tauri/build.rs
 !src-tauri/src
 !src-tauri/server
+!src-tauri/mcp
 !src-tauri/vendor
+!docs/schemas
 !docker/entrypoint.sh
 !LICENSE
 !THIRD-PARTY-NOTICES.txt

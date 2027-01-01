@@ -82,4 +82,4 @@ flowchart LR
 - [x] M1: Generische Masken- & Oklab-Engine (Rust + WebGL2 + Golden-Vektoren)
 - [x] M2: Lokaler Smart-Seed-Zahndetektor (Rust) & MCP-Tool `detect_portrait_masks`
 - [x] M3: Editor-UI „Masken“ & interaktives Bühnen-Overlay
-- [ ] M4: Vollautomatische Zero-Click Gesicht-/Zahnerkennung (`tract-onnx`) & Sclera-Referenz
+- [x] M4: Vollautomatische Zero-Click Gesicht-/Zahnerkennung (`tract-onnx`) & Sclera-Referenz

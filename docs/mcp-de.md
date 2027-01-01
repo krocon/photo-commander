@@ -99,12 +99,12 @@ Für `photo-commander-mcp` gelten exakt dieselben Garantien wie in der Desktop-A
 - **Keine Dateinamen im Log**: Meldungen und Fehler erscheinen ausschließlich auf `stderr` (niemals auf `stdout`) und
   enthalten weder Fotodateinamen noch Ordnernamen oder Stack-Traces.
 
-## MCP-Tools (12)
+## MCP-Tools (13)
 
 Alle Tools definieren ein striktes JSON Schema (`inputSchema`) und liefern deterministische JSON-Ergebnisse sowohl in
 `content` als auch in `structuredContent` (bei Vorschauen zusätzlich `ImageContent`).
 
-### Lesende Tools (6 – immer verfügbar)
+### Lesende Tools (7 – immer verfügbar)
 
 | Tool | Parameter | Beschreibung & Rückgabe |
 |---|---|---|
@@ -114,6 +114,7 @@ Alle Tools definieren ein striktes JSON Schema (`inputSchema`) und liefern deter
 | `get_photo_info` | `scanId: string`, `photoId: string` | Liefert EXIF-Daten, Pixelmaße, Größe der eingebetteten Vorschau, aktuelle `tags`, alle Geschwister-Varianten desselben Originals sowie Anzahl & Liste der `ops` |
 | `get_photo_preview` | `scanId: string`, `photoId: string`, `size?: 256\|512\|1024` (Standard `512`), `unedited?: boolean` (Standard `false`) | Rendert über `AppCore` (Disk-Cache + Speicherbudget) und liefert das JPEG als MCP `ImageContent` (`type: "image"`, `mimeType: "image/jpeg"`, Base64) samt kompaktem Metadaten-Textblock – ideal für Vision-LLMs |
 | `get_edit_ops` | `scanId: string`, `photoId: string` | Liefert die vollständige `PhotoSidecar` (`ops`, `tags`, `editHash`, `label`) |
+| `detect_portrait_masks` | `scanId: string`, `photoId: string`, `target: 'teeth'`, `seeds?: { x: number, y: number }[]` (max. `16`) | Erkennt Portrait-Maskenbereiche lokal (`A68`, `A69`) und liefert `{ method: 'autoFace' \| 'seed', regions, suggestedOp }`. Ohne `seeds` läuft die lokale Gesichts- und Landmark-Erkennung (`tract-onnx`) über alle lächelnden Gesichter inkl. Gruppenfotos und Sclera-Kalibrierung; mit `seeds` die reine Rust-Smart-Seed-Erkennung an den normierten Punkten. Immer Read-Only – schreibt nie auf Platte |
 
 ### Schreibende Tools (6 – nur mit `--writable` / `PC_WRITABLE=true`)
 
@@ -338,3 +339,10 @@ steuern:
 > „Liste alle Fotos in `/Users/du/Pictures/2025-Island` mit `minRating: 4` und `rejected: "hide"`. Exportiere sie über
 > `export_photos` als sRGB-JPEGs (Qualität `90`, `maxSide: 2048`, `keepExif: true`, `excludeRejected: true`) in den
 > Unterordner `jpg-out`.“
+
+### 5. Nicht-destruktive Portrait-Zahnaufhellung
+
+> „Lege für `WED_0412.ARW` per `create_variant` eine neue Variante `Portrait Retusche` an. Rufe `detect_portrait_masks`
+> mit `target: "teeth"` auf (ohne `seeds` für die automatische Erkennung aller lächelnden Gesichter). Hänge die
+> zurückgegebene `suggestedOp` per `update_edit_ops` an, prüfe das Ergebnis in `1024 px` mit `get_photo_preview` und
+> justiere bei Bedarf `yellowReduce`, `lift` oder `warmthPreserve` für eine natürliche Lichtstimmung.“

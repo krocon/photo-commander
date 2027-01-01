@@ -8,6 +8,7 @@ import {
   fillMissing,
   group,
   licenceFiles,
+  modelComponents,
   normalise,
   render,
   shippedCrates,
@@ -177,4 +178,14 @@ test('notices --check: a CRLF checkout (git autocrlf on Windows) is still up to 
   assert.ok(upToDate('A\r\n\r\nB text\r\n', generated));
   assert.ok(!upToDate('A\r\n\r\nB other\r\n', generated));
   assert.ok(!upToDate('', generated));
+});
+
+test('bundled ONNX models ship their licence files and special note', () => {
+  const models = modelComponents();
+  assert.equal(models.length, 2);
+  for (const m of models) {
+    assert.ok(m.texts.length === 1 && m.texts[0].length > 100, m.label);
+  }
+  const notes = specialNotes(models).join('\n');
+  assert.match(notes, /src-tauri\/src\/image\/detect\/models/);
 });

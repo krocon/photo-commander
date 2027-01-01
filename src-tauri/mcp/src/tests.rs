@@ -291,6 +291,33 @@ async fn handshake_resources_and_read_only_enforcement() {
     );
     assert_eq!(detected["structuredContent"]["suggestedOp"]["op"], "masked");
 
+    // Read-only zero-click detect_portrait_masks (without seeds) works automatically when
+    // compiled with `face-detect` (M4) and reports `detection_unavailable` otherwise.
+    let auto_detected = mcp
+        .call_tool(
+            "detect_portrait_masks",
+            json!({
+                "scanId": scan_id,
+                "photoId": photo_id,
+                "target": "teeth"
+            }),
+        )
+        .await;
+    #[cfg(feature = "face-detect")]
+    {
+        assert!(auto_detected.get("isError").is_none(), "{auto_detected}");
+        assert_eq!(auto_detected["structuredContent"]["method"], "autoFace");
+        assert!(auto_detected["structuredContent"]["regions"].is_array());
+    }
+    #[cfg(not(feature = "face-detect"))]
+    {
+        assert_eq!(auto_detected["isError"], true);
+        assert_eq!(
+            auto_detected["structuredContent"]["code"],
+            "detection_unavailable"
+        );
+    }
+
     // 5. Direct calls to all 6 write tools are refused with `read_only`
     for (tool, args) in [
         (

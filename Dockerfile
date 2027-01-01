@@ -36,6 +36,8 @@ COPY src-tauri/Cargo.toml src-tauri/Cargo.lock src-tauri/build.rs ./
 COPY src-tauri/vendor ./vendor
 COPY src-tauri/src ./src
 COPY src-tauri/server ./server
+COPY src-tauri/mcp ./mcp
+COPY docs/schemas /src/docs/schemas
 ENV CARGO_PROFILE_RELEASE_STRIP=symbols
 RUN --mount=type=cache,id=pc-registry,target=/usr/local/cargo/registry,sharing=locked \
     --mount=type=cache,id=pc-target-${TARGETARCH},target=/src/src-tauri/target,sharing=locked \

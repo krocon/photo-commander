@@ -68,4 +68,130 @@ describe('MaskPanel', () => {
     shapeItem.dispatchEvent(new PointerEvent('pointerleave'));
     expect(editor.hoveredShapeId()).toBeNull();
   });
+
+  it('triggers zero-click auto teeth detection for group photos via the primary button (M4, E39)', async () => {
+    const { fixture, el, editor, api } = await setup();
+    const requests: Parameters<NonNullable<typeof api.sidecar.detectResponder>>[0][] = [];
+    api.sidecar.detectResponder = async (req) => {
+      requests.push(req);
+      return {
+        method: 'autoFace',
+        regions: [
+          {
+            id: 'teeth_1',
+            label: 'Teeth',
+            confidence: 0.92,
+            bounds: { x: 0.2, y: 0.4, width: 0.08, height: 0.04 },
+            shape: {
+              id: 'sh_teeth_1',
+              kind: 'polygon',
+              mode: 'add',
+              enabled: true,
+              strength: 1,
+              feather: 0.004,
+              points: [
+                [0.2, 0.4],
+                [0.28, 0.4],
+                [0.28, 0.44],
+                [0.2, 0.44],
+              ],
+            },
+            range: { l: { min: 0.25, max: 0.92, feather: 0.08 }, a: { max: 0.07, feather: 0.025 } },
+            floorB: 0.02,
+          },
+          {
+            id: 'teeth_2',
+            label: 'Teeth 2',
+            confidence: 0.89,
+            bounds: { x: 0.6, y: 0.42, width: 0.08, height: 0.04 },
+            shape: {
+              id: 'sh_teeth_2',
+              kind: 'polygon',
+              mode: 'add',
+              enabled: true,
+              strength: 1,
+              feather: 0.004,
+              points: [
+                [0.6, 0.42],
+                [0.68, 0.42],
+                [0.68, 0.46],
+                [0.6, 0.46],
+              ],
+            },
+            range: { l: { min: 0.25, max: 0.92, feather: 0.08 }, a: { max: 0.07, feather: 0.025 } },
+            floorB: 0.02,
+          },
+        ],
+        suggestedOp: {
+          id: 'op_teeth_1',
+          op: 'masked',
+          enabled: true,
+          label: 'Teeth whitening',
+          params: {
+            role: 'teeth',
+            opacity: 100,
+            invert: false,
+            mask: {
+              shapes: [
+                {
+                  id: 'sh_teeth_1',
+                  kind: 'polygon',
+                  mode: 'add',
+                  enabled: true,
+                  strength: 1,
+                  feather: 0.004,
+                  points: [
+                    [0.2, 0.4],
+                    [0.28, 0.4],
+                    [0.28, 0.44],
+                    [0.2, 0.44],
+                  ],
+                },
+                {
+                  id: 'sh_teeth_2',
+                  kind: 'polygon',
+                  mode: 'add',
+                  enabled: true,
+                  strength: 1,
+                  feather: 0.004,
+                  points: [
+                    [0.6, 0.42],
+                    [0.68, 0.42],
+                    [0.68, 0.46],
+                    [0.6, 0.46],
+                  ],
+                },
+              ],
+            },
+            ops: [
+              {
+                id: 'sub_1',
+                op: 'neutralize',
+                enabled: true,
+                params: {
+                  yellowReduce: 35,
+                  redReduce: 0,
+                  floorB: 0.02,
+                  warmthPreserve: 40,
+                  lift: 15,
+                },
+              },
+            ],
+          },
+        },
+      };
+    };
+
+    const autoBtn = el.querySelector<HTMLButtonElement>('.auto-btn')!;
+    expect(autoBtn).not.toBeNull();
+    autoBtn.click();
+    await Promise.resolve();
+    await Promise.resolve();
+    fixture.detectChanges();
+
+    expect(requests).toHaveLength(1);
+    expect(requests[0].seeds).toBeUndefined();
+    expect(editor.activeMask()?.params['role']).toBe('teeth');
+    expect(el.querySelectorAll('.shape-item')).toHaveLength(2);
+  });
 });

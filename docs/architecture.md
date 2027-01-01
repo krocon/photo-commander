@@ -130,6 +130,19 @@ Ablage außerhalb der Foto-Ordner:
 | A61 | **Leere Dateien aufräumen**: Werden alle Tags eines unbearbeiteten Fotos auf Standard zurückgesetzt, entfällt sein Eintrag in `.photo-commander.json`; eine leere `.photo-commander.json` wird entfernt | saubere Ordner ohne Rückstände |
 | A62 | **Scan-Integration ohne zusätzliche Syscalls**: `scan::walk` sammelt `.photo-commander.json` und `<foto>.json` im bestehenden `read_dir`-Durchlauf ein; unveränderte Einzel-Sidecars kommen aus dem Scan-Cache | 1 000 Fotos im NAS-Ordner erfordern höchstens 1 JSON-Read |
 
+### Generische Masken & lokale Portrait-Retusche (`A63–A70`)
+
+| Nr. | Entscheidung | Begründung |
+|---|---|---|
+| A63 | **Lokale Anpassungen als eigener Op-Typ `masked` (`sidecar-v1`)**: Eine `masked`-Op kapselt `role`, `opacity`, `invert`, `mask: { shapes[], range? }` und `ops[]` (ohne Verschachtelung oder Geometrie-Ops). Ältere Versionen erkennen `masked` als unbekannte Op, erhalten sie unverändert und überspringen sie beim Rendern | verhindert, dass ältere Versionen lokale Korrekturen fälschlich global anwenden (`A50`) |
+| A64 | **Vektor-SDF-Masken statt Raster-Bitmaps**: Alle Maskenformen (`polygon`, `brush`, `radial`, `linear`) liegen als kompakte normierte Koordinaten `[0, 1]²` im JSON-Sidecar und werden in Rust, WebGL2 (`R16F`/`R8`-FBO) und Canvas2D auf jeder Zielauflösung mit `≤ 1/255` Abweichung ausgewertet (`tests/edit-vectors.json`) | auflösungsunabhängig für 256-px-Thumbnails bis 61-MP-Exporte, diffbar, keine Binärdateien im Foto-Ordner (`A46`, `A54`) |
+| A65 | **Strikte Trennung von Erkennung und Rendering**: Detektoren laufen genau einmal auf einer Arbeitsvorschau (`≤ 1 600 px`) und liefern reine Vektor-Polygone + Oklab-Kalibrierung. Thumbnails, Live-Editor und Export führen niemals eine Erkennung aus | 60-fps-Bearbeitung und schneller Export ohne ML-Overhead |
+| A66 | **Oklab-Neutralisierung (`neutralize`) + Farb-/Helligkeits-Range-Gate (`OklabRange`)**: `neutralize` arbeitet wahrnehmungsgleich in Oklab (`yellowReduce`, `redReduce`, `floorB`, `warmthPreserve`, `lift` mit Tiefen-/Glanzlicht-Schutz). Das optionale `OklabRange`-Gate filtert auf Eingangspixeln Zahnfleisch, Lippen und dunkle Zahnzwischenräume weich heraus | natürliche, harmonische Zahnaufhellung ohne „Tipp-Ex“- oder Blaustich-Artefakte |
+| A67 | **Konservative BBox-Beschneidung & FBO-Caching**: In Rust begrenzt die exakte Pixel-BBox aller aktiven Maskenformen die innere Auswertung (invertierte/leere Masken fallen auf Vollbild zurück); im WebGL2-Editor werden SDF-Masken-FBOs über `maskGeometryCacheKey` gecacht, sodass Regler-Ziehen die Maske nicht neu rastert | flüssige Live-Vorschau und geringe Export-Mehrkosten bei kleinen Masken |
+| A68 | **Zweistufige lokale Zahnerkennung (`image/detect/`)**: Stufe B (`teeth_seed.rs`, 0 neue Crates) findet ab einem Klickpunkt per Oklab-Smart-Seed, geodätischem Region-Growing und Douglas-Peucker den Zahnbogen inkl. automatischer Foto-Kalibrierung. Stufe A (`faces.rs`, Cargo-Feature `face-detect`, Default aktiv) nutzt pures Rust `tract-onnx` mit zwei lokal gebündelten, permissiv lizenzierten ONNX-Modellen (YuNet MIT 227 KB + MediaPipe FaceMesh Apache-2.0 2,35 MB), erkennt alle lächelnden Gesichter inkl. Gruppenfotos, schätzt pro Gesicht die Augenweiß-(Sclera-)Referenz und übergibt jeden offenen Mund an Stufe B | 100 % offline, kein C++-Build im Container, ~22–43 ms pro Foto, sofort einsatzbereit auf Desktop, NAS und MCP |
+| A69 | **Read-Only-Erkennung in allen Hüllen (`detect_portrait_masks`)**: Der Command und das 13. MCP-Tool `detect_portrait_masks` schreiben niemals auf Platte und sind auch bei `PC_WRITABLE=false` / ohne `--writable` verfügbar (`A46`, `A60`) | sichere Vorschau- und Analyse-Workflows im Read-Only-Modus |
+| A70 | **Reines Rust ohne C++-Abhängigkeiten für ML-Inferenz**: `tract-onnx` (mit optionalem Feature `face-detect`) kompiliert im `rust:1-slim-trixie`-Container ohne `g++`, `cmake` oder externe Laufzeiten (`onnxruntime`) | hält den NAS-/Docker-Build schlank, reproduzierbar und wartungsarm |
+
 ## Regeln für den Code
 
 1. `invoke()`/`Channel` nur in `core/backend/call.ts`, `fetch()` nur in `core/backend/http.ts`.
@@ -187,6 +200,8 @@ JPEG XL (verlustfrei, pixelgleich), PSD und PSB. Echte Dateien dieser Formate la
 
 **Kopie von craft-libs** (A40): baut im geplanten Aufbau, rund 196 000 Zeilen Rust, 13 MB, Release-Build 29 s.
 
+**Lokale Portrait-Erkennung** (A68), Apple Silicon, Release-Build (`tract-onnx` 0.23.12): Modell-Laden & -Optimierung einmalig pro Prozess 40 ms (YuNet) + 46 ms (MediaPipe FaceMesh); Inferenz auf Hochzeits- und Gruppenfotos 17–20 ms (YuNet 640×640) + ~3,8 ms pro Gesicht (FaceMesh 192×192), gesamt ~22–43 ms bei 1–6 Gesichtern; Modellpaar gesamt 2,58 MB.
+
 **Nicht gemessen:** NAS-CPU, Netzlaufwerke, 48-MP-HEIC, Speicherbedarf, RAW anderer Hersteller.
 
 ## Abhängigkeiten (über CC hinaus)
@@ -196,6 +211,7 @@ JPEG XL (verlustfrei, pixelgleich), PSD und PSB. Echte Dateien dieser Formate la
 | `vendor/craft` | alle Bildformate, RAW-Vorschauen, Metadaten | seit Oktober 2026 in Entwicklung, Version 0.1.0 ohne Release; verlangt Rust 1.95. Lizenztexte, `NOTICE` und die Fogra-Quellenangabe von `craft-cms` gehören in `THIRD-PARTY-NOTICES.txt` |
 | `heic-rs` 0.1.4 | HEVC hinter `craft-heif` | jung und von einer Person gepflegt, darum `catch_unwind`, Größengrenzen und Tests mit kaputten Dateien. HEVC ist in manchen Ländern patentbehaftet |
 | `image` 0.25, `zune-jpeg` 0.5, `tiff`, `image-webp` | JPEG, PNG, GIF, BMP, TIFF, WebP hinter `craft-image-codecs`; `image` schreibt auch die Thumbnails | wie im Prompt verlangt |
+| `tract-onnx` 0.23.12 + gebündelte ONNX-Modelle (`YuNet`, `MediaPipe FaceMesh`) | lokale Zero-Click-Gesichts- und Landmark-Erkennung (`face-detect`, A68) | pures Rust ohne C++, 2,58 MB gebündelt (`MIT` + `Apache-2.0`), Lizenztexte via `pnpm notices` in `THIRD-PARTY-NOTICES.txt` |
 
 Gegenüber CC entfallen `zip`, `tar`, `sevenz-rust2`, `unrar-ng-sys`, `hayro`, `quick-xml` als direkte Abhängigkeit, `trash` und
 die übrigen Archiv- und PDF-Crates.

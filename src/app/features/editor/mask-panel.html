@@ -1,7 +1,18 @@
+<!-- Zero-click automatic teeth detection (M4, E35, E39) -->
+<button
+  #firstBtn
+  type="button"
+  class="btn primary auto-btn"
+  [disabled]="!editor.writable() || editor.maskDetecting()"
+  (click)="editor.detectTeethAuto()"
+>
+  <app-icon name="sparkle" [size]="14" />
+  <span>{{ t.maskAutoTeeth }}</span>
+</button>
+
 <!-- Quick-start creation buttons (E35) -->
 <div class="quick-grid">
   <button
-    #firstBtn
     type="button"
     class="btn quick-btn"
     [class.primary]="editor.maskTool() === 'teethSeed'"

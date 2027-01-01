@@ -632,7 +632,7 @@ export class EditorStore {
         opsBefore: before,
       });
       if (resp.regions.length === 0 || !resp.suggestedOp) {
-        this.notices.show(EDITOR_TEXTS.maskNoTeethFound, 'info');
+        this.notices.show(EDITOR_TEXTS.maskAutoNoneFound, 'info');
         return;
       }
       const current = this.ops();

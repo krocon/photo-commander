@@ -66,7 +66,7 @@ jpeg_size() {
 }
 # the id of the photo whose name begins with $2, from the event stream $1
 photo_id() {
-  echo "$1" | grep -o '"id":"[0-9a-f]\{16\}","name":"[^"]*"' | grep "\"name\":\"$2" |
+  echo "$1" | grep -o '"id":"[0-9a-f]\{16\}"[^}]*"name":"[^"]*"' | grep "\"name\":\"$2" |
     head -1 | cut -d '"' -f 4
 }
 # everything about the photo folder: names, owners, sizes, times, links, content
@@ -156,6 +156,10 @@ cmp -s "$WORK/photo.png" "$WORK/photos/Sommer 2025/Grüße 🏔/Panorama #1 100%
 step "photo details"
 info="$(api photo_info "{\"scanId\":\"$scan_id\",\"photoId\":\"$portrait\"}")"
 echo "$info" | grep -q 'Smoke Test' || fail "photo_info: $info"
+
+step "portrait mask detection (read-only, zero-click autoFace)"
+detect="$(api detect_portrait_masks "{\"request\":{\"scanId\":\"$scan_id\",\"photoId\":\"$portrait\",\"target\":\"teeth\"}}")"
+echo "$detect" | grep -q '"method":"autoFace"' || fail "detect_portrait_masks: $detect"
 
 step "download"
 curl -s -D "$WORK/headers" -o "$WORK/download" "$BASE/download/$scan_id.$portrait"

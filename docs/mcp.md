@@ -95,12 +95,12 @@ When enabled, `/mcp` shares the server's `AppCore` and cache and sits behind eve
 - **No filenames in logs**: logs and errors go strictly to `stderr` (never `stdout`) and never include photo file names,
   folder names or stack traces.
 
-## MCP Tools (12)
+## MCP Tools (13)
 
 All tools expose strict JSON Schemas (`inputSchema`) and return deterministic JSON payloads in both `content` and
 `structuredContent` (plus `ImageContent` for previews).
 
-### Read-only tools (6 — always available)
+### Read-only tools (7 — always available)
 
 | Tool | Parameters | Description & return value |
 |---|---|---|
@@ -110,6 +110,7 @@ All tools expose strict JSON Schemas (`inputSchema`) and return deterministic JS
 | `get_photo_info` | `scanId: string`, `photoId: string` | Returns EXIF metadata, pixel dimensions, embedded preview size, current `tags`, all sibling variants of the same original, and the count & list of `ops` |
 | `get_photo_preview` | `scanId: string`, `photoId: string`, `size?: 256\|512\|1024` (default `512`), `unedited?: boolean` (default `false`) | Renders via `AppCore` (disk cache + memory budget) and returns the JPEG as MCP `ImageContent` (`type: "image"`, `mimeType: "image/jpeg"`, Base64) plus a compact metadata text block — ideal for vision-capable models |
 | `get_edit_ops` | `scanId: string`, `photoId: string` | Returns the full `PhotoSidecar` (`ops`, `tags`, `editHash`, `label`) |
+| `detect_portrait_masks` | `scanId: string`, `photoId: string`, `target: 'teeth'`, `seeds?: { x: number, y: number }[]` (max `16`) | Locally detects portrait mask regions (`A68`, `A69`) and returns `{ method: 'autoFace' \| 'seed', regions, suggestedOp }`. Without `seeds`, runs offline face & landmark detection (`tract-onnx`) across all smiling faces (including group shots) with sclera calibration; with `seeds`, runs pure-Rust Smart-Seed detection at the given normalized points. Always read-only — never writes to disk |
 
 ### Writable tools (6 — require `--writable` / `PC_WRITABLE=true`)
 
@@ -331,3 +332,10 @@ Once connected (with `--writable` for prompts that tag, edit or export), you can
 > "List all photos in `/Users/you/Pictures/2025-Iceland` with `minRating: 4` and `rejected: "hide"`. Export them using
 > `export_photos` as sRGB JPEGs (quality `90`, `maxSide: 2048`, `keepExif: true`, `excludeRejected: true`) into the
 > `jpg-out` subfolder."
+
+### 5. Non-destructive portrait teeth retouching
+
+> "Create a new variant labelled `Portrait Retouch` for `WED_0412.ARW` via `create_variant`. Call
+> `detect_portrait_masks` with `target: "teeth"` (no seeds needed for automatic detection across all smiling faces).
+> Append the returned `suggestedOp` using `update_edit_ops`, inspect the result at `1024 px` via `get_photo_preview`,
+> and tune `yellowReduce` / `lift` / `warmthPreserve` if needed so the lighting stays natural."

@@ -1559,8 +1559,8 @@ mod tests {
         assert_eq!(resp["regions"].as_array().unwrap().len(), 1);
         assert_eq!(resp["suggestedOp"]["op"], "masked");
 
-        // Auto-face without seeds returns 501 detection_unavailable when face-detect is off.
-        let (status, err) = ro
+        // Auto-face without seeds runs Stage A when `face-detect` is active, else returns 501.
+        let (status, body) = ro
             .call(
                 "detect_portrait_masks",
                 json!({
@@ -1572,8 +1572,15 @@ mod tests {
                 }),
             )
             .await;
+        #[cfg(feature = "face-detect")]
+        {
+            assert_eq!(status, StatusCode::OK, "{body}");
+            assert_eq!(body["method"], "autoFace");
+            assert!(body["regions"].is_array());
+        }
+        #[cfg(not(feature = "face-detect"))]
         assert_eq!(
-            (status, err["code"].as_str()),
+            (status, body["code"].as_str()),
             (StatusCode::NOT_IMPLEMENTED, Some("detection_unavailable"))
         );
     }

@@ -68,6 +68,21 @@ pub fn detect_teeth_from_seed(
         }
     }
 
+    // Optional hard spatial guard from M4 mouth prior (with small tolerance margin).
+    let prior_roi_box = prior.map(|p| {
+        let pad_x = (p.mouth_box[2] - p.mouth_box[0]) * 0.12;
+        let pad_y = (p.mouth_box[3] - p.mouth_box[1]) * 0.16;
+        let px0 = (((p.mouth_box[0] - pad_x) * w as f32).floor() as isize - rx0 as isize)
+            .clamp(0, rw as isize - 1) as usize;
+        let py0 = (((p.mouth_box[1] - pad_y) * h as f32).floor() as isize - ry0 as isize)
+            .clamp(0, rh as isize - 1) as usize;
+        let px1 = (((p.mouth_box[2] + pad_x) * w as f32).ceil() as isize - rx0 as isize)
+            .clamp(1, rw as isize) as usize;
+        let py1 = (((p.mouth_box[3] + pad_y) * h as f32).ceil() as isize - ry0 as isize)
+            .clamp(1, rh as isize) as usize;
+        (px0, py0, px1, py1)
+    });
+
     // 3. Robust 9×9 seed-snap to brightest, least-red tooth enamel pixel.
     let snap_rad = 4isize.min((rw.min(rh) / 2) as isize);
     let (mut snap_x, mut snap_y) = (sx0, sy0);
@@ -82,13 +97,19 @@ pub fn detect_teeth_from_seed(
             if nx < 0 || nx >= rw as isize {
                 continue;
             }
-            let idx = (ny as usize) * rw + (nx as usize);
+            let (nxu, nyu) = (nx as usize, ny as usize);
+            if let Some((px0, py0, px1, py1)) = prior_roi_box
+                && (nxu < px0 || nxu >= px1 || nyu < py0 || nyu >= py1)
+            {
+                continue;
+            }
+            let idx = nyu * rw + nxu;
             let dist_penalty = 0.0015 * ((dx * dx + dy * dy) as f32).sqrt();
             let score = ok_l[idx] - 2.5 * ok_a[idx].max(0.0) - dist_penalty;
             if score > best_score {
                 best_score = score;
-                snap_x = nx as usize;
-                snap_y = ny as usize;
+                snap_x = nxu;
+                snap_y = nyu;
             }
         }
     }
@@ -132,21 +153,6 @@ pub fn detect_teeth_from_seed(
     let a_delta = (a_lip - a_seed).clamp(0.025, 0.16);
     let a_mid = a_seed + 0.45 * a_delta;
     let l_dark = (l_seed * 0.52).max(0.10);
-
-    // Optional hard spatial guard from M4 mouth prior (with small tolerance margin).
-    let prior_roi_box = prior.map(|p| {
-        let pad_x = (p.mouth_box[2] - p.mouth_box[0]) * 0.15;
-        let pad_y = (p.mouth_box[3] - p.mouth_box[1]) * 0.20;
-        let px0 = (((p.mouth_box[0] - pad_x) * w as f32).floor() as isize - rx0 as isize)
-            .clamp(0, rw as isize - 1) as usize;
-        let py0 = (((p.mouth_box[1] - pad_y) * h as f32).floor() as isize - ry0 as isize)
-            .clamp(0, rh as isize - 1) as usize;
-        let px1 = (((p.mouth_box[2] + pad_x) * w as f32).ceil() as isize - rx0 as isize)
-            .clamp(1, rw as isize) as usize;
-        let py1 = (((p.mouth_box[3] + pad_y) * h as f32).ceil() as isize - ry0 as isize)
-            .clamp(1, rh as isize) as usize;
-        (px0, py0, px1, py1)
-    });
 
     let is_enamel_like = |idx: usize| -> bool {
         let l = ok_l[idx];
@@ -352,7 +358,20 @@ pub fn detect_teeth_from_seed(
     let l_p18 = percentile(&mut arch_l.clone(), 0.18);
     let l_p90 = percentile(&mut arch_l, 0.90);
     let range_l_min = round4(l_p18.clamp(0.10, 0.88));
-    let range_l_max = 0.94f32;
+    // Sclera white-point upper luminance guard when available (Design 009 §5.2): protect specular
+    // highlights without ever clipping lit enamel (l_p90) when eyes are shaded or squinting.
+    let range_l_max = match prior.and_then(|p| p.sclera_ref) {
+        Some((l_sclera, _)) => {
+            let sclera_cap = l_sclera + 0.16;
+            let enamel_floor = (l_p90 + 0.06).max(0.88);
+            round4(
+                sclera_cap
+                    .max(enamel_floor)
+                    .clamp((range_l_min + 0.08).min(0.94), 0.96),
+            )
+        }
+        None => 0.94f32,
+    };
     let range_l_feather = round4(((l_p90 - l_p18) * 0.22).clamp(0.05, 0.12));
 
     let a_teeth_med = percentile(&mut arch_a.clone(), 0.50);
@@ -1040,12 +1059,20 @@ mod tests {
         .unwrap_err();
         assert_eq!(err.code, crate::error::FsErrorCode::InvalidSidecar);
 
-        // No seeds returns DetectionUnavailable until M4.
-        let err_auto = detect_portrait_masks(&img, MaskTarget::Teeth, None).unwrap_err();
-        assert_eq!(
-            err_auto.code,
-            crate::error::FsErrorCode::DetectionUnavailable
-        );
+        // Auto-face without seeds runs Stage A when `face-detect` is enabled, else returns 501.
+        #[cfg(feature = "face-detect")]
+        {
+            let auto = detect_portrait_masks(&img, MaskTarget::Teeth, None).unwrap();
+            assert_eq!(auto.method, crate::model::DetectMasksMethod::AutoFace);
+        }
+        #[cfg(not(feature = "face-detect"))]
+        {
+            let err_auto = detect_portrait_masks(&img, MaskTarget::Teeth, None).unwrap_err();
+            assert_eq!(
+                err_auto.code,
+                crate::error::FsErrorCode::DetectionUnavailable
+            );
+        }
 
         // Two seeds produce 2 regions and a single multi-shape suggested op.
         let multi = detect_portrait_masks(

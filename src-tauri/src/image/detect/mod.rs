@@ -5,6 +5,8 @@
 //! values that live inside the sidecar JSON. Thumbnails, WebGL2 preview and 61 MP exports never
 //! invoke any detector.
 
+#[cfg(feature = "face-detect")]
+pub mod faces;
 pub mod teeth_seed;
 
 use crate::error::{FsError, FsErrorCode};
@@ -82,11 +84,20 @@ pub fn detect_portrait_masks(
                     suggested_op,
                 })
             }
-            _ => Err(FsError::new(
-                FsErrorCode::DetectionUnavailable,
-                "automatic face detection requires the face-detect feature (M4); provide seed points",
-                None,
-            )),
+            _ => {
+                #[cfg(feature = "face-detect")]
+                {
+                    faces::detect_teeth_auto(img)
+                }
+                #[cfg(not(feature = "face-detect"))]
+                {
+                    Err(FsError::new(
+                        FsErrorCode::DetectionUnavailable,
+                        "automatic face detection requires the face-detect feature; provide seed points",
+                        None,
+                    ))
+                }
+            }
         },
     }
 }

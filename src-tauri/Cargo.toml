@@ -18,10 +18,13 @@ path = "src/main.rs"
 required-features = ["desktop"]
 
 [features]
-default = ["desktop"]
+default = ["desktop", "face-detect"]
 # The desktop app (A3): Tauri, the native dialog, "open with the default app".
 # The server crate (`server/`) uses this library without it – no window, no WebKit.
 desktop = ["dep:tauri", "dep:tauri-plugin-dialog", "dep:tauri-build", "dep:open"]
+# Zero-click local portrait face & landmark detection (`A68`): pure-Rust `tract-onnx` with
+# bundled YuNet + MediaPipe FaceMesh ONNX models (~2.6 MB total, 100% offline).
+face-detect = ["dep:tract-onnx"]
 
 [workspace]
 members = ["server", "mcp"]
@@ -39,6 +42,8 @@ open = { version = "5", optional = true }
 sha2 = "0.10"
 # writes the thumbnails and previews (image/render.rs)
 jpeg-encoder = "0.7.1"
+# local ONNX inference for zero-click face/teeth detection (`A68`, optional `face-detect` feature)
+tract-onnx = { version = "0.23.12", optional = true }
 # decoders copied from storytold/craft-libs (docs/architecture.md A40), used only by image/{decode,raw,meta}.rs
 craft-image-codecs = { path = "vendor/craft/crates/image-codecs", default-features = false, features = ["tiff", "webp", "tga", "pnm", "cms", "heif", "jxl"] }
 craft-cms = { path = "vendor/craft/crates/cms" }
