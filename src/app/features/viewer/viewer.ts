@@ -54,6 +54,7 @@ const SAY_MS = 350;
     '[attr.aria-label]': 't.region(viewer.photo()?.name ?? "")',
     '[class.idle]': 'idle()',
     '[class.pinned]': 'pinned()',
+    '[class.cropping]': 'editor.cropMode()',
     '(pointermove)': 'moved($event)',
     '(focusin)': 'wake()',
     '(focusout)': 'wake()',

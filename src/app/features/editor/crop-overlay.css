@@ -18,7 +18,10 @@
 .frame {
   position: absolute;
   border: 1.5px solid var(--color-viewer-text);
-  box-shadow: 0 0 0 9999px var(--color-backdrop);
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--color-viewer-bg) 55%, transparent),
+    0 0 0 1px color-mix(in srgb, var(--color-viewer-bg) 55%, transparent),
+    0 0 0 9999px var(--color-backdrop);
   box-sizing: border-box;
 }
 
@@ -32,7 +35,8 @@
 .thirds-h {
   position: absolute;
   background: var(--color-viewer-text);
-  opacity: 0.45;
+  opacity: 0.55;
+  box-shadow: 0 0 1px var(--color-viewer-bg);
 }
 
 .thirds-v {
@@ -66,6 +70,7 @@
 .move-area {
   position: absolute;
   inset: 0;
+  z-index: 0;
   width: 100%;
   height: 100%;
   padding: 0;
@@ -84,176 +89,200 @@
   }
 }
 
+/*
+ * Handles sit strictly inside the crop frame so `.field { overflow: hidden }` never clips them,
+ * and every handle stays away from window borders with a high-contrast dark halo on bright areas.
+ */
 .handle {
   position: absolute;
-  width: 24px;
-  height: 24px;
   padding: 0;
   border: none;
   background: transparent;
   touch-action: none;
+  -webkit-user-drag: none;
 
   &::after {
     content: '';
     position: absolute;
-    background: var(--color-viewer-text);
-    box-shadow: 0 0 0 1px var(--color-viewer-bg);
-    border-radius: 1px;
+    box-sizing: border-box;
+    pointer-events: none;
   }
 
   &:disabled {
     cursor: default;
-    opacity: 0.5;
+    opacity: 0.45;
   }
 
   &:focus-visible {
     outline: 2px solid var(--color-focus);
-    outline-offset: 1px;
+    outline-offset: -2px;
     border-radius: var(--radius);
   }
 }
 
-/* Corner handles */
+/* Corner handles sit above edge handles so corners remain grabbable even on small crops. */
+.handle-nw,
+.handle-ne,
+.handle-se,
+.handle-sw {
+  z-index: 2;
+  width: 28px;
+  height: 28px;
+
+  &::after {
+    width: 18px;
+    height: 18px;
+    background: transparent;
+    filter: drop-shadow(0 0 1px var(--color-viewer-bg)) drop-shadow(0 0 2px var(--color-viewer-bg));
+  }
+}
+
 .handle-nw {
-  top: -12px;
-  left: -12px;
+  top: 0;
+  left: 0;
   cursor: nwse-resize;
 
   &::after {
-    top: 10px;
-    left: 10px;
-    width: 12px;
-    height: 12px;
-    background: transparent;
+    top: 0;
+    left: 0;
     border-top: 3px solid var(--color-viewer-text);
     border-left: 3px solid var(--color-viewer-text);
-    box-shadow: -1px -1px 0 var(--color-viewer-bg);
   }
 }
 
 .handle-ne {
-  top: -12px;
-  right: -12px;
+  top: 0;
+  right: 0;
   cursor: nesw-resize;
 
   &::after {
-    top: 10px;
-    right: 10px;
-    width: 12px;
-    height: 12px;
-    background: transparent;
+    top: 0;
+    right: 0;
     border-top: 3px solid var(--color-viewer-text);
     border-right: 3px solid var(--color-viewer-text);
-    box-shadow: 1px -1px 0 var(--color-viewer-bg);
   }
 }
 
 .handle-se {
-  right: -12px;
-  bottom: -12px;
+  right: 0;
+  bottom: 0;
   cursor: nwse-resize;
 
   &::after {
-    right: 10px;
-    bottom: 10px;
-    width: 12px;
-    height: 12px;
-    background: transparent;
+    right: 0;
+    bottom: 0;
     border-right: 3px solid var(--color-viewer-text);
     border-bottom: 3px solid var(--color-viewer-text);
-    box-shadow: 1px 1px 0 var(--color-viewer-bg);
   }
 }
 
 .handle-sw {
-  bottom: -12px;
-  left: -12px;
+  bottom: 0;
+  left: 0;
   cursor: nesw-resize;
 
   &::after {
-    bottom: 10px;
-    left: 10px;
-    width: 12px;
-    height: 12px;
-    background: transparent;
+    bottom: 0;
+    left: 0;
     border-bottom: 3px solid var(--color-viewer-text);
     border-left: 3px solid var(--color-viewer-text);
-    box-shadow: -1px 1px 0 var(--color-viewer-bg);
   }
 }
 
 /* Edge handles */
-.handle-n {
-  top: -12px;
+.handle-n,
+.handle-s {
+  z-index: 1;
   left: 50%;
+  width: 44px;
+  height: 20px;
   transform: translateX(-50%);
   cursor: ns-resize;
 
   &::after {
-    top: 10px;
-    left: 4px;
-    width: 16px;
-    height: 3px;
+    left: 8px;
+    width: 28px;
+    height: 4px;
+    border-radius: 2px;
+    background: var(--color-viewer-text);
+    box-shadow:
+      0 0 0 1px var(--color-viewer-bg),
+      0 1px 3px var(--color-viewer-bg);
+  }
+}
+
+.handle-n {
+  top: 0;
+
+  &::after {
+    top: 1px;
   }
 }
 
 .handle-s {
-  bottom: -12px;
-  left: 50%;
-  transform: translateX(-50%);
-  cursor: ns-resize;
+  bottom: 0;
 
   &::after {
-    bottom: 10px;
-    left: 4px;
-    width: 16px;
-    height: 3px;
+    bottom: 1px;
+  }
+}
+
+.handle-e,
+.handle-w {
+  z-index: 1;
+  top: 50%;
+  width: 20px;
+  height: 44px;
+  transform: translateY(-50%);
+  cursor: ew-resize;
+
+  &::after {
+    top: 8px;
+    width: 4px;
+    height: 28px;
+    border-radius: 2px;
+    background: var(--color-viewer-text);
+    box-shadow:
+      0 0 0 1px var(--color-viewer-bg),
+      0 1px 3px var(--color-viewer-bg);
   }
 }
 
 .handle-e {
-  top: 50%;
-  right: -12px;
-  transform: translateY(-50%);
-  cursor: ew-resize;
+  right: 0;
 
   &::after {
-    top: 4px;
-    right: 10px;
-    width: 3px;
-    height: 16px;
+    right: 1px;
   }
 }
 
 .handle-w {
-  top: 50%;
-  left: -12px;
-  transform: translateY(-50%);
-  cursor: ew-resize;
+  left: 0;
 
   &::after {
-    top: 4px;
-    left: 10px;
-    width: 3px;
-    height: 16px;
+    left: 1px;
   }
 }
 
-/* Compact high-contrast bottom toolbar */
+@media (hover: hover) {
+  .handle:hover:not(:disabled)::after {
+    filter: brightness(1.15) drop-shadow(0 0 2px var(--color-viewer-bg));
+  }
+}
+
+/* Compact high-contrast bottom toolbar placed below the photo tray so it never covers handle-s. */
 .toolbar {
   position: absolute;
-  right: var(--space-3);
-  bottom: var(--space-3);
-  left: var(--space-3);
-  z-index: 2;
+  top: calc(100% + var(--space-3));
+  left: 50%;
+  z-index: 3;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: center;
   gap: var(--space-2);
-  width: fit-content;
-  max-width: calc(100% - var(--space-4));
-  margin-inline: auto;
+  width: max-content;
+  max-width: var(--pc-crop-toolbar-max-w, 100%);
   padding: var(--space-1) var(--space-2);
   border: 1px solid var(--color-border);
   border-radius: var(--radius);
@@ -261,6 +290,7 @@
   color: var(--color-viewer-text);
   box-shadow: var(--shadow-popup);
   font-size: var(--font-size-small);
+  transform: translateX(-50%);
 }
 
 .presets,
@@ -354,84 +384,31 @@
 }
 
 @media (pointer: coarse) {
-  .handle {
-    width: 36px;
-    height: 36px;
-  }
-
-  .handle-nw {
-    top: -18px;
-    left: -18px;
-
-    &::after {
-      top: 16px;
-      left: 16px;
-    }
-  }
-
-  .handle-ne {
-    top: -18px;
-    right: -18px;
-
-    &::after {
-      top: 16px;
-      right: 16px;
-    }
-  }
-
-  .handle-se {
-    right: -18px;
-    bottom: -18px;
-
-    &::after {
-      right: 16px;
-      bottom: 16px;
-    }
-  }
-
+  .handle-nw,
+  .handle-ne,
+  .handle-se,
   .handle-sw {
-    bottom: -18px;
-    left: -18px;
-
-    &::after {
-      bottom: 16px;
-      left: 16px;
-    }
+    width: 38px;
+    height: 38px;
   }
 
-  .handle-n {
-    top: -18px;
-
-    &::after {
-      top: 16px;
-      left: 10px;
-    }
-  }
-
+  .handle-n,
   .handle-s {
-    bottom: -18px;
+    width: 52px;
+    height: 28px;
 
     &::after {
-      bottom: 16px;
-      left: 10px;
+      left: 12px;
     }
   }
 
-  .handle-e {
-    right: -18px;
-
-    &::after {
-      top: 10px;
-      right: 16px;
-    }
-  }
-
+  .handle-e,
   .handle-w {
-    left: -18px;
+    width: 28px;
+    height: 52px;
 
     &::after {
-      top: 10px;
-      left: 16px;
+      top: 12px;
     }
   }
 }

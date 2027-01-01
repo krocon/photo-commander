@@ -430,4 +430,35 @@ describe('CropOverlay component', () => {
     fixture.detectChanges();
     expect(overlay.querySelector('.angle-val')?.textContent?.trim()).toBe('+4°');
   });
+
+  it('tracks handle drags on window even when pointer moves outside the crop field', () => {
+    const { fixture, host, overlay } = setup();
+    host.initial.set({ x: 0, y: 0, width: 1, height: 1, angle: 0, aspect: 'free' });
+    fixture.detectChanges();
+
+    // Drag NW handle inward with pointermove/pointerup dispatched on window (outside .field)
+    const nw = overlay.querySelector<HTMLButtonElement>('[data-handle="nw"]')!;
+    nw.dispatchEvent(pointerEvent('pointerdown', { clientX: 0, clientY: 0, pointerId: 9 }));
+    window.dispatchEvent(pointerEvent('pointermove', { clientX: 100, clientY: 50, pointerId: 9 }));
+    fixture.detectChanges();
+
+    const resized = host.previews.at(-1)!;
+    expect(resized.x).toBeCloseTo(0.2, 5);
+    expect(resized.y).toBeCloseTo(0.1, 5);
+    expect(resized.width).toBeCloseTo(0.8, 5);
+    expect(resized.height).toBeCloseTo(0.9, 5);
+
+    // Frame DOM style reflects the updated crop box
+    const frame = overlay.querySelector<HTMLElement>('.frame')!;
+    expect(frame.style.left).toBe('20%');
+    expect(frame.style.top).toBe('10%');
+    expect(frame.style.width).toBe('80%');
+    expect(frame.style.height).toBe('90%');
+
+    // Pointerup on window cleanly ends the drag so later pointermove is ignored
+    window.dispatchEvent(pointerEvent('pointerup', { clientX: 100, clientY: 50, pointerId: 9 }));
+    const countAfterUp = host.previews.length;
+    window.dispatchEvent(pointerEvent('pointermove', { clientX: 250, clientY: 250, pointerId: 9 }));
+    expect(host.previews).toHaveLength(countAfterUp);
+  });
 });

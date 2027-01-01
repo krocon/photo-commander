@@ -16,6 +16,23 @@ app-viewer-stage {
     cursor: default;
   }
 
+  .stage-box {
+    position: absolute;
+    inset: 0;
+  }
+
+  /* Leave clear margin around the photo in crop mode so handles never touch window edges
+     and the crop toolbar sits cleanly in its own bottom tray below the photo. */
+  &.cropping .stage-box {
+    inset: 20px 20px 76px 20px;
+  }
+
+  @media (max-width: 1024px) {
+    &.cropping .stage-box {
+      inset: 16px 16px 104px 16px;
+    }
+  }
+
   &.zoomed {
     cursor: grab;
   }

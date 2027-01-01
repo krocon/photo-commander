@@ -1,8 +1,11 @@
+import { DOCUMENT } from '@angular/common';
 import {
   ChangeDetectionStrategy,
   Component,
   computed,
+  DestroyRef,
   ElementRef,
+  inject,
   input,
   linkedSignal,
   output,
@@ -345,8 +348,15 @@ export class CropOverlay {
     );
   });
 
+  private readonly doc = inject(DOCUMENT);
   private readonly fieldRef = viewChild.required<ElementRef<HTMLElement>>('field');
   private drag: DragSession | null = null;
+  private detachWindowDrag: (() => void) | null = null;
+  private lastMoveEvent: Event | null = null;
+
+  constructor() {
+    inject(DestroyRef).onDestroy(() => this.endDrag());
+  }
 
   protected presetLabel(preset: AspectPreset): string {
     if (preset === 'free') return this.t.aspectFree;
@@ -373,6 +383,7 @@ export class CropOverlay {
 
   protected onMovePointerDown(event: PointerEvent): void {
     if (this.disabled() || event.button !== 0) return;
+    event.stopPropagation();
     event.preventDefault();
     this.startDrag('move', event);
   }
@@ -385,34 +396,11 @@ export class CropOverlay {
   }
 
   protected onFieldPointerMove(event: PointerEvent): void {
-    if (!this.drag || this.drag.pointerId !== event.pointerId) return;
-    const rect = this.fieldRef().nativeElement.getBoundingClientRect();
-    if (rect.width <= 0 || rect.height <= 0) return;
-
-    const dxNorm = (event.clientX - this.drag.startX) / rect.width;
-    const dyNorm = (event.clientY - this.drag.startY) / rect.height;
-    const nextRect =
-      this.drag.mode === 'move'
-        ? moveCropRect(this.drag.startRect, dxNorm, dyNorm)
-        : resizeCropRect(
-            this.drag.startRect,
-            this.drag.mode,
-            dxNorm,
-            dyNorm,
-            aspectRatioValue(this.activeAspect(), this.imageSize()),
-            this.imageSize(),
-          );
-    this.updateDraft({ ...this.draft(), ...nextRect });
+    this.handlePointerMove(event);
   }
 
   protected onFieldPointerUp(event: PointerEvent): void {
-    if (!this.drag || this.drag.pointerId !== event.pointerId) return;
-    this.endDrag();
-  }
-
-  protected onFieldLostPointerCapture(event: PointerEvent): void {
-    if (!this.drag || this.drag.pointerId !== event.pointerId) return;
-    this.endDrag();
+    this.handlePointerUp(event);
   }
 
   // ---- Keyboard Nudging on Frame & Handles ------------------------------------------------
@@ -488,6 +476,7 @@ export class CropOverlay {
   // ---- Helpers ----------------------------------------------------------------------------
 
   private startDrag(mode: 'move' | CropHandle, event: PointerEvent): void {
+    this.endDrag();
     const cur = this.draft();
     this.drag = {
       pointerId: event.pointerId,
@@ -496,26 +485,57 @@ export class CropOverlay {
       startY: event.clientY,
       startRect: { x: cur.x, y: cur.y, width: cur.width, height: cur.height },
     };
-    const field = this.fieldRef().nativeElement;
-    try {
-      field.setPointerCapture?.(event.pointerId);
-    } catch {
-      // ignore synthetic events without active pointer id
+    const win = this.doc.defaultView;
+    if (win) {
+      const onMove = (e: PointerEvent) => this.handlePointerMove(e);
+      const onUp = (e: PointerEvent) => this.handlePointerUp(e);
+      const onBlur = () => this.endDrag();
+      win.addEventListener('pointermove', onMove, true);
+      win.addEventListener('pointerup', onUp, true);
+      win.addEventListener('pointercancel', onUp, true);
+      win.addEventListener('blur', onBlur);
+      this.detachWindowDrag = () => {
+        win.removeEventListener('pointermove', onMove, true);
+        win.removeEventListener('pointerup', onUp, true);
+        win.removeEventListener('pointercancel', onUp, true);
+        win.removeEventListener('blur', onBlur);
+      };
     }
   }
 
+  private handlePointerMove(event: PointerEvent): void {
+    if (!this.drag || this.drag.pointerId !== event.pointerId) return;
+    if (event === this.lastMoveEvent) return;
+    this.lastMoveEvent = event;
+    const rect = this.fieldRef().nativeElement.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return;
+
+    const dxNorm = (event.clientX - this.drag.startX) / rect.width;
+    const dyNorm = (event.clientY - this.drag.startY) / rect.height;
+    const nextRect =
+      this.drag.mode === 'move'
+        ? moveCropRect(this.drag.startRect, dxNorm, dyNorm)
+        : resizeCropRect(
+            this.drag.startRect,
+            this.drag.mode,
+            dxNorm,
+            dyNorm,
+            aspectRatioValue(this.activeAspect(), this.imageSize()),
+            this.imageSize(),
+          );
+    this.updateDraft({ ...this.draft(), ...nextRect });
+  }
+
+  private handlePointerUp(event: PointerEvent): void {
+    if (!this.drag || this.drag.pointerId !== event.pointerId) return;
+    this.endDrag();
+  }
+
   private endDrag(): void {
-    const active = this.drag;
-    if (!active) return;
+    this.detachWindowDrag?.();
+    this.detachWindowDrag = null;
     this.drag = null;
-    const field = this.fieldRef().nativeElement;
-    try {
-      if (field.hasPointerCapture?.(active.pointerId)) {
-        field.releasePointerCapture?.(active.pointerId);
-      }
-    } catch {
-      // ignore synthetic events
-    }
+    this.lastMoveEvent = null;
   }
 
   private updateDraft(next: CropParams): void {

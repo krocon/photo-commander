@@ -53,54 +53,60 @@ interface Press {
   selector: 'app-viewer-stage',
   imports: [CropOverlay],
   template: `
-    <div
-      #box
-      class="picture"
-      [style.width.px]="viewer.placement()?.width"
-      [style.height.px]="viewer.placement()?.height"
-      [style.transform]="viewer.placement()?.transform"
-    >
-      <div #imgLayers class="img-layers" [class.hidden-layers]="showLiveCanvas()"></div>
-      @if (editor.active()) {
-        <canvas #liveCanvas class="live-canvas" [class.ready]="liveReady()"></canvas>
-        @if (editor.compareMode() === 'split') {
-          <canvas
-            #origCanvas
-            class="orig-canvas"
-            [class.ready]="liveReady()"
-            [style.clip-path]="splitClip()"
-          ></canvas>
-          <div
-            class="split-divider"
-            role="slider"
-            tabindex="0"
-            [attr.aria-label]="et.splitSlider"
-            aria-valuemin="10"
-            aria-valuemax="90"
-            [attr.aria-valuenow]="splitPercent()"
-            [style.left.%]="splitPercent()"
-            (pointerdown)="startSplitDrag($event)"
-            (pointermove)="moveSplitDrag($event)"
-            (pointerup)="endSplitDrag($event)"
-            (pointercancel)="endSplitDrag($event)"
-            (keydown)="onSplitKey($event)"
-          >
-            <span class="split-knob" aria-hidden="true"></span>
-          </div>
+    <div #stageBox class="stage-box">
+      <div
+        #box
+        class="picture"
+        [style.width.px]="viewer.placement()?.width"
+        [style.height.px]="viewer.placement()?.height"
+        [style.transform]="viewer.placement()?.transform"
+      >
+        <div #imgLayers class="img-layers" [class.hidden-layers]="showLiveCanvas()"></div>
+        @if (editor.active()) {
+          <canvas #liveCanvas class="live-canvas" [class.ready]="liveReady()"></canvas>
+          @if (editor.compareMode() === 'split') {
+            <canvas
+              #origCanvas
+              class="orig-canvas"
+              [class.ready]="liveReady()"
+              [style.clip-path]="splitClip()"
+            ></canvas>
+            <div
+              class="split-divider"
+              role="slider"
+              tabindex="0"
+              [attr.aria-label]="et.splitSlider"
+              aria-valuemin="10"
+              aria-valuemax="90"
+              [attr.aria-valuenow]="splitPercent()"
+              [style.left.%]="splitPercent()"
+              (pointerdown)="startSplitDrag($event)"
+              (pointermove)="moveSplitDrag($event)"
+              (pointerup)="endSplitDrag($event)"
+              (pointercancel)="endSplitDrag($event)"
+              (keydown)="onSplitKey($event)"
+            >
+              <span class="split-knob" aria-hidden="true"></span>
+            </div>
+          }
+          @if (editor.cropMode()) {
+            <div
+              class="crop-host"
+              [style]="cropBoxStyle()"
+              [style.--pc-crop-toolbar-max-w.px]="cropToolbarMaxWidth()"
+            >
+              <app-crop-overlay
+                [initial]="editor.cropInitial()"
+                [imageSize]="cropImageSize()"
+                [disabled]="!editor.writable()"
+                (previewChange)="editor.updateCropPreview($event)"
+                (apply)="editor.applyCrop($event)"
+                (cancel)="editor.cancelCrop()"
+              />
+            </div>
+          }
         }
-        @if (editor.cropMode()) {
-          <div class="crop-host" [style]="cropBoxStyle()">
-            <app-crop-overlay
-              [initial]="editor.cropInitial()"
-              [imageSize]="cropImageSize()"
-              [disabled]="!editor.writable()"
-              (previewChange)="editor.updateCropPreview($event)"
-              (apply)="editor.applyCrop($event)"
-              (cancel)="editor.cancelCrop()"
-            />
-          </div>
-        }
-      }
+      </div>
     </div>
     @if (editor.active() && editor.compareMode() === 'original') {
       <span class="compare-badge left" aria-live="polite">{{ et.originalBadge }}</span>
@@ -154,14 +160,25 @@ export class ViewerStage {
   /** One tap of a finger. */
   readonly tapped = output<void>();
 
+  private readonly stageBox = viewChild.required<ElementRef<HTMLElement>>('stageBox');
   private readonly box = viewChild.required<ElementRef<HTMLElement>>('box');
   private readonly imgLayers = viewChild.required<ElementRef<HTMLElement>>('imgLayers');
   private readonly liveCanvas = viewChild<ElementRef<HTMLCanvasElement>>('liveCanvas');
   private readonly origCanvas = viewChild<ElementRef<HTMLCanvasElement>>('origCanvas');
 
+  private readonly hostSize = signal(
+    { width: 0, height: 0 },
+    { equal: (a, b) => a.width === b.width && a.height === b.height },
+  );
   private readonly sourceWidth = computed<1600 | 2560>(() => {
-    const stage = this.viewer.stage();
-    return Math.max(stage.width, stage.height) * this.viewer.dpr() > 1600 ? 2560 : 1600;
+    const outer = this.hostSize();
+    const basis = outer.width > 0 && outer.height > 0 ? outer : this.viewer.stage();
+    return Math.max(basis.width, basis.height) * this.viewer.dpr() > 1600 ? 2560 : 1600;
+  });
+  protected readonly cropToolbarMaxWidth = computed(() => {
+    const outer = this.hostSize().width;
+    const width = outer > 0 ? outer : this.viewer.stage().width;
+    return Math.max(240, width - 24);
   });
   protected readonly dragging = signal(false);
   protected readonly liveReady = signal(false);
@@ -236,12 +253,17 @@ export class ViewerStage {
       this.disposePipeline();
     });
     afterNextRender(() => {
-      this.measure(this.host.getBoundingClientRect());
+      const stageEl = this.stageBox().nativeElement;
+      this.measureHost(this.host.getBoundingClientRect());
+      this.measure(stageEl.getBoundingClientRect());
       const observer = new ResizeObserver((entries) => {
-        const last = entries.at(-1);
-        if (last) this.measure(last.contentRect);
+        for (const entry of entries) {
+          if (entry.target === this.host) this.measureHost(entry.contentRect);
+          else if (entry.target === stageEl) this.measure(entry.contentRect);
+        }
       });
       observer.observe(this.host);
+      observer.observe(stageEl);
       destroyRef.onDestroy(() => observer.disconnect());
       this.focus();
     });
@@ -435,6 +457,10 @@ export class ViewerStage {
 
   private measure({ width, height }: DOMRectReadOnly): void {
     this.viewer.stage.set({ width, height });
+  }
+
+  private measureHost({ width, height }: DOMRectReadOnly): void {
+    this.hostSize.set({ width, height });
   }
 
   /** The window moved to another display, or the page was zoomed. */
