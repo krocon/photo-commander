@@ -2785,6 +2785,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "photo-commander-mcp"
+version = "1.2.0"
+dependencies = [
+ "axum",
+ "base64 0.22.1",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
+ "image",
+ "photo-commander",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tower",
+]
+
+[[package]]
 name = "photo-commander-server"
 version = "1.2.0"
 dependencies = [
@@ -2797,6 +2815,7 @@ dependencies = [
  "image",
  "percent-encoding",
  "photo-commander",
+ "photo-commander-mcp",
  "serde",
  "serde_json",
  "sha2 0.10.9",

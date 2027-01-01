@@ -115,6 +115,7 @@ pub fn router(server: Arc<Server>) -> Router {
     Router::new()
         .route("/api/health", get(api::health))
         .route("/api/{command}", post(api::command))
+        .route("/mcp", post(api::mcp))
         .route("/thumb/{file}", get(images::thumb))
         .route("/photo/{file}", get(images::photo))
         .route("/download/{file}", get(images::download))
@@ -234,6 +235,7 @@ pub mod testing {
             password: None,
             allowed_hosts: AllowedHosts::Private(Vec::new()),
             writable: false,
+            mcp_enabled: false,
         }
     }
 

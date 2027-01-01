@@ -255,6 +255,27 @@ fn args<T: DeserializeOwned>(body: &Bytes) -> Result<T, Box<Response>> {
     })
 }
 
+/// Optional `POST /mcp` Streamable HTTP endpoint (A59): returns 404 unless `PC_MCP_ENABLED=true`,
+/// and runs behind `guard.rs` (host, password, origin checks) on the shared `AppCore`.
+pub async fn mcp(State(server): State<Arc<Server>>, request: Request) -> Response {
+    if !server.config.mcp_enabled {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    let body = match read_body(request).await {
+        Ok(b) => b,
+        Err(resp) => return *resp,
+    };
+    let Ok(text) = std::str::from_utf8(&body) else {
+        return refused(
+            StatusCode::BAD_REQUEST,
+            "bad_request",
+            "MCP request body must be UTF-8 JSON".into(),
+        );
+    };
+    let handler = pc_mcp::protocol::McpHandler::new(server.core.clone());
+    pc_mcp::http::handle_http_body(&handler, text).await
+}
+
 /// `GET /api/health`: for the container's health check and for pages that want to know whether
 /// the server was started again. No password, nothing about the photos.
 pub async fn health(State(server): State<Arc<Server>>) -> Response {
@@ -1410,5 +1431,85 @@ mod tests {
             status_of(FsErrorCode::WouldOverwriteOriginal),
             StatusCode::CONFLICT
         );
+    }
+
+    #[tokio::test]
+    async fn mcp_endpoint_defaults_off_and_respects_guard_and_writable() {
+        let mcp_req = |body: serde_json::Value| {
+            Request::post("/mcp")
+                .header("host", "tower:8080")
+                .header("content-type", "application/json")
+                .body(Body::from(body.to_string()))
+                .unwrap()
+        };
+
+        // Default PC_MCP_ENABLED=false -> 404
+        let off = server();
+        assert_eq!(
+            off.fetch(mcp_req(
+                json!({ "jsonrpc": "2.0", "id": 1, "method": "ping" })
+            ))
+            .await
+            .0,
+            StatusCode::NOT_FOUND
+        );
+
+        // Enabled with password & read-only: requires Basic auth, hides write tools, refuses cross-origin
+        let guarded = server_with(|c| {
+            c.mcp_enabled = true;
+            c.password = Some("s3cret".into());
+            c.writable = false;
+        });
+        assert_eq!(
+            guarded
+                .fetch(mcp_req(
+                    json!({ "jsonrpc": "2.0", "id": 1, "method": "ping" })
+                ))
+                .await
+                .0,
+            StatusCode::UNAUTHORIZED
+        );
+
+        let basic = format!(
+            "Basic {}",
+            base64::Engine::encode(&base64::engine::general_purpose::STANDARD, "u:s3cret")
+        );
+        let evil_origin = Request::post("/mcp")
+            .header("host", "tower:8080")
+            .header("authorization", &basic)
+            .header("content-type", "application/json")
+            .header("origin", "http://evil.example")
+            .body(Body::from(
+                json!({ "jsonrpc": "2.0", "id": 1, "method": "ping" }).to_string(),
+            ))
+            .unwrap();
+        assert_eq!(guarded.fetch(evil_origin).await.0, StatusCode::FORBIDDEN);
+
+        let list_req = Request::post("/mcp")
+            .header("host", "tower:8080")
+            .header("authorization", &basic)
+            .header("content-type", "application/json")
+            .body(Body::from(
+                json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/list" }).to_string(),
+            ))
+            .unwrap();
+        let (status, body) = guarded.fetch(list_req).await;
+        assert_eq!(status, StatusCode::OK);
+        let v: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(v["result"]["tools"].as_array().unwrap().len(), 6);
+
+        // Writable + MCP enabled exposes all 12 tools
+        let rw = server_with(|c| {
+            c.mcp_enabled = true;
+            c.writable = true;
+        });
+        let (status, body) = rw
+            .fetch(mcp_req(
+                json!({ "jsonrpc": "2.0", "id": 3, "method": "tools/list" }),
+            ))
+            .await;
+        assert_eq!(status, StatusCode::OK);
+        let v: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(v["result"]["tools"].as_array().unwrap().len(), 12);
     }
 }

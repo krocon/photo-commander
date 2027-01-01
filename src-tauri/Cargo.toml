@@ -24,7 +24,7 @@ default = ["desktop"]
 desktop = ["dep:tauri", "dep:tauri-plugin-dialog", "dep:tauri-build", "dep:open"]
 
 [workspace]
-members = ["server"]
+members = ["server", "mcp"]
 exclude = ["vendor"]
 
 [build-dependencies]

@@ -20,7 +20,7 @@ use crate::model::{
     LibraryState, OpenedFolder, PhotoEntry, PhotoInfo, PhotoSidecar, PhotoTagsPatch,
 };
 use crate::photo_file::PhotoFile;
-use crate::photo_registry::PhotoRegistry;
+use crate::photo_registry::{PhotoRegistry, SiblingEntry};
 use crate::presets;
 use crate::scan_hub::{ScanHub, ScanListener, Target};
 use crate::settings::{self, LoadedSettings, SettingsWarning};
@@ -203,11 +203,24 @@ impl AppCore {
         self.meta.read(scan_id, listener)
     }
 
+    pub fn is_writable(&self) -> bool {
+        self.writable
+    }
+
     pub fn photo_info(&self, scan_id: &str, photo_id: &str) -> Result<PhotoInfo, FsError> {
         let photo = self.registry.source(scan_id, photo_id)?;
         let mut info = image::read_info(&photo.open()?)?;
         info.location = self.library.location(&photo.path);
         Ok(info)
+    }
+
+    /// Lists all entries in `scan_id` belonging to the same original photo (base + variants).
+    pub fn photo_siblings(
+        &self,
+        scan_id: &str,
+        photo_id: &str,
+    ) -> Result<Vec<SiblingEntry>, FsError> {
+        self.registry.siblings(scan_id, photo_id)
     }
 
     /// Updates rating, colour label and/or rejected flag for one or more listed photos or variants
@@ -554,6 +567,34 @@ impl AppCore {
                         .photo(photo, url.size, url.sharp, url.unedited, wanted, reply)
                 }
             },
+            Err(e) => reply(ImageReply::empty(match e.code {
+                FsErrorCode::Io | FsErrorCode::PermissionDenied => 500,
+                _ => 404,
+            })),
+        }
+    }
+
+    /// Renders a thumbnail JPEG (`256`, `512` or `1024` px) for internal callers such as MCP
+    /// (`get_photo_preview`, A59), optionally bypassing active sidecar ops when `unedited` is true.
+    pub fn render_preview(
+        &self,
+        scan_id: &str,
+        photo_id: &str,
+        size: u32,
+        unedited: bool,
+        wanted: impl Fn() -> bool + Send + 'static,
+        reply: impl FnOnce(ImageReply) + Send + 'static,
+    ) {
+        if !ImageKind::Thumb.sizes().contains(&size) {
+            return reply(ImageReply::empty(404));
+        }
+        match self.registry.source(scan_id, photo_id) {
+            Ok(mut photo) => {
+                if unedited {
+                    photo.edit_hash = None;
+                }
+                self.images.thumb(photo, size, wanted, reply);
+            }
             Err(e) => reply(ImageReply::empty(match e.code {
                 FsErrorCode::Io | FsErrorCode::PermissionDenied => 500,
                 _ => 404,

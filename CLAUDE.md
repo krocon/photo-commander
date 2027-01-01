@@ -1,15 +1,13 @@
 # CLAUDE.md – Photo Commander
 
-Schneller Foto-Betrachter und nicht-destruktiver Foto-Manager mit **absolutem Original-Schutz**: Ordner als Raster, Großansicht, Infos, Tagging über offene JSON-Seitendateien. **Ein Kern, zwei Hüllen**: Tauri-2-App
-(macOS, Windows, Linux) und axum-Server für Docker/Unraid; eine Angular-Oberfläche für beide.
+Schneller Foto-Betrachter und nicht-destruktiver Foto-Manager mit **absolutem Original-Schutz**: Ordner als Raster, Großansicht, Infos, Tagging & Entwicklungs-Varianten über offene JSON-Seitendateien, Live-WebGL2-Editor mit geordneter Aktionskette, Presets/Batch-Entwicklung, Multi-Format-Export und MCP-Schnittstelle. **Ein Kern, drei Hüllen**: Tauri-2-App (macOS, Windows, Linux), axum-Server für Docker/Unraid und MCP-Server `photo-commander-mcp`; eine Angular-Oberfläche für Desktop und Web.
 Autor: Marc Kronberg · https://github.com/krocon/photo-commander · MIT
 
-Nachschlagen: Entscheidungen `docs/architecture.md` (A1–A51, A61–A62), `prompts/001-mvp.design.md` (E1–E20) und `prompts/002-lightroom-evolution.design.md` (A46–A62, E21–E34); im Code stehen nur die
-Kürzel. Betrieb `docs/server.md`, `docs/unraid.md`, Release `docs/release.md`.
+Nachschlagen: Entscheidungen `docs/architecture.md` (A1–A62), `prompts/001-mvp.design.md` (E1–E20) und `prompts/002-lightroom-evolution.design.md` (A46–A62, E21–E34); im Code stehen nur die Kürzel. Betrieb `docs/server.md`, `docs/unraid.md`, `docs/mcp.md`, Release `docs/release.md`.
 
 ## Regeln, die immer gelten
 
-- **Originale sind absolut unveränderlich (A46)**: keine Original-Fotodatei wird jemals geändert, überschrieben, umbenannt oder gelöscht. Schreiben im Foto-Ordner ist statisch (geprüft durch `write_guard.rs`) ausschließlich über `sidecar_store.rs` (`.photo-commander.json`, `<foto>.json` / `<foto>.<nn>.json`) erlaubt (und im Server standardmäßig durch `PC_WRITABLE=false` gesperrt, A47). Einstellungen und Cache liegen weiterhin nur im App-Ordner (Docker: `/config`).
+- **Originale sind absolut unveränderlich (A46)**: keine Original-Fotodatei wird jemals geändert, überschrieben, umbenannt oder gelöscht. Schreiben im Foto-Ordner ist statisch (geprüft durch `write_guard.rs` über `src/`, `server/src/` und `mcp/src/`) ausschließlich über `sidecar_store.rs` (`.photo-commander.json`, `<foto>.json` / `<foto>.<nn>.json`) und `export_writer.rs` (Export-Ausgaben mit `would_overwrite_original`-Schutz) erlaubt. Im Server (`PC_WRITABLE=false`, A47) und im MCP-Server (`--writable` aus, A60) ist Schreiben standardmäßig gesperrt. Einstellungen, Presets (`presets.rs`) und Cache liegen weiterhin nur im App-Ordner (Docker: `/config`).
 - **Keine Dateipfade in URLs.** Bilder gibt es nur über `<scan>.<photo>.<größe>` für Fotos, die ein Scan gelistet hat.
 - `invoke()` und `Channel` nur in `core/backend/call.ts`, `fetch()` nur in `core/backend/http.ts`; Stores und Komponenten kennen
   nur die `*Api`-Fassaden.
@@ -32,8 +30,9 @@ Kürzel. Betrieb `docs/server.md`, `docs/unraid.md`, Release `docs/release.md`.
 | App starten | `pnpm tauri dev` (Dev-Server auf Port 1440) |
 | Alles prüfen | `pnpm check` |
 | Frontend | `pnpm test`, `pnpm lint`, `pnpm format`, `pnpm build` |
-| Rust | `pnpm rust:test`, `pnpm rust:lint`, `pnpm rust:server` (Kern ohne `desktop`), `pnpm rust:fmt` |
+| Rust | `pnpm rust:test`, `pnpm rust:lint`, `pnpm rust:server` (Kern, Server & MCP ohne `desktop`), `pnpm rust:fmt` |
 | Server bauen | `pnpm server:build` → `src-tauri/target/release/photo-commander-server` |
+| MCP bauen | `pnpm mcp:build` → `src-tauri/target/release/photo-commander-mcp` |
 | Container | `docker build -t photo-commander:dev .`, dann `docker/smoke-test.sh photo-commander:dev` |
 | Lizenzhinweise | `pnpm notices` nach jeder Änderung an Abhängigkeiten |
 | Promo-Seite abgleichen | `rsync -a --delete --exclude README.md --exclude tools --exclude .DS_Store site/ ../astro-krocon-de/public/products/photo-commander/` |
@@ -43,12 +42,13 @@ Kürzel. Betrieb `docs/server.md`, `docs/unraid.md`, Release `docs/release.md`.
 ```
 src/app/app.*            Raster aus Leisten, Baum, Kacheln, Inspector; Großansicht liegt darüber (A31)
 src/app/core/            backend (Transport), actions (Katalog, Keymaps, Dispatcher), settings, i18n, theme, library, photos
-src/app/features/        shell, library, photos, grid, inspector, viewer, menus, help, settings
+src/app/features/        shell, library, photos, grid, inspector, viewer, editor, export, menus, help, settings
 src/app/shared/          Dialog, Icons, Meldungen, Aktionsknopf
 src/testing/             Attrappen aller Fassaden, `fakes()` und `openWith()` in setup.ts
-src-tauri/src/           Kern `pc_lib` und die Tauri-Hülle (Feature `desktop`)
-src-tauri/src/image/     Decoder, Pools, Disk-Cache, EXIF
-src-tauri/server/        HTTP-Hülle (Feature `desktop` aus)
+src-tauri/src/           Kern `pc_lib` (inkl. `sidecar_store.rs`, `presets.rs`, `export_hub.rs`, `export_writer.rs`, `write_guard.rs`) und die Tauri-Hülle (Feature `desktop`)
+src-tauri/src/image/     Decoder, RAW-Entwicklung, Bearbeitungspipeline (`edit/`), Pools, Disk-Cache, EXIF
+src-tauri/server/        HTTP-Hülle (`photo-commander-server`, Feature `desktop` aus; optional `PC_MCP_ENABLED=true` → `POST /mcp`)
+src-tauri/mcp/           MCP-Hülle (`photo-commander-mcp`, Feature `desktop` aus; `stdio` + optional `--http`)
 src-tauri/vendor/craft/  Kopie der Decoder aus storytold/craft-libs
 site/                    Werbeseite für krocon.de, statisch, ohne Build (site/README.md)
 ```
@@ -56,5 +56,5 @@ site/                    Werbeseite für krocon.de, statisch, ohne Build (site/R
 ## Angular
 
 Zoneless, Signals, OnPush, Standalone, `inject()`; Zustand in Root-Stores (`LibraryStore`, `PhotosStore`, `ViewerStore`,
-`LayoutStore`, `SettingsStore`). Der Cursor ist ein Schlüssel im `PhotosStore` (A30): Raster und Großansicht folgen ihm.
+`EditorStore`, `EditClipboardStore`, `LayoutStore`, `SettingsStore`). Der Cursor ist ein Schlüssel im `PhotosStore` (A30): Raster und Großansicht folgen ihm.
 `PhotoEntry`-Objekte behalten ihre Identität, sonst zeichnet die Table Kacheln neu.

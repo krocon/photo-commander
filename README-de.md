@@ -2,15 +2,19 @@
 
 [English](README.md) · **Deutsch**
 
-Ein Fotobetrachter, der die Fotos in deinen Ordnern als Raster zeigt und groß öffnet. Ohne Import, ohne Katalog, ohne
-Bearbeitung: Ordner wählen und ansehen. Er liest deine Fotos nur und schreibt nie in ihre Ordner.
+Ein schneller Fotobetrachter und nicht-destruktiver Fotomanager direkt auf deinen Ordnern: ohne Import, ohne
+Katalog-Datenbank und mit **absolutem Original-Schutz**. Original-Fotodateien werden niemals verändert, umbenannt oder
+gelöscht – Bewertungen, Entwicklungs-Varianten und Bearbeitungen liegen in kompakten, menschenlesbaren
+JSON-Seitendateien direkt neben deinen Fotos.
 
 ![Photo Commander: links der Ordnerbaum, in der Mitte die Fotos als Raster, rechts die Infos zum gewählten Foto](site/img/library.webp)
 
-Es gibt ihn in zwei Formen mit derselben Oberfläche:
+Ein Rust-Kern, drei Einsatzarten:
 
 - als **Desktop-App** für macOS, Windows und Linux,
-- als **Server** in einem Container auf dem NAS (Docker, Unraid): Du öffnest ihn im Browser.
+- als **Server** in einem Container auf dem NAS (Docker, Unraid): Du öffnest ihn im Browser (standardmäßig Read-Only),
+- als **MCP-Server** (`photo-commander-mcp`) für KI-Agenten wie Claude Desktop, Antigravity oder Cursor (standardmäßig
+  Read-Only).
 
 > **Stand:** Version 1.2.0. Die Desktop-App ist auf macOS erprobt; die Pakete für Windows und Linux entstehen auf dem
 > Build-Server und wurden noch nicht von Hand ausprobiert. Das Container-Image läuft auf amd64 und arm64 und
@@ -20,18 +24,38 @@ Es gibt ihn in zwei Formen mit derselben Oberfläche:
 
 - **Ordner**: links ein Baum, dazu Breadcrumb, Zurück und Vor. „Unterordner einschließen“ (`R`) zeigt alles unter einem
   Ordner in einem Raster, bis zu 250 000 Fotos.
-- **Raster**: Thumbnails von 120 bis 480 px, eingepasst oder ausgefüllt, oder im Blocksatz (`J`), der jedes Foto in
-  seinem eigenen Format zeigt. Suche nach Name und Ordner, Filter nach JPEG, RAW oder Sonstigen, Sortierung nach Name,
-  Aufnahmedatum, Änderungsdatum oder Größe.
-- **Großansicht**: Zoom bis 400 %, wobei 100 % ein Fotopixel je Bildschirmpixel bedeutet, Verschieben, Drehen der Ansicht
-  (die Datei bleibt, wie sie ist), Filmstreifen, Diashow, Vollbild.
-- **Info-Panel**: Kamera, Objektiv, Belichtung, Aufnahmedatum, Größe, Farbraum und ein Histogramm.
-- **Kontextmenü**: Rechtsklick, auf Handy und Tablet langes Drücken, auf ein Foto, einen Ordner oder in der Großansicht.
-- **Tastatur**: Jede Funktion geht ohne Maus, siehe [unten](#tastatur).
-- Deutsch und Englisch, dunkel und hell.
+- **Raster & Filter**: Thumbnails von 120 bis 480 px, eingepasst oder ausgefüllt, oder im Blocksatz (`J`), der jedes
+  Foto in seinem eigenen Format zeigt; Varianten stapeln oder einzeln zeigen (`V`); Mehrfachauswahl (`Mod + Klick`,
+  `Umschalt + Klick`, `Mod + A`). Suche nach Name und Ordner, Filter nach Sternen, Farblabels, Lösch-Markierung,
+  Bearbeitungsstatus oder Format (JPEG, RAW, Sonstige) sowie Sortierung nach Name, Aufnahmedatum, Änderungsdatum, Größe
+  oder Bewertung.
+- **Nicht-destruktives Tagging & Varianten**: Sterne vergeben (`0`–`5`), Farblabels umschalten (`6`–`9`: Rot, Gelb,
+  Grün, Blau) und Bilder zum Löschen markieren (`X`). Tags liegen gebündelt in einer `.photo-commander.json` pro Ordner
+  für schnelles Laden am NAS. Beliebig viele nummerierte Entwicklungs-Varianten (`<foto>.01.json`, `<foto>.02.json`, …)
+  entstehen neben dem unveränderten Original.
+- **Live-WebGL2-Editor & geordnete Aktionskette**: Taste `E` in der Großansicht öffnet den Editor mit 60-fps-Vorschau
+  (WebGL2 mit Canvas2D-Fallback) und 16 nicht-destruktiven Operationen: Weißabgleich, Belichtung, Helligkeit, Kontrast,
+  Lichter, Tiefen, Weiß, Schwarz, RGB-Tonwertkurven, Sättigung, Dynamik, Schwarzweiß-Kanalmixer, 90°-Drehung, Spiegeln,
+  Zuschnitt & Begradigen (`C`) und Schärfen. Jeder Schritt steht in einer geordneten JSON-Aktionskette und lässt sich
+  jederzeit ein-/ausschalten, anpassen, umsortieren oder mittendrin löschen – mit Undo/Redo und Vorher-/Nachher-Vergleich
+  (`\`, `|`). Lineare `f32`-RAW-Entwicklung bewahrt Lichter-Reserve.
+- **Presets & Batch-Entwicklung**: Bearbeitungen kopieren (`Mod + Alt + C`) und auf ein oder viele Fotos einfügen
+  (`Mod + Alt + V`, als Anhängen, Typen ersetzen oder Alles ersetzen) sowie eigene JSON-Presets speichern und anwenden.
+- **Multi-Format-Export**: Einzel- und Stapel-Export (`Mod + E`) nach JPEG, PNG (8/16 Bit), WebP oder TIFF (8/16 Bit)
+  mit Farbraum-Konvertierung (`sRGB`, `Display P3` oder Original) und optionalem EXIF-Erhalt. Originale lassen sich
+  niemals überschreiben (`would_overwrite_original`); im Read-Only-Server lädt der Browser Exporte als Einzeldatei oder
+  ZIP herunter.
+- **Großansicht & Info-Panel**: Zoom bis 400 %, wobei 100 % ein Fotopixel je Bildschirmpixel bedeutet, Verschieben,
+  Drehen, Filmstreifen, Diashow, Vollbild, EXIF-Metadaten (Kamera, Objektiv, Belichtung, Aufnahmedatum, Größe, Farbraum)
+  und Live-Histogramm.
+- **MCP (KI-Agenten)**: Lokale und entfernte KI-Agenten über `photo-commander-mcp` oder die optionale `/mcp`-Route des
+  Servers anbinden, siehe [unten](#mcp-ki-agenten).
+- **Kontextmenü & Tastatur**: Rechtsklick oder langes Drücken überall; jede Funktion geht ohne Maus, siehe
+  [unten](#tastatur). Deutsch und Englisch, dunkel und hell.
 
-Bewertungen, Alben, Videos, Karten, einen Export von Fotos und Löschen gibt es nicht. RAW+JPEG-Paare und Live Photos
-erscheinen als einzelne Dateien, der Film-Teil eines Live Photos wird weggelassen.
+Bewusst nicht enthalten sind eine Katalog-Datenbank, das Löschen von Originaldateien („zum Löschen“ ist eine reine
+Filter-/Export-Markierung), lokale Masken/Pinsel, Videos und Karten. RAW+JPEG-Paare und Live Photos erscheinen als
+einzelne Dateien, der Film-Teil eines Live Photos wird weggelassen.
 
 ## Installation
 
@@ -65,6 +89,23 @@ Tab Apps → nach `photo-commander` suchen. Schritt für Schritt: [`docs/unraid-
 Unraid® is a registered trademark of Lime Technology, Inc. This application is not affiliated with, endorsed, or
 sponsored by Lime Technology, Inc.
 
+## MCP (KI-Agenten)
+
+`photo-commander-mcp` ist ein eigenständiger Server für das Model Context Protocol (`2025-03-26`) direkt auf `pc_lib`
+(ohne Tauri oder WebKit). KI-Agenten wie **Claude Desktop**, **Antigravity** oder **Cursor** können damit Ordner und
+Fotos auflisten, Vorschauen visuell auswerten, EXIF und Aktionsketten lesen – und erst nach ausdrücklicher Freigabe mit
+`--writable` (bzw. `PC_WRITABLE=true`) Fotos taggen, Aktionsketten bearbeiten, Entwicklungs-Varianten anlegen/löschen,
+Presets anwenden und im Stapel exportieren.
+
+```bash
+pnpm mcp:build
+src-tauri/target/release/photo-commander-mcp --roots "$HOME/Pictures"
+```
+
+Der Server startet **standardmäßig schreibgeschützt** (Fail Closed) und garantiert denselben Original-Schutz wie die
+App. Im Docker-/HTTP-Server lässt sich derselbe MCP-Handler optional per `PC_MCP_ENABLED=true` unter `POST /mcp`
+zuschalten. Vollständige Tool-Referenz, Client-Konfigurationen und Beispiel-Prompts: [`docs/mcp-de.md`](docs/mcp-de.md).
+
 ## Formate
 
 | Format | Raster | Großansicht |
@@ -77,12 +118,12 @@ sponsored by Lime Technology, Inc.
 
 Die Grenzen:
 
-- **RAW**-Dateien zeigen zuerst die JPEG-Vorschau, die die Kamera darin abgelegt hat. Ist sie zu klein für das Fenster oder
-  für 100 %, entwickelt die App die Sensordaten und übernimmt Farben und Helligkeit von dieser Vorschau. Das ist zum
-  Anschauen gedacht, nicht zum Bearbeiten: ohne Entrauschen, Schärfen und Objektivkorrektur. Lassen sich die Sensordaten
-  nicht lesen oder hat die Vorschau ein anderes Seitenverhältnis als der Sensor, bleibt es bei der Vorschau. Mit echten
-  Fotos geprüft sind bisher DNG vom iPhone und ARW der Sony ILCE-7RM4 (61 Megapixel, auf einem aktuellen Mac rund eine
-  Sekunde).
+- **RAW**-Dateien zeigen zuerst die JPEG-Vorschau, die die Kamera darin abgelegt hat. Ist sie zu klein für das Fenster,
+  für 100 % oder für Bearbeitung/Export, entwickelt die App die Sensordaten in linearem `f32` (mit Lichter-Reserve) und
+  gleicht Farben und Helligkeit an die Kamera-Vorschau an; Entrauschen und Objektivkorrektur gibt es nicht. Lassen sich
+  die Sensordaten nicht lesen oder hat die Vorschau ein anderes Seitenverhältnis als der Sensor, bleibt es bei der
+  Vorschau. Mit echten Fotos geprüft sind bisher DNG vom iPhone und ARW der Sony ILCE-7RM4 (61 Megapixel, auf einem
+  aktuellen Mac rund eine Sekunde).
 - **PSD und PSB** zeigen das Gesamtbild, das Photoshop mitspeichert. War das beim Speichern abgeschaltet, erscheint nur ein
   Platzhalter; Ebenen werden nicht berechnet.
 - Bilder mit mehr als 8 Bit je Kanal oder mit Gleitkommawerten erscheinen in 8 Bit sRGB, Werte über Weiß werden
@@ -99,6 +140,7 @@ Die Grenzen:
 |---|---|---|
 | Überall | `G` | Raster |
 | | `J` | Blocksatz oder gleiche Kacheln |
+| | `V` | Varianten stapeln / einzeln zeigen |
 | | `L`, `D`, `Enter` | Foto groß öffnen |
 | | `F`, `F11` | Vollbild |
 | | `B`, `Mod + \` | Ordnerbaum ein/aus |
@@ -113,38 +155,58 @@ Die Grenzen:
 | | `Mod + K`, `Mod + Umschalt + P` | Befehlspalette |
 | | `?`, `Mod + /` | Liste der Kürzel |
 | | `Mod + ,` | Einstellungen |
-| Foto | `Mod + S` | Original herunterladen (im Browser) |
+| Tagging (Raster & Großansicht) | `0` | Sterne entfernen |
+| | `1`–`5` | 1–5 Sterne vergeben |
+| | `6`, `7`, `8`, `9` | Farblabel umschalten: Rot, Gelb, Grün, Blau |
+| | `X` | „Zum Löschen“ umschalten |
+| | `Umschalt + 0`–`9`, `Umschalt + X` | Tag setzen und direkt zum nächsten Foto |
+| Foto, Varianten & Export | `Mod + Umschalt + N` | neue Entwicklung (Variante) anlegen |
+| | `Mod + Alt + C`, `Mod + Alt + V` | Bearbeitungen kopieren, einfügen … (Batch-Entwicklung) |
+| | `Mod + E` | Fotos exportieren … |
+| | `Mod + S` | Original herunterladen (im Browser) |
 | | `Mod + Umschalt + R`, `Mod + Umschalt + O` | im Dateimanager zeigen, mit der Standard-App öffnen (Desktop-App) |
 | | `Mod + Umschalt + C` | Pfad kopieren |
 | Ordner | `Rücktaste`, `Alt + ↑` | eine Ebene höher |
 | | `Alt + ←`, `Alt + →` | zurück, vor |
-| Baum | Pfeiltasten, `Enter` | bewegen, auf- und zuklappen, wählen |
+| Baum | Pfeiltasten, `Pos1`, `Ende`, `Enter`, `Leertaste` | bewegen, auf- und zuklappen, wählen |
 | Raster | Pfeiltasten, `Pos1`, `Ende`, `Bild ↑/↓` | bewegen |
 | | `Leertaste`, `Enter` | Foto oder Ordner öffnen |
-| | Ziffern | beginnen die Suche (`2025`, `0472`) |
+| | `Mod + Klick`, `Umschalt + Klick`, `Mod + Leertaste` | Auswahl umschalten, Bereich auswählen |
+| | `Mod + A`, `Mod + D` | alle Fotos auswählen, Auswahl aufheben |
 | | `Mod + +`, `Mod + -`, `Mod + 0` | größere, kleinere, normale Thumbnails |
-| | `Esc` | Suche leeren |
-| Großansicht | `←`, `→` oder `J`, `K` | voriges, nächstes Foto |
+| | `Esc` | Auswahl aufheben, danach Suche & Filter leeren |
+| Großansicht | `←`, `→` oder `J`, `K`, `Bild ↑/↓` | voriges, nächstes Foto |
 | | `Pos1`, `Ende` | erstes, letztes Foto |
-| | `Z`, `1` | 100 % ⇄ Einpassen |
-| | `0` | Einpassen |
+| | `Z` | 100 % ⇄ Einpassen |
+| | `Mod + 0` | ins Fenster einpassen |
 | | `+`, `-` | Zoom |
 | | `Umschalt` + Pfeiltasten, `W A S D`, bei Zoom auch die Pfeiltasten allein | Ausschnitt verschieben |
-| | `[`, `]` oder `Umschalt + L`, `Umschalt + R` | links, rechts drehen |
+| | `[`, `]` oder `Umschalt + L`, `Umschalt + R` | links, rechts drehen (Ansicht; im Editor als persistente `rotate`-Op) |
 | | `T`, `Umschalt + T` | Leiste sichtbar halten, Filmstreifen ein/aus |
 | | `P` | Diashow ein/aus |
 | | `Leertaste` | Diashow ein/aus (oder nächstes Foto, siehe Einstellungen) |
 | | `Esc`, `G` | zurück zum Raster |
+| Editor (Großansicht) | `E` | Editor-Panel ein/aus |
+| | `C` | Zuschnitt & Begradigen (`Enter` übernehmen, `Esc` abbrechen) |
+| | `\`, `Umschalt + V` | Vorher / Nachher vergleichen |
+| | `\|`, `Y` | geteilter Vorher-/Nachher-Vergleich |
+| | `Mod + Z` | Bearbeitung rückgängig |
+| | `Mod + Umschalt + Z`, `Mod + Y` | Bearbeitung wiederholen |
 
-Buchstaben sind Kürzel, darum sucht ein getippter Buchstabe im Raster nicht; drücke vorher `/`. `Esc` geht schrittweise
-zurück: Dialog, Zoom, Vollbild, Großansicht, Suche. Im Browser verlässt es zuerst das Vollbild.
+Buchstaben und Ziffern sind Kürzel (`0`–`9` bewerten und färben Fotos); die Suche startet mit `/` oder `Mod + F`. `Esc`
+geht schrittweise zurück: Dialog, Zuschnitt-Modus, Zoom, Vollbild, Großansicht, ausgeblendete Leisten, Mehrfachauswahl,
+Suche und Filter. Im Browser verlässt es zuerst das Vollbild.
 
 ## Datenschutz
 
-- **Deine Fotos werden nur gelesen.** Die App ändert, verschiebt, benennt und löscht keine Dateien und legt in deinen
-  Foto-Ordnern keine an.
-- Einstellungen und Cache liegen woanders. Der Cache enthält Listen deiner Fotos und kleinere Kopien davon, ab Werk bis zu
-  2 GB Thumbnails und 2 GB große Ansichten. Grenzen und „Cache leeren“ stehen in den Einstellungen.
+- **Original-Fotodateien werden streng nur gelesen.** Photo Commander ändert, verschiebt, benennt und löscht niemals
+  eine Originaldatei. Erst wenn du taggst, bearbeitest, Varianten anlegst oder exportierst (auf dem Desktop oder im
+  Server/MCP nach ausdrücklicher Freigabe per `PC_WRITABLE=true` / `--writable`), schreibt er offene JSON-Seitendateien
+  (`.photo-commander.json`, `<foto>.json`, `<foto>.<nn>.json`) oder getrennte Exportdateien (Standard-Unterordner
+  `jpg-out/`). Im Server (`PC_WRITABLE=false` ab Werk) und mit Docker `:ro` wird gar nichts in Foto-Ordner geschrieben.
+- Einstellungen, gespeicherte Presets (`presets/`) und der Cache liegen woanders. Der Cache enthält Listen deiner Fotos
+  und kleinere Kopien davon, ab Werk bis zu 2 GB Thumbnails und 2 GB große Ansichten. Grenzen und „Cache leeren“ stehen
+  in den Einstellungen.
 
   | System | Einstellungen | Cache |
   |---|---|---|
@@ -169,6 +231,7 @@ Du brauchst Node ab 22.22.3, pnpm 10, Rust ab 1.95 und die
 ```bash
 pnpm install
 pnpm tauri dev                       # die Desktop-App
+pnpm mcp:build                       # der eigenständige MCP-Server
 pnpm check                           # alles, was auch die CI prüft
 docker build -t photo-commander .    # das Server-Image
 docker/smoke-test.sh photo-commander

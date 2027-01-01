@@ -87,6 +87,8 @@ pub fn host_allowed(host: &str, allowed: &AllowedHosts) -> bool {
 pub enum Kind {
     /// `POST /api/<command>`.
     Command,
+    /// `POST /mcp` (MCP Streamable HTTP when `PC_MCP_ENABLED=true`).
+    Mcp,
     /// `/thumb`, `/photo`, `/download`, `/export`.
     Resource,
     /// The frontend and `/api/health`.
@@ -96,6 +98,8 @@ pub enum Kind {
 pub fn kind_of(method: &Method, path: &str) -> Kind {
     if path == "/api/health" && method != Method::POST {
         Kind::Page
+    } else if path == "/mcp" {
+        Kind::Mcp
     } else if path.starts_with("/api/") || path == "/api" {
         Kind::Command
     } else if ["/thumb/", "/photo/", "/download/", "/export/"]
@@ -128,7 +132,8 @@ pub fn same_origin(kind: Kind, headers: &HeaderMap, host: &str) -> bool {
         return true;
     }
     if let Some(site) = header(headers, "sec-fetch-site") {
-        let ok = site == "same-origin" || (kind == Kind::Resource && site == "none");
+        let ok =
+            site == "same-origin" || (matches!(kind, Kind::Resource | Kind::Mcp) && site == "none");
         if !ok {
             return false;
         }
@@ -141,12 +146,15 @@ pub fn same_origin(kind: Kind, headers: &HeaderMap, host: &str) -> bool {
             return false;
         }
     }
-    if kind == Kind::Command {
+    if matches!(kind, Kind::Command | Kind::Mcp) {
         let json = header(headers, "content-type").is_some_and(|c| {
             c.split(';')
                 .next()
                 .is_some_and(|m| m.trim().eq_ignore_ascii_case("application/json"))
         });
+        if kind == Kind::Mcp {
+            return json;
+        }
         return json && header(headers, REQUEST_HEADER) == Some("1");
     }
     true

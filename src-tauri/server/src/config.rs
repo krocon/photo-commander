@@ -35,6 +35,8 @@ pub struct Config {
     pub allowed_hosts: AllowedHosts,
     /// Allow writing JSON sidecars and folder exports under photo roots (A47, default `false`).
     pub writable: bool,
+    /// Expose MCP Streamable HTTP endpoint at `POST /mcp` behind the server guard (A59, default `false`).
+    pub mcp_enabled: bool,
 }
 
 fn absolute(name: &str, value: &str) -> Result<PathBuf, String> {
@@ -115,6 +117,7 @@ impl Config {
             password: get("PC_PASSWORD").filter(|p| !p.is_empty()),
             allowed_hosts: allowed_hosts(var("PC_ALLOWED_HOSTS"))?,
             writable: parse_bool("PC_WRITABLE", var("PC_WRITABLE"))?,
+            mcp_enabled: parse_bool("PC_MCP_ENABLED", var("PC_MCP_ENABLED"))?,
         })
     }
 }
@@ -226,6 +229,7 @@ mod tests {
         assert_eq!(c.password, None);
         assert_eq!(c.allowed_hosts, AllowedHosts::Private(vec![]));
         assert!(!c.writable);
+        assert!(!c.mcp_enabled);
     }
 
     #[test]

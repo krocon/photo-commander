@@ -2,15 +2,18 @@
 
 **English** · [Deutsch](README-de.md)
 
-A photo viewer that shows the photos in your folders as a grid and opens them large. No import, no catalogue, no
-editing: choose a folder and look. It only reads your photos and never writes into their folders.
+A fast photo viewer and non-destructive photo manager that works directly on your folders: no import, no catalogue
+database, and **strict original protection**. Original photo files are never modified, renamed or deleted — tags,
+development variants and edits live in small, human-readable JSON sidecar files alongside your photos.
 
 ![Photo Commander: the folder tree on the left, the photos as a grid, information about the selected photo on the right](site/img/library.webp)
 
-It runs in two ways, with the same interface:
+One Rust core, three ways to run it:
 
 - as a **desktop app** for macOS, Windows and Linux,
-- as a **server** in a container on a NAS (Docker, Unraid): you open it in the browser.
+- as a **server** in a container on a NAS (Docker, Unraid): open it in the browser (read-only by default),
+- as an **MCP server** (`photo-commander-mcp`) for AI agents such as Claude Desktop, Antigravity or Cursor (read-only by
+  default).
 
 > **Status:** version 1.2.0. The desktop app has been used on macOS; the packages for Windows and Linux come from the build
 > server and have not been tried by hand yet. The container image runs on amd64 and arm64 and has been
@@ -20,17 +23,37 @@ It runs in two ways, with the same interface:
 
 - **Folders**: a tree on the left, breadcrumb, back and forward. “Include subfolders” (`R`) shows everything below a
   folder in one grid, up to 250,000 photos.
-- **Grid**: thumbnails from 120 to 480 px, fitted or cropped, or justified rows (`J`) that show every photo in its own
-  shape. Search by name and folder, filter by JPEG, RAW or others, sort by name, date taken, date changed or size.
-- **Large view**: zoom up to 400 %, where 100 % means one photo pixel per screen pixel, pan, turn the view (the file stays
-  as it is), film strip, slideshow, full screen.
-- **Info panel**: camera, lens, exposure, date taken, size, colour space and a histogram.
-- **Context menu**: right click, or a long press on a phone or tablet, on a photo, a folder or in the large view.
-- **Keyboard**: every function works without a mouse, see [below](#keyboard).
-- English and German, dark and light.
+- **Grid & filtering**: thumbnails from 120 to 480 px, fitted or cropped, or justified rows (`J`) that show every photo
+  in its own shape; stack or unstack development variants (`V`); multi-selection (`Mod + Click`, `Shift + Click`,
+  `Mod + A`). Search by name and folder, filter by star rating, colour label, rejected status, edited state or format
+  (JPEG, RAW, other), and sort by name, date taken, date changed, file size or rating.
+- **Non-destructive tagging & variants**: rate photos (`0`–`5` stars), toggle colour labels (`6`–`9`: red, yellow,
+  green, blue) and mark rejected shots (`X`). Tags are bundled in one `.photo-commander.json` per folder for fast
+  single-read NAS browsing. Create unlimited numbered development variants (`<photo>.01.json`, `<photo>.02.json`, …)
+  without duplicating or touching the original file.
+- **Live WebGL2 editor & ordered action chain**: press `E` in the large view to develop non-destructively at 60 fps
+  (WebGL2 with Canvas2D fallback) across 16 operations: white balance, exposure, brightness, contrast, highlights,
+  shadows, whites, blacks, RGB tone curves, saturation, vibrance, monochrome channel mixer, 90° rotation, flip, crop &
+  straighten (`C`), and sharpen. Every step stays in an ordered JSON action chain and can be toggled, adjusted,
+  reordered or deleted mid-chain with full undo/redo and before/after comparison (`\`, `|`). Linear `f32` RAW
+  development preserves highlight headroom.
+- **Presets & batch develop**: copy selected edits (`Mod + Alt + C`) and paste them onto one or many photos
+  (`Mod + Alt + V`) in append, replace-types or replace-all mode, or save and apply reusable JSON presets.
+- **Multi-format export**: export single photos or batches (`Mod + E`) to JPEG, PNG (8/16-bit), WebP or TIFF
+  (8/16-bit) with colour-space conversion (`sRGB`, `Display P3`, or original) and optional EXIF preservation. Exporting
+  strictly refuses to overwrite any original photo (`would_overwrite_original`); in a read-only server, exports stream
+  straight to the browser as a single file or ZIP.
+- **Large view & info panel**: zoom up to 400 %, where 100 % means one photo pixel per screen pixel, pan, rotate,
+  film strip, slideshow, full screen, EXIF metadata (camera, lens, exposure, date taken, size, colour space) and live
+  histogram.
+- **MCP (AI agents)**: connect local or remote AI agents via `photo-commander-mcp` or the server's optional `/mcp`
+  endpoint, see [below](#mcp-ai-agents).
+- **Context menu & keyboard**: right click or long press everywhere; every function works without a mouse, see
+  [below](#keyboard). English and German, dark and light.
 
-It has no ratings, albums, videos, maps, no export of photos and no deleting. RAW + JPEG pairs and Live Photos appear as
-separate files, the film part of a Live Photo is left out.
+By design, it has no catalogue database, no deleting of original files (“rejected” is a non-destructive filter/export
+flag), no local masks/brushes, no videos and no maps. RAW + JPEG pairs and Live Photos appear as separate files; the
+film part of a Live Photo is left out.
 
 ## Installation
 
@@ -63,6 +86,22 @@ Apps tab → search for `photo-commander`. Step by step: [`docs/unraid.md`](docs
 Unraid® is a registered trademark of Lime Technology, Inc. This application is not affiliated with, endorsed, or
 sponsored by Lime Technology, Inc.
 
+## MCP (AI Agents)
+
+`photo-commander-mcp` is a standalone Model Context Protocol (`2025-03-26`) server built directly on `pc_lib` (no Tauri
+or WebKit). It lets AI agents such as **Claude Desktop**, **Antigravity** and **Cursor** list folders and photos,
+inspect previews visually, read EXIF and edit chains — and, only when explicitly enabled with `--writable` (or
+`PC_WRITABLE=true`), tag photos, edit action chains, create/delete development variants, apply presets and batch export.
+
+```bash
+pnpm mcp:build
+src-tauri/target/release/photo-commander-mcp --roots "$HOME/Pictures"
+```
+
+It starts **read-only by default** (fail-closed) and enforces the exact same original-protection rules as the app. The
+Docker/HTTP server can also expose the same MCP handler at `POST /mcp` when `PC_MCP_ENABLED=true`. Full tool reference,
+client configs and workflow prompts: [`docs/mcp.md`](docs/mcp.md).
+
 ## Formats
 
 | Format | Grid | Large view |
@@ -75,11 +114,11 @@ sponsored by Lime Technology, Inc.
 
 The limits:
 
-- **RAW** files first show the JPEG preview the camera stored in them. If it is too small for the window or for 100 %, the
-  app develops the sensor data and takes colours and brightness from that preview. This is for looking, not for editing:
-  there is no noise reduction, sharpening or lens correction. If the sensor data cannot be read, or if the preview has
-  another aspect ratio than the sensor, it stays at the preview. Checked with real photos so far: DNG of an iPhone, and ARW
-  of a Sony ILCE-7RM4 (61 megapixels, about one second on a current Mac).
+- **RAW** files first show the JPEG preview the camera stored in them. If it is too small for the window, for 100 % or
+  for editing/export, the app develops the sensor data in linear `f32` (preserving highlight headroom) and matches
+  colours and brightness to the camera preview; there is no noise reduction or lens correction. If the sensor data
+  cannot be read, or if the preview has another aspect ratio than the sensor, it stays at the preview. Checked with real
+  photos so far: DNG of an iPhone, and ARW of a Sony ILCE-7RM4 (61 megapixels, about one second on a current Mac).
 - **PSD and PSB** show the merged image Photoshop saves with the file. If it was switched off when saving, only a
   placeholder appears; layers are not calculated.
 - Images with more than 8 bits per channel or with floating point values are shown in 8-bit sRGB, values above white are
@@ -95,13 +134,14 @@ The limits:
 |---|---|---|
 | Everywhere | `G` | grid |
 | | `J` | justified rows or even tiles |
+| | `V` | stack / unstack variants |
 | | `L`, `D`, `Enter` | open the photo large |
 | | `F`, `F11` | full screen |
 | | `B`, `Mod + \` | folder tree on/off |
 | | `I` | info panel on/off |
 | | `Shift + F10`, menu key, right click, long press | context menu of the photo, the folder or the large view |
 | | `Tab`, `Shift + Tab` | next / previous area |
-| | `H`, `Mod + Shift + H` | hide all bars, show them again |
+| | `H`, `Mod + Shift + H` | hide all panels, show them again |
 | | `/`, `Mod + F` | search |
 | | `R` | include subfolders |
 | | `Mod + O` | choose a folder |
@@ -109,38 +149,59 @@ The limits:
 | | `Mod + K`, `Mod + Shift + P` | command palette |
 | | `?`, `Mod + /` | list of shortcuts |
 | | `Mod + ,` | settings |
-| Photo | `Mod + S` | download the original (in the browser) |
+| Tagging (grid & large view) | `0` | clear star rating |
+| | `1`–`5` | rate 1–5 stars |
+| | `6`, `7`, `8`, `9` | toggle colour label: red, yellow, green, blue |
+| | `X` | toggle rejected |
+| | `Shift + 0`–`9`, `Shift + X` | apply tag and advance to next photo |
+| Photo, variants & export | `Mod + Shift + N` | new development (variant) |
+| | `Mod + Alt + C`, `Mod + Alt + V` | copy edits, paste edits… (batch develop) |
+| | `Mod + E` | export photos… |
+| | `Mod + S` | download the original (in the browser) |
 | | `Mod + Shift + R`, `Mod + Shift + O` | show in the file manager, open with the default app (desktop app) |
 | | `Mod + Shift + C` | copy the path |
 | Folders | `Backspace`, `Alt + ↑` | one level up |
 | | `Alt + ←`, `Alt + →` | back, forward |
-| Tree | arrow keys, `Enter` | move, open and close, choose |
+| Tree | arrow keys, `Home`, `End`, `Enter`, `Space` | move, open and close, choose |
 | Grid | arrow keys, `Home`, `End`, `Page ↑/↓` | move |
 | | `Space`, `Enter` | open the photo or the folder |
-| | digits | start the search (`2025`, `0472`) |
+| | `Mod + Click`, `Shift + Click`, `Mod + Space` | toggle selection, range selection |
+| | `Mod + A`, `Mod + D` | select all photos, clear selection |
 | | `Mod + +`, `Mod + -`, `Mod + 0` | bigger, smaller, normal thumbnails |
-| | `Esc` | clear the search |
-| Large view | `←`, `→` or `J`, `K` | previous, next photo |
+| | `Esc` | clear selection, then clear search and filters |
+| Large view | `←`, `→` or `J`, `K`, `Page ↑/↓` | previous, next photo |
 | | `Home`, `End` | first, last photo |
-| | `Z`, `1` | 100 % ⇄ fit |
-| | `0` | fit |
+| | `Z` | 100 % ⇄ fit |
+| | `Mod + 0` | fit to window |
 | | `+`, `-` | zoom |
 | | `Shift` + arrow keys, `W A S D`, zoomed in also the arrow keys alone | move the visible part |
-| | `[`, `]` or `Shift + L`, `Shift + R` | turn left, right |
+| | `[`, `]` or `Shift + L`, `Shift + R` | rotate left, right (view rotation; persistent `rotate` op while editing) |
 | | `T`, `Shift + T` | keep the bar visible, film strip on/off |
 | | `P` | slideshow on/off |
 | | `Space` | slideshow on/off (or next photo, see settings) |
 | | `Esc`, `G` | back to the grid |
+| Editor (large view) | `E` | toggle editor panel |
+| | `C` | crop & straighten (`Enter` apply, `Esc` cancel) |
+| | `\`, `Shift + V` | compare before / after |
+| | `\|`, `Y` | split before / after comparison |
+| | `Mod + Z` | undo edit |
+| | `Mod + Shift + Z`, `Mod + Y` | redo edit |
 
-Letters are shortcuts, so typing a letter in the grid does not search; press `/` first. `Esc` goes back one step at a time:
-dialog, zoom, full screen, large view, search. In a browser it leaves full screen first.
+Letters and digits are shortcuts (`0`–`9` rate and label photos), so press `/` or `Mod + F` to search. `Esc` goes back
+one step at a time: dialog, crop mode, zoom, full screen, large view, hidden panels, multi-selection, search and
+filters. In a browser it leaves full screen first.
 
 ## Privacy
 
-- **Your photos are only read.** The app does not change, move, rename or delete files and creates none in your photo
-  folders.
-- Settings and the cache live elsewhere. The cache holds lists of your photos and smaller copies of them, by default up to
-  2 GB of thumbnails and 2 GB of large views. Limits and “clear cache” are in the settings.
+- **Original photo files are strictly read-only.** Photo Commander never modifies, moves, renames or deletes any
+  original photo file. When you tag, edit, create variants or export (on desktop, or in the server / MCP only when
+  explicitly unlocked with `PC_WRITABLE=true` / `--writable`), it only writes open JSON sidecars
+  (`.photo-commander.json`, `<photo>.json`, `<photo>.<nn>.json`) or separate export files (default subfolder
+  `jpg-out/`). On the server (`PC_WRITABLE=false` by default) and with Docker `:ro`, nothing is written into photo
+  folders at all.
+- Settings, saved presets (`presets/`) and the cache live elsewhere. The cache holds lists of your photos and smaller
+  copies of them, by default up to 2 GB of thumbnails and 2 GB of large views. Limits and “clear cache” are in the
+  settings.
 
   | System | Settings | Cache |
   |---|---|---|
@@ -164,6 +225,7 @@ You need Node 22.22.3 or later, pnpm 10, Rust 1.95 or later and the
 ```bash
 pnpm install
 pnpm tauri dev                       # the desktop app
+pnpm mcp:build                       # the standalone MCP server
 pnpm check                           # everything the CI checks
 docker build -t photo-commander .    # the server image
 docker/smoke-test.sh photo-commander

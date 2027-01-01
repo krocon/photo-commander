@@ -46,6 +46,14 @@ pub struct RegisteredEntry {
     pub modified_ms: Option<i64>,
 }
 
+/// Minimal sibling info for listing all variants of the same original in a scan.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SiblingEntry {
+    pub id: String,
+    pub variant: Option<String>,
+    pub edit_hash: Option<String>,
+}
+
 /// A photo as `read_metadata` needs it.
 #[derive(Debug, Clone)]
 pub struct Listed {
@@ -255,6 +263,28 @@ impl PhotoRegistry {
             return Err(unknown_photo());
         }
         Ok(source)
+    }
+
+    /// Lists all entries in `scan_id` that share the same original (`source_id`) as `photo_id`,
+    /// base photo first, followed by variants in numeric order.
+    pub fn siblings(&self, scan_id: &str, photo_id: &str) -> Result<Vec<SiblingEntry>, FsError> {
+        let scans = lock(&self.scans);
+        let scan = scans.1.get(scan_id).ok_or_else(unknown_scan)?;
+        let id = key(photo_id).ok_or_else(unknown_photo)?;
+        let target = scan.photos.get(&id).ok_or_else(unknown_photo)?;
+        let source_id = target.source_id;
+        let mut out: Vec<SiblingEntry> = scan
+            .photos
+            .iter()
+            .filter(|(_, k)| k.source_id == source_id)
+            .map(|(entry_id, k)| SiblingEntry {
+                id: format!("{entry_id:016x}"),
+                variant: k.variant.as_deref().map(str::to_owned),
+                edit_hash: k.edit_hash.as_deref().map(str::to_owned),
+            })
+            .collect();
+        out.sort_by(|a, b| a.variant.cmp(&b.variant));
+        Ok(out)
     }
 
     /// Everything a scan listed so far, by path (a disk reads neighbours faster).
