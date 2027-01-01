@@ -144,16 +144,14 @@ fn same_inode(a: &Path, b: &Path) -> bool {
 }
 
 fn same_directory(a: &Path, b: &Path) -> bool {
-    if a == b || paths::real(a) == paths::real(b) {
-        return true;
-    }
+    let same_path = a == b || paths::real(a) == paths::real(b);
     #[cfg(unix)]
     {
-        same_inode(a, b)
+        same_path || same_inode(a, b)
     }
     #[cfg(not(unix))]
     {
-        false
+        same_path
     }
 }
 
