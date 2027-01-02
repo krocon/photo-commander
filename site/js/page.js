@@ -118,6 +118,166 @@ document.addEventListener('pointerdown', (event) => {
   if (menu.open && !menu.contains(event.target)) menu.open = false;
 });
 
+/* ------------------------------------------------------------ portrait studio before / after lab */
+
+const scenesNode = $('#portrait-scenes');
+const stage = $('#compare-stage');
+if (scenesNode && stage) {
+  const scenes = JSON.parse(scenesNode.textContent);
+  const tabs = $$('.studio-tab');
+  const panel = $('#pt-panel');
+  const rangeInput = $('#portrait-split');
+  const imgBefore = $('#cmp-before');
+  const imgAfter = $('#cmp-after');
+  const titleEl = $('#cmp-title');
+  const detailEl = $('#cmp-detail');
+  const opsEl = $('#cmp-ops');
+  const peekBtn = $('#cmp-peek');
+  const badgeBefore = $('#cmp-badge-before');
+  const badgeAfter = $('#cmp-badge-after');
+  const presetBtns = $$('[data-split-set]');
+
+  const setSplit = (value) => {
+    const pct = Math.min(100, Math.max(0, Math.round(Number(value))));
+    stage.style.setProperty('--split', `${pct}%`);
+    rangeInput.value = String(pct);
+    rangeInput.setAttribute('aria-valuetext', `${pct}% original, ${100 - pct}% retouched`);
+    badgeBefore?.classList.toggle('dim', pct < 14);
+    badgeAfter?.classList.toggle('dim', pct > 86);
+    for (const btn of presetBtns) {
+      btn.classList.toggle('active', Number(btn.dataset.splitSet) === pct);
+    }
+  };
+
+  rangeInput.addEventListener('input', () => setSplit(rangeInput.value));
+  rangeInput.addEventListener('pointerdown', () => stage.classList.add('dragging'));
+  const stopDrag = () => stage.classList.remove('dragging');
+  rangeInput.addEventListener('pointerup', stopDrag);
+  rangeInput.addEventListener('pointercancel', stopDrag);
+  rangeInput.addEventListener('dblclick', () => setSplit(50));
+
+  for (const btn of presetBtns) {
+    btn.addEventListener('click', () => setSplit(btn.dataset.splitSet));
+  }
+
+  // Hold to peek original — mirrors Photo Commander's `\` / Original hold workflow
+  const setPeek = (on) => {
+    stage.classList.toggle('peeking', on);
+    peekBtn.classList.toggle('active', on);
+    badgeAfter?.classList.toggle('dim', on || Number(rangeInput.value) > 86);
+    if (on) badgeBefore?.classList.remove('dim');
+    else badgeBefore?.classList.toggle('dim', Number(rangeInput.value) < 14);
+  };
+  peekBtn.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0) return;
+    peekBtn.setPointerCapture?.(e.pointerId);
+    setPeek(true);
+  });
+  peekBtn.addEventListener('pointerup', () => setPeek(false));
+  peekBtn.addEventListener('pointercancel', () => setPeek(false));
+  peekBtn.addEventListener('lostpointercapture', () => setPeek(false));
+  peekBtn.addEventListener('keydown', (e) => {
+    if (e.key === ' ' || e.key === 'Enter') {
+      e.preventDefault();
+      setPeek(true);
+    }
+  });
+  peekBtn.addEventListener('keyup', (e) => {
+    if (e.key === ' ' || e.key === 'Enter') setPeek(false);
+  });
+  peekBtn.addEventListener('blur', () => setPeek(false));
+
+  const selectScene = (key, focusTab = false) => {
+    const data = scenes[key];
+    if (!data) return;
+    for (const tab of tabs) {
+      const on = tab.dataset.scene === key;
+      tab.setAttribute('aria-selected', String(on));
+      tab.tabIndex = on ? 0 : -1;
+      if (on) {
+        panel.setAttribute('aria-labelledby', tab.id);
+        if (focusTab) tab.focus();
+        tab.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+      }
+    }
+    imgBefore.src = data.before;
+    imgBefore.alt = data.altBefore;
+    imgAfter.src = data.after;
+    imgAfter.alt = data.altAfter;
+    titleEl.textContent = data.title;
+    detailEl.textContent = data.detail;
+    opsEl.replaceChildren(
+      ...data.ops.map((op) => {
+        const li = document.createElement('li');
+        li.textContent = op;
+        return li;
+      }),
+    );
+    setSplit(50);
+  };
+
+  tabs.forEach((tab, index) => {
+    tab.addEventListener('click', () => selectScene(tab.dataset.scene));
+    tab.addEventListener('keydown', (e) => {
+      const last = tabs.length - 1;
+      const next = {
+        ArrowLeft: index === 0 ? last : index - 1,
+        ArrowRight: index === last ? 0 : index + 1,
+        Home: 0,
+        End: last,
+      }[e.key];
+      if (next === undefined) return;
+      e.preventDefault();
+      selectScene(tabs[next].dataset.scene, true);
+    });
+  });
+
+  // Gently warm the other scene images once the page is idle so tab switching is instant
+  const warm = () => {
+    for (const [key, data] of Object.entries(scenes)) {
+      if (key === 'cafe') continue;
+      for (const src of [data.before, data.after]) {
+        const preload = new Image();
+        preload.decoding = 'async';
+        preload.src = src;
+      }
+    }
+  };
+  if ('requestIdleCallback' in window) requestIdleCallback(warm, { timeout: 2500 });
+  else setTimeout(warm, 1200);
+}
+
+/* ------------------------------------------------------------ native screenshot lightbox */
+
+const lightbox = $('#lightbox');
+if (lightbox && typeof lightbox.showModal === 'function') {
+  const lbImg = $('#lb-img');
+  const lbCaption = $('#lb-caption');
+  const lbRaw = $('#lb-raw');
+  const lbClose = $('#lb-close');
+
+  for (const link of $$('.shot-link')) {
+    link.addEventListener('click', (event) => {
+      if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) {
+        return;
+      }
+      event.preventDefault();
+      const preview = $('img', link);
+      lbImg.src = link.getAttribute('href');
+      lbImg.alt = preview?.alt ?? '';
+      lbCaption.textContent = link.dataset.caption || preview?.alt || '';
+      lbRaw.href = link.getAttribute('href');
+      lightbox.showModal();
+    });
+  }
+
+  lbClose.addEventListener('click', () => lightbox.close());
+  lightbox.addEventListener('close', () => lbImg.removeAttribute('src'));
+  lightbox.addEventListener('click', (event) => {
+    if (event.target === lightbox) lightbox.close();
+  });
+}
+
 /* ------------------------------------------------------------ blocks appear when they are reached */
 
 if ('IntersectionObserver' in window && !calm.matches) {

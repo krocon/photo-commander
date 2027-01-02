@@ -1,12 +1,11 @@
 #!/usr/bin/env node
 // Takes the pictures of the promo page from a running Photo Commander server.
 //
-//   node site/tools/shots.mjs <url> <folder> [--only library,light] [--png]
+//   node site/tools/shots.mjs <url> <folder> [--only library,edit-panel] [--png]
 //   node site/tools/shots.mjs http://127.0.0.1:4898/ site/img
 //
 // Writes <name>.webp (2560 px wide), <name>-1280.webp and og.png. Needs Chrome, `cwebp` and
-// `magick` (brew install webp imagemagick). The photos come from demo-photos.py; how the server
-// is started for this is in site/README.md. Never point it at private photos: the pictures are
+// `magick` (brew install webp imagemagick). Never point it at private photos: the pictures are
 // published.
 
 import { execFileSync } from 'node:child_process';
@@ -25,8 +24,7 @@ if (!url || !folder) {
 }
 
 const WIDE = [1600, 1000, 2];
-/** Smaller window, same shape: the photo fills the large view although it has only 2430 px. */
-const LARGE = [1440, 900, 2];
+const LARGE = [1480, 925, 2];
 const PHONE = [390, 844, 3];
 
 /** Settings of all pictures; the names are the ones of settings-schema.json. */
@@ -38,8 +36,10 @@ const BASE = {
   'library.sortDesc': true,
   'grid.folders': false,
   'grid.names': true,
+  'grid.badges': true,
   'viewer.filmstrip': true,
   'viewer.pinToolbar': true,
+  'layout.inspectorWidth': 372,
 };
 
 const browser = await launch();
@@ -67,7 +67,7 @@ try {
   async function settled() {
     let last = '';
     for (let same = 0; same < 5; ) {
-      await sleep(120);
+      await sleep(140);
       const now = await page.eval(`(() => {
         const all = [...document.images].filter((i) => i.offsetWidth);
         return all.every((i) => i.complete && i.naturalWidth) ? all.map((i) => i.src).join() : 'wait' + Math.random();
@@ -84,6 +84,13 @@ try {
       const r = node.getBoundingClientRect();
       return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
     })()`);
+
+  async function click(expression) {
+    const at = await rect(expression);
+    if (!at) throw new Error(`Element not found: ${expression}`);
+    await page.mouse(at.x, at.y, true);
+    await sleep(220);
+  }
 
   /** Selects a photo of the grid by its name; one that is not there: the first photo stays. */
   async function select(name) {
@@ -114,56 +121,144 @@ try {
 
   async function large() {
     await page.key('Enter');
-    await page.until(`document.querySelector('app-viewer-stage img')`);
-    // as after a click: without the ring that shows the keyboard where it is
-    await page.eval('document.activeElement.blur()');
+    await page.until(`document.querySelector('app-viewer-stage img, app-viewer-stage canvas')`);
+    await page.eval('document.activeElement?.blur()');
     await settled();
-    await sleep(500);
+    await sleep(600);
+  }
+
+  async function waitEditorReady() {
+    await page.until(`document.querySelector('app-editor-panel')`);
+    await sleep(900);
+    await settled();
+    await page.eval('document.activeElement?.blur()');
+    await sleep(250);
   }
 
   const png = (name) => join(work, `${name}.png`);
 
   const scenes = {
+    /** Hero: 3-pane library with ratings, colour dots, EXIF histogram & Edit CTA. */
     async library() {
-      await open(WIDE, { 'layout.inspector': true, 'grid.tileWidth': 220 });
+      await open(WIDE, { 'layout.inspector': true, 'grid.tileWidth': 224 });
       await unfold('2026', '2025', '2024');
-      await select('PHC_1310.jpg');
+      await select('PHC_1921.jpg');
     },
-    async 'large-view'() {
-      await open(LARGE, { 'layout.inspector': true, 'grid.tileWidth': 160 });
-      await select('PHC_1221.jpg');
+
+    /** Live WebGL2 Edit Panel: Light sliders + 3-Way Color Grading wheels + Actions count. */
+    async 'edit-panel'() {
+      await open(LARGE, {
+        'layout.inspector': true,
+        'layout.inspectorWidth': 396,
+        'grid.tileWidth': 160,
+        'viewer.filmstrip': true,
+      });
+      await select('PHC_1921.jpg');
       await large();
+      await page.key('e');
+      await waitEditorReady();
+      // Open 3-Way Color Grading right below Light so sliders + 3 color wheels shine together
+      await click(`document.querySelectorAll('app-editor-panel .group-head')[2]`);
+      // Scroll panel slightly so Light + Color Grading wheels are framed cleanly
+      await page.eval(`(() => {
+        const sc = document.querySelector('app-editor-panel .panel-scroll');
+        if (sc) sc.scrollTop = 190;
+      })()`);
+      await sleep(500);
+      await page.eval('document.activeElement?.blur()');
     },
-    async light() {
-      await open(WIDE, { 'appearance.theme': 'light', 'grid.tileWidth': 300 });
-      await unfold('2025');
-      await show('2025');
-      await select('PHC_1622.jpg');
-      const at = await rect(`document.querySelector('app-photo-grid img[alt="PHC_1622.jpg"]')`);
-      await page.mouse(at.x, at.y, true, 'right');
-      await page.until(`document.querySelector('app-context-menu [role="menu"]')`);
+
+    /** Portrait Studio (Pro mode) + live Split Compare (Original vs Edited) right on the stage. */
+    async 'portrait-studio'() {
+      await open(LARGE, {
+        'layout.inspector': true,
+        'layout.inspectorWidth': 396,
+        'grid.tileWidth': 160,
+        'viewer.filmstrip': true,
+      });
+      await select('PHC_2041.jpg');
+      await large();
+      await page.key('e');
+      await waitEditorReady();
+      // Hide spot-heal circle pins so the Split Compare line on her face is razor-clean
+      await page.key('Q', 8);
+      await sleep(200);
+      // Switch to Portrait sub-tab
+      await click(`document.getElementById('pc-ed-subtab-portrait')`);
+      await sleep(400);
+      // Switch Portrait Studio to Pro mode & select Studio style
+      await click(`document.querySelectorAll('app-portrait-panel .mode-tab')[1]`);
+      await sleep(250);
+      await click(`document.querySelectorAll('app-portrait-panel .style-chip')[1]`);
+      await sleep(250);
+      // Turn on live Split Compare right on the photo stage!
+      await click(`document.querySelectorAll('app-editor-panel .compare-btn')[1]`);
+      await sleep(700);
+      await page.eval('document.activeElement?.blur()');
+      await sleep(250);
+    },
+
+    /** Auto-detected FaceMesh Vector Masks + live Mask Overlay (O) on portrait. */
+    async 'masks-retouch'() {
+      await open(LARGE, {
+        'layout.inspector': true,
+        'layout.inspectorWidth': 396,
+        'grid.tileWidth': 160,
+        'viewer.filmstrip': true,
+      });
+      await select('PHC_2041.jpg');
+      await large();
+      await page.key('e');
+      await waitEditorReady();
+      // Hide spot-heal circle pins so the FaceMesh skin mask overlay stands out cleanly
+      await page.key('Q', 8);
+      await sleep(200);
+      // Switch to Masks sub-tab and select "Skin smoothing" (first mask)
+      await click(`document.getElementById('pc-ed-subtab-masks')`);
+      await sleep(450);
+      await click(`document.querySelectorAll('app-mask-panel .mask-select')[0]`);
+      await sleep(300);
+      // Toggle mask overlay (O) to show FaceMesh vector precision on the stage
+      await page.key('o');
+      await sleep(600);
+      await page.eval('document.activeElement?.blur()');
       await sleep(200);
     },
-    /** Justified rows and nothing else. */
+
+    /** Light colour scheme with right-click context menu. */
+    async light() {
+      await open(WIDE, { 'appearance.theme': 'light', 'grid.tileWidth': 280 });
+      await unfold('2026', '2025');
+      await select('PHC_1994.jpg');
+      const at = await rect(`document.querySelector('app-photo-grid img[alt="PHC_1994.jpg"]')`);
+      await page.mouse(at.x, at.y, true, 'right');
+      await page.until(`document.querySelector('app-context-menu [role="menu"]')`);
+      await sleep(250);
+    },
+
+    /** Justified rows and nothing else (J + H). */
     async focus() {
-      await open(WIDE, { 'grid.justified': true, 'grid.names': false, 'grid.badges': false, 'grid.tileWidth': 400 });
+      await open(WIDE, { 'grid.justified': true, 'grid.names': false, 'grid.badges': false, 'grid.tileWidth': 380 });
       await page.key('h');
       await sleep(600);
       await settled();
     },
+
+    /** Keyboard shortcuts dialog (?). */
     async shortcuts() {
-      await open(WIDE, { 'grid.tileWidth': 220 });
+      await open(WIDE, { 'grid.tileWidth': 224 });
       await page.key('?', 8);
       await page.until(`document.querySelector('dialog[open], [role="dialog"]')`);
       await sleep(300);
     },
+
     /** Three phones side by side on the background of the page. */
     async phone() {
       const settings = { 'grid.tileWidth': 160, 'viewer.filmstrip': true };
       await page.touch(true);
       await open(PHONE, settings);
       await page.shot(png('phone-1'));
-      await select('PHC_1383.jpg');
+      await select('PHC_2041.jpg');
       await large();
       await page.shot(png('phone-2'));
       await open(PHONE, settings);
@@ -197,15 +292,28 @@ try {
     await scene();
     await page.shot(png(name));
     const run = (width, out) =>
-      execFileSync('cwebp', ['-quiet', '-q', '82', '-m', '6', '-sharp_yuv', '-resize', width, '0', png(name), '-o', join(folder, out)]);
+      execFileSync('cwebp', ['-quiet', '-q', '84', '-m', '6', '-sharp_yuv', '-resize', width, '0', png(name), '-o', join(folder, out)]);
     if (!only || only.includes(name)) {
       run('2560', `${name}.webp`);
       run('1280', `${name}-1280.webp`);
     }
     if (keep) execFileSync('cp', [png(name), folder]);
     if (name === 'library') {
-      // the picture for links in chats and social networks
-      execFileSync('magick', [png(name), '-resize', '1200x', '-gravity', 'north', '-crop', '1200x630+0+0', '+repage', '-colors', '255', '-define', 'png:compression-level=9', `PNG8:${join(folder, 'og.png')}`]);
+      execFileSync('magick', [
+        png(name),
+        '-resize',
+        '1200x',
+        '-gravity',
+        'north',
+        '-crop',
+        '1200x630+0+0',
+        '+repage',
+        '-colors',
+        '255',
+        '-define',
+        'png:compression-level=9',
+        `PNG8:${join(folder, 'og.png')}`,
+      ]);
     }
   }
   if (page.problems.length) console.warn('The app reported:', [...new Set(page.problems)]);

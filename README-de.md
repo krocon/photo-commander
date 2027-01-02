@@ -7,7 +7,7 @@ Katalog-Datenbank und mit **absolutem Original-Schutz**. Original-Fotodateien we
 gelöscht – Bewertungen, Entwicklungs-Varianten und Bearbeitungen liegen in kompakten, menschenlesbaren
 JSON-Seitendateien direkt neben deinen Fotos.
 
-![Photo Commander: links der Ordnerbaum, in der Mitte die Fotos als Raster, rechts die Infos zum gewählten Foto](site/img/library.webp)
+![Photo Commander: links der Ordnerbaum, in der Mitte das bewertete Foto-Raster mit Farblabels, rechts Live-RGB-Histogramm, EXIF-Infos und Bearbeiten-Button](site/img/library.webp)
 
 Ein Rust-Kern, drei Einsatzarten:
 
@@ -68,6 +68,22 @@ Ein Rust-Kern, drei Einsatzarten:
 Bewusst nicht enthalten sind eine Katalog-Datenbank, das Löschen von Originaldateien („zum Löschen“ ist eine reine
 Filter-/Export-Markierung), Videos und Karten. RAW+JPEG-Paare und Live Photos erscheinen als einzelne Dateien, der
 Film-Teil eines Live Photos wird weggelassen.
+
+## Edit-Panel & Porträt-Studio
+
+| Live-WebGL2-Edit-Panel (`E`) | Lokales KI-Porträt-Studio (`Umschalt + P`) |
+|---|---|
+| ![Photo Commander Live-WebGL2-Edit-Panel mit Licht-Reglern, 3-Wege-Color-Grading-Farbrädern, Live-Histogramm und geordneter Aktionskette](site/img/edit-panel.webp) | ![Photo Commander Porträt-Studio im Profi-Modus mit aktivem Split-Vergleich direkt auf dem Foto](site/img/portrait-studio.webp) |
+
+| Original (unverändert) | Porträt-Studio + Optisches Bokeh (100 % lokal) |
+|---|---|
+| ![Unbearbeitetes synthetisches Original-Porträt vor der Retusche in Photo Commander](site/img/portrait/cafe-before.webp) | ![Retuschiertes Porträt aus Photo Commander: geheilte Hautunreinheiten, erhaltene Poren, aufgehellte Augen, Sklera-kalibrierte Zähne und optisches f/1.4-Bokeh](site/img/portrait/cafe-after.webp) |
+
+| 468-Punkt-FaceMesh-Masken (`O`) | Helles Schema & Kontextmenü |
+|---|---|
+| ![Photo Commander Masken-Tab mit rotem FaceMesh-Hautmasken-Overlay unter Aussparung von Brauen, Augen und Lippen](site/img/masks-retouch.webp) | ![Photo Commander im hellen Farbschema mit bewertetem Raster und vollständigem Kontextmenü](site/img/light.webp) |
+
+Den interaktiven Vorher-/Nachher-Slider findest du auf der [Produktseite](https://krocon.de/products/photo-commander/#portrait).
 
 ## Installation
 

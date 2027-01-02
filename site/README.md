@@ -78,8 +78,9 @@ node site/tools/shots.mjs http://127.0.0.1:4898/ site/img        # im zweiten Te
 - `shots.mjs <URL> <Ordner> [--only library,light] [--png]` startet ein eigenes Chrome ohne Fenster und schreibt je Bild
   `<name>.webp` (2560 px) und `<name>-1280.webp`, dazu `og.png`. Es braucht `cwebp` und `magick`; ein anderes Chrome nennt die
   Variable `CHROME`. Welche Fotos ausgewählt sind, steht im Skript bei den Szenen.
-- Die Szenen: `library`, `large-view`, `light`, `focus`, `shortcuts`, `phone`.
-- `img/family/`: je Produkt ein Bild (800 × 500) und das Symbol, übernommen aus den `site/`-Ordnern der anderen Projekte. Bei Comic
+- Die Szenen: `library`, `edit-panel`, `portrait-studio`, `masks-retouch`, `light`, `focus`, `shortcuts`, `phone`.
+- `img/portrait/`: 4 echte Vorher-/Nachher-Paare (`cafe`, `closeup`, `outdoor`, `glasses`), gerendert über die Rust-/WebGL2-Porträt-Pipeline von Photo Commander auf rein synthetischen Porträts.
+- `img/family/`: je Produkt ein Bild (800 × 500) und das Symbol, übernommen aus den `site/`-Ordnern der anderen Projekte (inkl. Tool Commander). Bei Comic
   Commander nur die selbst gezeichneten Comics verwenden.
 
 ## Hinweise

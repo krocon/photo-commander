@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Photo Commander – fast photo viewer &amp; non-destructive developer that never touches your originals</title>
+    <title>Photo Commander – fast photo viewer, non-destructive RAW developer &amp; local AI portrait studio</title>
     <meta name="description" content="A fast photo viewer, non-destructive RAW developer and offline AI portrait studio for macOS, Windows, Linux, Docker/Unraid and MCP AI agents. Original photo files are never modified or deleted. Free and open source (MIT)." />
     <link rel="canonical" href="https://krocon.de/products/photo-commander/" />
     <meta name="theme-color" content="#121316" />
@@ -15,7 +15,7 @@
     <meta property="og:image" content="https://krocon.de/products/photo-commander/img/og.png" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
-    <meta property="og:image:alt" content="The photo grid of Photo Commander with the folder tree and the photo information" />
+    <meta property="og:image:alt" content="Photo Commander library view with folder tree, rated photo grid, live RGB histogram, EXIF info and Edit button" />
     <meta name="twitter:card" content="summary_large_image" />
     <link rel="icon" href="img/logo.svg" type="image/svg+xml" />
     <link rel="icon" href="img/favicon.png" type="image/png" sizes="64x64" />
@@ -42,6 +42,46 @@
         }
       }
     </script>
+    <script type="application/json" id="portrait-scenes">
+      {
+        "cafe": {
+          "title": "PHC_2041.jpg · Studio Beauty Suite + Optical Bokeh",
+          "detail": "Auto-detected 468-point FaceMesh retouching paired with local subject separation for creamy f/1.4 background blur.",
+          "before": "img/portrait/cafe-before.webp",
+          "after": "img/portrait/cafe-after.webp",
+          "altBefore": "Original unedited café portrait showing natural skin blemishes, under-eye shadows, warm natural teeth and a moderately sharp street background.",
+          "altAfter": "Retouched café portrait rendered by Photo Commander: blemishes healed, natural pores preserved, eyes brightened with catchlights, sclera-calibrated teeth whitening and creamy optical f/1.4 bokeh background.",
+          "ops": ["spotHeal (7)", "skinSmooth · freq-sep", "underEyes", "eyes + catchlight", "teeth · sclera-cal", "3D dodge & burn", "portraitBokeh f/1.4"]
+        },
+        "closeup": {
+          "title": "PHC_2041.jpg (1:1 Crop) · Frequency-Separated Skin, Eyes & Teeth",
+          "detail": "2-band Oklab cross-bilateral smoothing evens blotchy tone while keeping real skin pores crisp. Blemishes heal via illumination-matched Oklab planes.",
+          "before": "img/portrait/closeup-before.webp",
+          "after": "img/portrait/closeup-after.webp",
+          "altBefore": "1:1 close-up of the original unedited face showing skin pores, forehead and chin blemishes, cheek redness, under-eye shadows and warmer teeth.",
+          "altAfter": "1:1 close-up rendered by Photo Commander: skin pores preserved, blemishes seamlessly healed, under-eye shadows lifted, crisp eye clarity and natural ivory teeth.",
+          "ops": ["spotHeal · Oklab plane", "skinSmooth · 65% texture", "underEyes lift", "iris clarity", "catchlight", "teeth · sclera-cal"]
+        },
+        "outdoor": {
+          "title": "PHC_2042.jpg · Wrinkle Valley Lift, Bokeh & 3-Way Grade",
+          "detail": "Selective valley lifting softens harsh lines without erasing natural character, paired with background separation and cinematic 3-way colour grading.",
+          "before": "img/portrait/outdoor-before.webp",
+          "after": "img/portrait/outdoor-after.webp",
+          "altBefore": "Original outdoor street portrait of a man in flat overcast daylight with forehead lines, under-eye circles and a readable stone-and-glass street behind him.",
+          "altAfter": "Retouched outdoor portrait rendered by Photo Commander: forehead lines and under-eyes lifted naturally, stubble preserved, warm editorial colour grade and f/1.4 background bokeh.",
+          "ops": ["wrinkleReduce · 5 zones", "underEyes", "skinSmooth", "3D dodge & burn", "colorGrading · 3-way", "portraitBokeh f/1.4"]
+        },
+        "glasses": {
+          "title": "PHC_2043.jpg · Dual-Lens Glasses Glare & Natural Glow",
+          "detail": "Automatic lens detection lifts distracting window reflections from eyeglasses while keeping eyes, freckles and natural warmth intact.",
+          "before": "img/portrait/glasses-before.webp",
+          "after": "img/portrait/glasses-after.webp",
+          "altBefore": "Original indoor window portrait of a smiling woman wearing eyeglasses with visible lens glare and a sharp bookshelf background.",
+          "altAfter": "Retouched window portrait rendered by Photo Commander: lens glare softened automatically, eyes and smile brightened naturally and bookshelf softly blurred.",
+          "ops": ["glasses · 2 lenses", "eyes + iris", "teeth · natural", "skinTone balance", "portraitBokeh"]
+        }
+      }
+    </script>
   </head>
   <body>
     <a class="skip" href="#main">Skip to the content</a>
@@ -61,6 +101,10 @@
       <symbol id="i-window" viewBox="0 0 24 24"><path d="M4 5h16v14H4zM4 9.5h16M7 7.3h.01M9.5 7.3h.01" /></symbol>
       <symbol id="i-terminal" viewBox="0 0 24 24"><path d="M4 5h16v14H4zM7.5 9.5l3 2.5-3 2.5M12.5 15h4" /></symbol>
       <symbol id="i-server" viewBox="0 0 24 24"><path d="M4 5h16v6H4zM4 13h16v6H4zM7.5 8h.01M7.5 16h.01M11 8h5.5M11 16h5.5" /></symbol>
+      <symbol id="i-split" viewBox="0 0 24 24"><path d="M9 8l-4 4 4 4M15 8l4 4-4 4" /></symbol>
+      <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6z" /><circle cx="12" cy="12" r="2.5" /></symbol>
+      <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="1.5" /><path d="M8 11V7.5a4 4 0 0 1 8 0V11" /></symbol>
+      <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18" /></symbol>
     </svg>
 
     <header class="top">
@@ -68,6 +112,7 @@
         <a class="logo" href="https://krocon.de/products/" aria-label="All products of krocon"><img src="img/logo.svg" width="28" height="28" alt="" /></a>
         <ul class="links">
           <li><a href="#highlights"><span class="tag-link label">Highlights</span></a></li>
+          <li><a href="#portrait"><span class="tag-link label">Portrait</span></a></li>
           <li><a href="#screenshots"><span class="tag-link label">Screenshots</span></a></li>
           <li><a href="#get-it"><span class="tag-link label">Get it</span></a></li>
           <li><a href="#family"><span class="tag-link label">Family</span></a></li>
@@ -83,6 +128,7 @@
             <div class="sheet">
               <ul class="label">
                 <li><a href="#highlights">Highlights</a></li>
+                <li><a href="#portrait">Portrait</a></li>
                 <li><a href="#screenshots">Screenshots</a></li>
                 <li><a href="#get-it">Get it</a></li>
                 <li><a href="#family">Family</a></li>
@@ -100,18 +146,21 @@
         <div class="col">
           <header class="head">
             <p class="label"><span class="faint">01 /</span> Overview</p>
-            <p class="label note">Photo viewer &amp; non-destructive developer · macOS, Windows, Linux, Docker, MCP</p>
+            <p class="label note">Photo viewer, RAW developer &amp; local AI portrait studio · macOS, Windows, Linux, Docker, MCP</p>
           </header>
           <div class="hero">
-            <img class="app-icon" src="img/logo.svg" width="112" height="112" alt="" />
+            <div class="icon-stage">
+              <img class="app-icon" src="img/logo.svg" width="112" height="112" alt="" />
+            </div>
             <p class="who"><span class="num label">01</span><span class="name">Photo <span class="accent">Commander</span></span></p>
             <h1>All your photos. <span class="accent">Untouched.</span></h1>
-            <p class="lead">A fast photo viewer and non-destructive developer for the folders you already have. Browse thousands of RAWs, cull and compare, retouch portraits with local AI, and export — while every original photo stays strictly untouched.</p>
+            <p class="lead">A fast photo viewer, non-destructive RAW developer and offline AI portrait studio for the folders you already have. Cull thousands of shots, develop at 60 fps in WebGL2, retouch portraits locally and export — while every original file stays strictly untouched.</p>
             <div class="actions">
               <a class="btn primary" href="#get-it" data-download><svg class="icon" aria-hidden="true"><use href="#i-download" /></svg> <span>Download <span data-version>2.0.1</span></span></a>
               <div class="cells label">
-                <a href="https://github.com/krocon/photo-commander/blob/main/README.md"><svg class="icon" aria-hidden="true"><use href="#i-book" /></svg> Documentation</a>
-                <a href="https://github.com/krocon/photo-commander" aria-label="Photo Commander on GitHub"><svg class="icon" aria-hidden="true"><use href="#i-github" /></svg></a>
+                <a href="#portrait"><svg class="icon" aria-hidden="true"><use href="#i-split" /></svg> Portrait</a>
+                <a href="https://github.com/krocon/photo-commander/blob/main/README.md"><svg class="icon" aria-hidden="true"><use href="#i-book" /></svg> Docs</a>
+                <a class="icon-only" href="https://github.com/krocon/photo-commander" aria-label="Photo Commander on GitHub"><svg class="icon" aria-hidden="true"><use href="#i-github" /></svg></a>
               </div>
             </div>
             <div class="system">
@@ -129,13 +178,33 @@
               <a href="https://www.linkedin.com/sharing/share-offsite/?url=https%3A%2F%2Fkrocon.de%2Fproducts%2Fphoto-commander%2F" rel="noopener noreferrer" target="_blank" aria-label="Share on LinkedIn (new tab)">LinkedIn</a>
             </div>
           </div>
+
+          <dl class="specs" aria-label="Key technical specifications">
+            <div>
+              <dt class="label faint">Originals altered</dt>
+              <dd><span class="accent">0 B</span><span class="sub">Open JSON sidecars only</span></dd>
+            </div>
+            <div>
+              <dt class="label faint">Live pipeline</dt>
+              <dd>60 fps<span class="sub">Linear f32 WebGL2 ↔ Rust</span></dd>
+            </div>
+            <div>
+              <dt class="label faint">Portrait AI</dt>
+              <dd>468 pt<span class="sub">100% offline · zero cloud</span></dd>
+            </div>
+            <div>
+              <dt class="label faint">Scale</dt>
+              <dd>250k+<span class="sub">Photos in one virtual grid</span></dd>
+            </div>
+          </dl>
+
           <figure class="shot">
-              <figcaption class="cap label above"><span class="muted">The library: tree, grid, information</span><span class="faint">Fig. 01</span></figcaption>
-              <a href="img/library.webp" aria-label="Open the picture in full size: The library: tree, grid, information">
-                <img src="img/library.webp" srcset="img/library-1280.webp 1280w, img/library.webp 2560w" sizes="(min-width: 1400px) 1278px, 100vw" width="2560" height="1600" alt="Photo Commander in dark colours: the folder tree on the left, a grid of landscape photos in the middle, camera, lens, exposure and histogram of the selected photo on the right." fetchpriority="high" />
-                <span class="full label" aria-hidden="true"><svg class="icon small" aria-hidden="true"><use href="#i-expand" /></svg> Full size</span>
-              </a>
-            </figure>
+            <figcaption class="cap label above"><span class="muted">The library: tree, rated grid, live RGB histogram &amp; Edit button</span><span class="faint">Fig. 01</span></figcaption>
+            <a class="shot-link" href="img/library.webp" data-caption="The library: folder tree, rated grid, live RGB histogram, EXIF info and Edit button" aria-label="Open full-size screenshot: The library with folder tree, rated grid and photo information">
+              <img src="img/library.webp" srcset="img/library-1280.webp 1280w, img/library.webp 2560w" sizes="(min-width: 1400px) 1278px, 100vw" width="2560" height="1600" alt="Photo Commander in dark colours: the folder tree on the left, a rated grid of portrait and landscape photos in the middle, and live RGB histogram, star ratings, colour labels, EXIF metadata and prominent Edit button on the right." fetchpriority="high" />
+              <span class="full label" aria-hidden="true"><svg class="icon small" aria-hidden="true"><use href="#i-expand" /></svg> Full size</span>
+            </a>
+          </figure>
         </div>
       </section>
 
@@ -160,7 +229,7 @@
             </li>
             <li class="reveal" style="--wait: 0.12s">
               <p class="n label">03</p>
-              <h3 class="h-card">Local portrait retouching.</h3>
+              <h3 class="h-card">Local portrait studio.</h3>
               <p>Bundled pure-Rust AI models detect faces, 468 landmarks and subjects offline — no cloud, no telemetry. Zero-click sclera-calibrated teeth whitening, frequency-separated skin smoothing, under-eye &amp; wrinkle lift, spot &amp; stray-hair healing, eye/glasses glare fix, subtle face contouring and optical portrait bokeh.</p>
             </li>
             <li class="reveal" style="--wait: 0.00s">
@@ -171,7 +240,7 @@
             <li class="reveal" style="--wait: 0.06s">
               <p class="n label">05</p>
               <h3 class="h-card">Fast culling, compare &amp; batch.</h3>
-              <p>Automatic blink detection and eye-sharpness scoring help pick winners quickly. Jump to 1:1 eye zoom, compare 2–4 shots side by side with synced pan and zoom, auto-frame headshots, match looks across a series, or batch-apply presets and edits.</p>
+              <p>Automatic blink detection and eye-sharpness scoring help pick winners quickly. Jump to 1:1 eye zoom, compare 2–4 shots side by side with synced pan and zoom, auto-frame headshots, match looks across a series, or batch-apply presets and smart portrait profiles.</p>
             </li>
             <li class="reveal" style="--wait: 0.12s">
               <p class="n label">06</p>
@@ -185,8 +254,8 @@
             </li>
             <li class="reveal" style="--wait: 0.06s">
               <p class="n label">08</p>
-              <h3 class="h-card">Keyboard first &amp; tidy workspace.</h3>
-              <p>Every tool works without a mouse on customisable shortcuts (<kbd>?</kbd> lists them, <kbd>H</kbd> hides the chrome). A resizable inspector with 4 edit tabs adapts to wide screens, and the categorised settings dialog (<kbd>Mod + ,</kbd>) searches every option live.</p>
+              <h3 class="h-card">Keyboard first &amp; 4-tab editor.</h3>
+              <p>Every tool works without a mouse on customisable shortcuts (<kbd>?</kbd> lists them, <kbd>H</kbd> hides the chrome). A resizable inspector with 4 compact edit tabs (Basic, Portrait, Retouch, Masks) adapts to wide screens, and settings (<kbd>Mod + ,</kbd>) search every option live.</p>
             </li>
             <li class="reveal" style="--wait: 0.12s">
               <p class="n label">09</p>
@@ -197,52 +266,197 @@
         </div>
       </section>
 
+      <section class="sec" id="portrait" aria-labelledby="t-portrait" data-name="Portrait">
+        <div class="col">
+          <span class="tick l" aria-hidden="true"></span><span class="tick r" aria-hidden="true"></span>
+          <header class="head">
+            <p class="label"><span class="faint">03 /</span> Portrait Studio</p>
+            <p class="label note">100% offline AI · real Photo Commander renders · drag to compare</p>
+          </header>
+
+          <div class="title less row reveal">
+            <div>
+              <h2 class="h-section less" id="t-portrait">Portrait mode. <span class="accent">100% local.</span></h2>
+              <p class="lead studio-lead">Every comparison below is real output exported straight from Photo Commander’s pure-Rust portrait engine on synthetic RAW-style test portraits. Drag the divider to inspect preserved skin texture, healed blemishes, sparkling eyes, sclera-calibrated teeth and optical f/1.4 bokeh.</p>
+            </div>
+            <p class="studio-hint label faint"><kbd>Shift + P</kbd> in app · zero cloud</p>
+          </div>
+
+          <div class="studio reveal" id="portrait-lab">
+            <div class="studio-tabs" role="tablist" aria-label="Portrait retouching comparisons">
+              <button type="button" role="tab" id="pt-tab-cafe" class="studio-tab" aria-selected="true" tabindex="0" data-scene="cafe">
+                <span class="tab-n label">01</span>
+                <span class="tab-title">Studio Beauty + Bokeh</span>
+              </button>
+              <button type="button" role="tab" id="pt-tab-closeup" class="studio-tab" aria-selected="false" tabindex="-1" data-scene="closeup">
+                <span class="tab-n label">02</span>
+                <span class="tab-title">1:1 Skin, Eyes &amp; Teeth</span>
+              </button>
+              <button type="button" role="tab" id="pt-tab-outdoor" class="studio-tab" aria-selected="false" tabindex="-1" data-scene="outdoor">
+                <span class="tab-n label">03</span>
+                <span class="tab-title">Wrinkles &amp; Bokeh</span>
+              </button>
+              <button type="button" role="tab" id="pt-tab-glasses" class="studio-tab" aria-selected="false" tabindex="-1" data-scene="glasses">
+                <span class="tab-n label">04</span>
+                <span class="tab-title">Glasses Glare &amp; Glow</span>
+              </button>
+            </div>
+
+            <div class="compare-shell" role="tabpanel" id="pt-panel" aria-labelledby="pt-tab-cafe">
+              <div class="compare-stage" id="compare-stage" style="--split: 50%">
+                <div class="cmp-frame cmp-before-wrap">
+                  <img class="cmp-img cmp-before" id="cmp-before" src="img/portrait/cafe-before.webp" width="1248" height="832" alt="Original unedited café portrait showing natural skin blemishes, under-eye shadows, warm natural teeth and a moderately sharp street background." loading="lazy" decoding="async" />
+                </div>
+                <div class="cmp-frame cmp-after-wrap">
+                  <img class="cmp-img cmp-after" id="cmp-after" src="img/portrait/cafe-after.webp" width="1248" height="832" alt="Retouched café portrait rendered by Photo Commander: blemishes healed, natural pores preserved, eyes brightened with catchlights, sclera-calibrated teeth whitening and creamy optical f/1.4 bokeh background." loading="lazy" decoding="async" />
+                </div>
+                <span class="cmp-badge before label" id="cmp-badge-before" aria-hidden="true">Original</span>
+                <span class="cmp-badge after label" id="cmp-badge-after" aria-hidden="true"><i class="dot"></i> Edited<span class="badge-extra"> · 100% local</span></span>
+                <div class="cmp-divider" aria-hidden="true">
+                  <span class="cmp-handle"><svg class="icon" aria-hidden="true"><use href="#i-split" /></svg></span>
+                </div>
+                <label class="skip-title" for="portrait-split">Before and after comparison position</label>
+                <input
+                  id="portrait-split"
+                  class="cmp-range"
+                  type="range"
+                  min="0"
+                  max="100"
+                  value="50"
+                  step="1"
+                  aria-valuetext="50% original, 50% retouched"
+                />
+              </div>
+
+              <div class="compare-bar">
+                <div class="compare-meta">
+                  <p class="compare-title" id="cmp-title">PHC_2041.jpg · Studio Beauty Suite + Optical Bokeh</p>
+                  <p class="compare-detail" id="cmp-detail">Auto-detected 468-point FaceMesh retouching paired with local subject separation for creamy f/1.4 background blur.</p>
+                </div>
+                <div class="compare-controls" role="group" aria-label="Comparison view controls">
+                  <div class="split-presets">
+                    <button type="button" class="mini-btn label" data-split-set="100">Before</button>
+                    <button type="button" class="mini-btn label active" data-split-set="50">50 / 50</button>
+                    <button type="button" class="mini-btn label" data-split-set="0">After</button>
+                  </div>
+                  <button type="button" class="mini-btn peek-btn label" id="cmp-peek" title="Hold to view original">
+                    <svg class="icon small" aria-hidden="true"><use href="#i-eye" /></svg>
+                    <span>Hold original</span>
+                  </button>
+                </div>
+              </div>
+
+              <div class="compare-recipe">
+                <div class="recipe-ops">
+                  <span class="label faint">Active ops</span>
+                  <ul class="chips recipe-list" id="cmp-ops" role="list">
+                    <li>spotHeal (7)</li>
+                    <li>skinSmooth · freq-sep</li>
+                    <li>underEyes</li>
+                    <li>eyes + catchlight</li>
+                    <li>teeth · sclera-cal</li>
+                    <li>3D dodge &amp; burn</li>
+                    <li>portraitBokeh f/1.4</li>
+                  </ul>
+                </div>
+                <p class="recipe-lock label">
+                  <svg class="icon small" aria-hidden="true"><use href="#i-lock" /></svg>
+                  <span>Original untouched · JSON sidecar</span>
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <ol class="pillars" role="list">
+            <li class="reveal" style="--wait: 0.00s">
+              <p class="label faint">01 · Skin &amp; blemishes</p>
+              <h3>Pores stay real.</h3>
+              <p>2-band Oklab frequency separation smooths blotches and forehead shine without plastic blur, while Oklab illumination-matched patch healing clears spots in one click (<kbd>Q</kbd>).</p>
+            </li>
+            <li class="reveal" style="--wait: 0.05s">
+              <p class="label faint">02 · Eyes, teeth &amp; glasses</p>
+              <h3>Calibrated, never chalky.</h3>
+              <p>Teeth whitening calibrates to the subject’s own sclera and ambient warmth. Iris clarity, natural catchlights and automatic dual-lens glasses glare removal lift every gaze.</p>
+            </li>
+            <li class="reveal" style="--wait: 0.10s">
+              <p class="label faint">03 · Subject &amp; bokeh</p>
+              <h3>Optical f/1.4 depth.</h3>
+              <p>Local subject segmentation isolates hair and shoulders to soften, darken and gently desaturate busy streets or rooms — zero cloud upload, live at 60 fps.</p>
+            </li>
+            <li class="reveal" style="--wait: 0.15s">
+              <p class="label faint">04 · Quick, Pro &amp; Batch</p>
+              <h3>One click or full control.</h3>
+              <p>Use Quick mode with a master intensity slider, switch to Pro for 12 beauty stages, Auto-Headshot framing (<kbd>Shift + A</kbd>), series look matching and Smart Portrait Batch.</p>
+            </li>
+          </ol>
+
+          <figure class="shot reveal">
+            <figcaption class="cap label above"><span class="muted">Portrait Studio (Pro mode) with live Split Compare right on the photo</span><span class="faint">Fig. 02 · Shift + P</span></figcaption>
+            <a class="shot-link" href="img/portrait-studio.webp" data-caption="Portrait Studio Pro mode with live Split Compare (Original vs Edited) right inside Photo Commander" aria-label="Open full-size screenshot: Portrait Studio Pro mode with live Split Compare">
+              <img src="img/portrait-studio.webp" srcset="img/portrait-studio-1280.webp 1280w, img/portrait-studio.webp 2560w" sizes="(min-width: 1400px) 1278px, 100vw" width="2560" height="1600" alt="Photo Commander Portrait Studio in Pro mode: live vertical split comparison dividing the original and retouched portrait down the middle, with Master intensity, Natural/Studio/Editorial presets, 12 beauty stage triggers and Auto headshot framing on the right." loading="lazy" decoding="async" />
+              <span class="full label" aria-hidden="true"><svg class="icon small" aria-hidden="true"><use href="#i-expand" /></svg> Full size</span>
+            </a>
+          </figure>
+        </div>
+      </section>
+
       <section class="sec" id="screenshots" aria-label="Screenshots" data-name="Screenshots">
         <div class="col">
           <span class="tick l" aria-hidden="true"></span><span class="tick r" aria-hidden="true"></span>
           <header class="head">
-            <h2 class="label"><span class="faint">03 /</span> Screenshots</h2>
-            <p class="label note">Demo photos, rendered for this page</p>
+            <h2 class="label"><span class="faint">04 /</span> Screenshots</h2>
+            <p class="label note">Captured live from Photo Commander 2.0.1 · click any shot to zoom</p>
           </header>
+
           <figure class="shot first reveal">
-              <a href="img/large-view.webp" aria-label="Open the picture in full size: Large view with film strip">
-                <img src="img/large-view.webp" srcset="img/large-view-1280.webp 1280w, img/large-view.webp 2560w" sizes="(min-width: 1400px) 1278px, 100vw" width="2560" height="1600" alt="A single photo fills the window. Above it name and buttons, below it the film strip, on the right the information about the shot." loading="lazy" decoding="async" />
-                <span class="full label" aria-hidden="true"><svg class="icon small" aria-hidden="true"><use href="#i-expand" /></svg> Full size</span>
-              </a>
-              <figcaption class="cap label"><span class="muted">Large view with film strip</span><span class="faint">01 / 05</span></figcaption>
-            </figure>
+            <a class="shot-link" href="img/edit-panel.webp" data-caption="Live WebGL2 Edit Panel (E): Light sliders, 3-Way Color Grading wheels, live RGB histogram &amp; ordered Actions chain" aria-label="Open full-size screenshot: Live WebGL2 Edit Panel with Light sliders and 3-Way Color Grading">
+              <img src="img/edit-panel.webp" srcset="img/edit-panel-1280.webp 1280w, img/edit-panel.webp 2560w" sizes="(min-width: 1400px) 1278px, 100vw" width="2560" height="1600" alt="Photo Commander live Edit Panel in dark mode: a sunlit Dolomites mountain scene fills the viewer with film strip below, while the resizable right inspector shows the live RGB histogram, Basic/Portrait/Retouch/Masks tabs, active Light sliders, three 3-Way Color Grading wheels and Actions (11)." loading="lazy" decoding="async" />
+              <span class="full label" aria-hidden="true"><svg class="icon small" aria-hidden="true"><use href="#i-expand" /></svg> Full size</span>
+            </a>
+            <figcaption class="cap label"><span class="muted">Live WebGL2 Edit Panel: Light, 3-Way Colour Grading &amp; Actions (11)</span><span class="faint">01 / 06</span></figcaption>
+          </figure>
+
           <div class="pair">
             <figure class="shot reveal">
-              <a href="img/light.webp" aria-label="Open the picture in full size: Light colour scheme">
-                <img src="img/light.webp" srcset="img/light-1280.webp 1280w, img/light.webp 2560w" sizes="(min-width: 1400px) 639px, (min-width: 768px) 50vw, 100vw" width="2560" height="1600" alt="The same grid in the light colour scheme, with the context menu of a photo open: show large, photo info, download original, copy path." loading="lazy" decoding="async" />
+              <a class="shot-link" href="img/masks-retouch.webp" data-caption="Auto-detected FaceMesh vector masks with live red mask overlay (O) protecting eyes, brows and lips" aria-label="Open full-size screenshot: FaceMesh vector masks with live mask overlay">
+                <img src="img/masks-retouch.webp" srcset="img/masks-retouch-1280.webp 1280w, img/masks-retouch.webp 2560w" sizes="(min-width: 1400px) 639px, (min-width: 768px) 50vw, 100vw" width="2560" height="1600" alt="Photo Commander Masks tab: translucent red FaceMesh skin mask overlay on a portrait cleanly excluding eyebrows, eyes and lips, beside eight one-click auto-detection buttons and ten stacked vector masks." loading="lazy" decoding="async" />
                 <span class="full label" aria-hidden="true"><svg class="icon small" aria-hidden="true"><use href="#i-expand" /></svg> Full size</span>
               </a>
-              <figcaption class="cap label"><span class="muted">Light colours, and a menu on right click</span><span class="faint">02 / 05</span></figcaption>
+              <figcaption class="cap label"><span class="muted">468-landmark vector masks &amp; live overlay (O)</span><span class="faint">02 / 06</span></figcaption>
             </figure>
             <figure class="shot reveal">
-              <a href="img/focus.webp" aria-label="Open the picture in full size: Every photo in its own shape: J, and H hides the rest">
-                <img src="img/focus.webp" srcset="img/focus-1280.webp 1280w, img/focus.webp 2560w" sizes="(min-width: 1400px) 639px, (min-width: 768px) 50vw, 100vw" width="2560" height="1600" alt="Nothing but photos in rows of the same height, wide and tall ones side by side; all bars and side panels are hidden." loading="lazy" decoding="async" />
+              <a class="shot-link" href="img/light.webp" data-caption="Light colour scheme with rated grid and right-click context menu for tagging, variants, presets and export" aria-label="Open full-size screenshot: Light colour scheme with right-click context menu">
+                <img src="img/light.webp" srcset="img/light-1280.webp 1280w, img/light.webp 2560w" sizes="(min-width: 1400px) 639px, (min-width: 768px) 50vw, 100vw" width="2560" height="1600" alt="The photo grid in the light colour scheme with star ratings and colour labels, and an open right-click menu offering Show large, Photo info, ratings, colour labels, variants, Copy/Paste edits, Presets and Export." loading="lazy" decoding="async" />
                 <span class="full label" aria-hidden="true"><svg class="icon small" aria-hidden="true"><use href="#i-expand" /></svg> Full size</span>
               </a>
-              <figcaption class="cap label"><span class="muted">Every photo in its own shape: J, and H hides the rest</span><span class="faint">03 / 05</span></figcaption>
+              <figcaption class="cap label"><span class="muted">Light theme &amp; full right-click workflow menu</span><span class="faint">03 / 06</span></figcaption>
             </figure>
           </div>
+
           <div class="pair">
             <figure class="shot reveal">
-              <a href="img/shortcuts.webp" aria-label="Open the picture in full size: Every shortcut, one key away">
-                <img src="img/shortcuts.webp" srcset="img/shortcuts-1280.webp 1280w, img/shortcuts.webp 2560w" sizes="(min-width: 1400px) 639px, (min-width: 768px) 50vw, 100vw" width="2560" height="1600" alt="A dialog with the list of all keyboard shortcuts and a search field." loading="lazy" decoding="async" />
+              <a class="shot-link" href="img/focus.webp" data-caption="Justified gallery rows (J) with every panel and bar hidden (H)" aria-label="Open full-size screenshot: Justified gallery rows with all bars hidden">
+                <img src="img/focus.webp" srcset="img/focus-1280.webp 1280w, img/focus.webp 2560w" sizes="(min-width: 1400px) 639px, (min-width: 768px) 50vw, 100vw" width="2560" height="1600" alt="Edge-to-edge justified rows of landscape and portrait photographs with all toolbars and side panels hidden." loading="lazy" decoding="async" />
                 <span class="full label" aria-hidden="true"><svg class="icon small" aria-hidden="true"><use href="#i-expand" /></svg> Full size</span>
               </a>
-              <figcaption class="cap label"><span class="muted">Every shortcut, one key away</span><span class="faint">04 / 05</span></figcaption>
+              <figcaption class="cap label"><span class="muted">Every photo in its own shape: J, and H hides the rest</span><span class="faint">04 / 06</span></figcaption>
             </figure>
             <figure class="shot reveal">
-              <a href="img/phone.webp" aria-label="Open the picture in full size: In the browser of a phone">
-                <img src="img/phone.webp" srcset="img/phone-1280.webp 1280w, img/phone.webp 2560w" sizes="(min-width: 1400px) 639px, (min-width: 768px) 50vw, 100vw" width="2560" height="1600" alt="Three phone screens side by side: the grid, the large view and the folder tree." loading="lazy" decoding="async" />
+              <a class="shot-link" href="img/shortcuts.webp" data-caption="Every keyboard shortcut for folders, culling, editing, portrait studio and masks searchable on one screen (?)" aria-label="Open full-size screenshot: Searchable keyboard shortcuts dialog">
+                <img src="img/shortcuts.webp" srcset="img/shortcuts-1280.webp 1280w, img/shortcuts.webp 2560w" sizes="(min-width: 1400px) 639px, (min-width: 768px) 50vw, 100vw" width="2560" height="1600" alt="A wide dialog listing every keyboard shortcut across folders, view, culling, rating, viewer and editor with a live search field." loading="lazy" decoding="async" />
                 <span class="full label" aria-hidden="true"><svg class="icon small" aria-hidden="true"><use href="#i-expand" /></svg> Full size</span>
               </a>
-              <figcaption class="cap label"><span class="muted">In the browser of a phone</span><span class="faint">05 / 05</span></figcaption>
+              <figcaption class="cap label"><span class="muted">Every shortcut, one key away (?)</span><span class="faint">05 / 06</span></figcaption>
             </figure>
           </div>
+
+          <figure class="shot reveal">
+            <a class="shot-link" href="img/phone.webp" data-caption="Browse, rate and inspect your NAS photo library right in a phone browser" aria-label="Open full-size screenshot: Photo Commander in a phone browser">
+              <img src="img/phone.webp" srcset="img/phone-1280.webp 1280w, img/phone.webp 2560w" sizes="(min-width: 1400px) 1278px, 100vw" width="2560" height="1600" alt="Three phone screens side by side showing Photo Commander in a mobile browser: the rated grid, the large view with star/colour bar and Edit button, and the slide-over folder tree." loading="lazy" decoding="async" />
+              <span class="full label" aria-hidden="true"><svg class="icon small" aria-hidden="true"><use href="#i-expand" /></svg> Full size</span>
+            </a>
+            <figcaption class="cap label"><span class="muted">In any phone browser straight from your Docker or Unraid NAS</span><span class="faint">06 / 06</span></figcaption>
+          </figure>
         </div>
       </section>
 
@@ -250,7 +464,7 @@
         <div class="col">
           <span class="tick l" aria-hidden="true"></span><span class="tick r" aria-hidden="true"></span>
           <header class="head">
-            <h2 class="label"><span class="faint">04 /</span> Get it</h2>
+            <h2 class="label"><span class="faint">05 /</span> Get it</h2>
             <p class="label note">Free · MIT · No account</p>
           </header>
           <div class="option">
@@ -454,7 +668,7 @@ pnpm tauri build</code></pre>
         <div class="col">
           <span class="tick l" aria-hidden="true"></span><span class="tick r" aria-hidden="true"></span>
           <header class="head">
-            <p class="label"><span class="faint">05 /</span> Family</p>
+            <p class="label"><span class="faint">06 /</span> Family</p>
             <p class="label note">By the same author</p>
           </header>
           <div class="title less row reveal">
@@ -462,8 +676,20 @@ pnpm tauri build</code></pre>
             <a class="link label" href="https://krocon.de/products/">All products <svg class="icon small" aria-hidden="true"><use href="#i-out" /></svg></a>
           </div>
           <ul class="family" role="list">
+            <li class="featured" style="--c: #38bdf8; --on-dark: #38bdf8; --on-light: #0369a1">
+              <div class="bar"><span class="num label">01</span><p class="label">Suite toolbox</p></div>
+              <div class="feat-body">
+                <div class="pic"><img src="img/family/tool-commander.webp" width="800" height="500" alt="Tool Commander in dark colours: all Commander desktop apps on the left, installed versions, instant rollback and SHA-256 verified release details on the right." loading="lazy" decoding="async" /></div>
+                <div class="feat-copy">
+                  <img class="own" src="img/family/tool-commander-icon.svg" width="56" height="56" alt="" loading="lazy" decoding="async" />
+                  <h3 class="name"><a href="https://krocon.de/products/tool-commander/">Tool <span>Commander</span></a></h3>
+                  <p class="text">One native tray toolbox to discover, install, SHA-256 verify, update in one click and roll back every Commander app — plus a Projects Hub for your local Git repos.</p>
+                  <p class="more label muted" aria-hidden="true">Explore Tool Commander <svg class="icon small" aria-hidden="true"><use href="#i-out" /></svg></p>
+                </div>
+              </div>
+            </li>
             <li style="--c: #8ea2ff; --on-dark: #8ea2ff; --on-light: #2a34c0">
-              <div class="bar"><span class="num label">01</span><p class="label">File manager</p></div>
+              <div class="bar"><span class="num label">02</span><p class="label">File manager</p></div>
               <div class="pic"><img src="img/family/files-and-folders.webp" width="800" height="500" alt="Files and Folders in dark colours: two panels with files side by side." loading="lazy" decoding="async" /></div>
               <img class="own" src="img/family/files-and-folders-icon.webp" width="56" height="56" alt="" loading="lazy" decoding="async" />
               <h3 class="name"><a href="https://krocon.de/products/fnf/">Files and <span>Folders</span></a></h3>
@@ -471,31 +697,15 @@ pnpm tauri build</code></pre>
               <p class="more label muted" aria-hidden="true">Explore Files and Folders <svg class="icon small" aria-hidden="true"><use href="#i-out" /></svg></p>
             </li>
             <li style="--c: #f472d0; --on-dark: #f472d0; --on-light: #a3118a">
-              <div class="bar"><span class="num label">02</span><p class="label">Comics</p></div>
+              <div class="bar"><span class="num label">03</span><p class="label">Comics</p></div>
               <div class="pic"><img src="img/family/comic-commander.webp" width="800" height="500" alt="Comic Commander: rows of drawn comic covers." loading="lazy" decoding="async" /></div>
               <img class="own tile" src="img/family/comic-commander-icon.svg" width="56" height="56" alt="" loading="lazy" decoding="async" />
               <h3 class="name"><a href="https://krocon.de/products/comiccommander/">Comic <span>Commander</span></a></h3>
               <p class="text">Shows your comic collection as a wall of covers and opens the books in a built-in reader.</p>
               <p class="more label muted" aria-hidden="true">Explore Comic Commander <svg class="icon small" aria-hidden="true"><use href="#i-out" /></svg></p>
             </li>
-            <li style="--c: #facc15; --on-dark: #facc15; --on-light: #7a5b00">
-              <div class="bar"><span class="num label">03</span><p class="label">Screenshots</p></div>
-              <div class="pic"><img src="img/family/screenshot-commander.webp" width="800" height="500" alt="Screenshot Commander: a screenshot with an arrow, a highlight and a red note." loading="lazy" decoding="async" /></div>
-              <img class="own" src="img/family/screenshot-commander-icon.svg" width="56" height="56" alt="" loading="lazy" decoding="async" />
-              <h3 class="name"><a href="https://krocon.de/products/screenshot-commander/">Screenshot <span>Commander</span></a></h3>
-              <p class="text">Press a shortcut, drag over an area, mark it up and paste the picture where you need it.</p>
-              <p class="more label muted" aria-hidden="true">Explore Screenshot Commander <svg class="icon small" aria-hidden="true"><use href="#i-out" /></svg></p>
-            </li>
-            <li style="--c: #7dd3fc; --on-dark: #7dd3fc; --on-light: #0b6a99">
-              <div class="bar"><span class="num label">04</span><p class="label">Text editor</p></div>
-              <div class="pic"><img src="img/family/editlicious.webp" width="800" height="500" alt="editlicious: source code with search hits marked in yellow." loading="lazy" decoding="async" /></div>
-              <img class="own" src="img/family/editlicious-icon.svg" width="56" height="56" alt="" loading="lazy" decoding="async" />
-              <h3 class="name"><a href="https://krocon.de/products/editlicious/">edit<span>licious</span></a></h3>
-              <p class="text">A calm, keyboard-first text editor that opens huge files.</p>
-              <p class="more label muted" aria-hidden="true">Explore editlicious <svg class="icon small" aria-hidden="true"><use href="#i-out" /></svg></p>
-            </li>
             <li style="--c: #a5b4fc; --on-dark: #a5b4fc; --on-light: #4338ca">
-              <div class="bar"><span class="num label">05</span><p class="label">Development</p></div>
+              <div class="bar"><span class="num label">04</span><p class="label">Development</p></div>
               <div class="pic"><img src="img/family/dev-commander.webp" width="800" height="500" alt="Dev Commander: project tree, editor and Git log in dark colours." loading="lazy" decoding="async" /></div>
               <img class="own" src="img/family/dev-commander-icon.svg" width="56" height="56" alt="" loading="lazy" decoding="async" />
               <h3 class="name"><a href="https://krocon.de/products/dev-commander/">Dev <span>Commander</span></a></h3>
@@ -503,7 +713,7 @@ pnpm tauri build</code></pre>
               <p class="more label muted" aria-hidden="true">Explore Dev Commander <svg class="icon small" aria-hidden="true"><use href="#i-out" /></svg></p>
             </li>
             <li style="--c: #fb923c; --on-dark: #fb923c; --on-light: #a34400">
-              <div class="bar"><span class="num label">06</span><p class="label">System monitor</p></div>
+              <div class="bar"><span class="num label">05</span><p class="label">System monitor</p></div>
               <div class="pic"><img src="img/family/task-commander.webp" width="800" height="500" alt="Task Commander: tiles with processor, graphics, memory, disk and network load." loading="lazy" decoding="async" /></div>
               <img class="own" src="img/family/task-commander-icon.svg" width="56" height="56" alt="" loading="lazy" decoding="async" />
               <h3 class="name"><a href="https://krocon.de/products/task-commander/">Task <span>Commander</span></a></h3>
@@ -511,7 +721,7 @@ pnpm tauri build</code></pre>
               <p class="more label muted" aria-hidden="true">Explore Task Commander <svg class="icon small" aria-hidden="true"><use href="#i-out" /></svg></p>
             </li>
             <li style="--c: #4ade80; --on-dark: #4ade80; --on-light: #0b7a36">
-              <div class="bar"><span class="num label">07</span><p class="label">SQL client</p></div>
+              <div class="bar"><span class="num label">06</span><p class="label">SQL client</p></div>
               <div class="pic"><img src="img/family/schema-commander.webp" width="800" height="500" alt="Schema Commander: tables on the left, an SQL query and its rows on the right." loading="lazy" decoding="async" /></div>
               <img class="own" src="img/family/schema-commander-icon.png" width="56" height="56" alt="" loading="lazy" decoding="async" />
               <h3 class="name"><a href="https://krocon.de/products/schema-commander/">Schema <span>Commander</span></a></h3>
@@ -519,7 +729,7 @@ pnpm tauri build</code></pre>
               <p class="more label muted" aria-hidden="true">Explore Schema Commander <svg class="icon small" aria-hidden="true"><use href="#i-out" /></svg></p>
             </li>
             <li style="--c: #f87171; --on-dark: #f87171; --on-light: #b42318">
-              <div class="bar"><span class="num label">08</span><p class="label">Log viewer</p></div>
+              <div class="bar"><span class="num label">07</span><p class="label">Log viewer</p></div>
               <div class="pic"><img src="img/family/log-commander.webp" width="800" height="500" alt="Log Commander: a dashboard with coloured bars per minute and a pie of the log levels." loading="lazy" decoding="async" /></div>
               <img class="own" src="img/family/log-commander-icon.png" width="56" height="56" alt="" loading="lazy" decoding="async" />
               <h3 class="name"><a href="https://krocon.de/products/log-commander/">Log <span>Commander</span></a></h3>
@@ -527,7 +737,7 @@ pnpm tauri build</code></pre>
               <p class="more label muted" aria-hidden="true">Explore Log Commander <svg class="icon small" aria-hidden="true"><use href="#i-out" /></svg></p>
             </li>
             <li style="--c: #5eead4; --on-dark: #5eead4; --on-light: #0b7468">
-              <div class="bar"><span class="num label">09</span><p class="label">LAN scanner</p></div>
+              <div class="bar"><span class="num label">08</span><p class="label">LAN scanner</p></div>
               <div class="pic"><img src="img/family/network-commander.webp" width="800" height="500" alt="Network Commander: a list of devices with addresses and names, details of one on the right." loading="lazy" decoding="async" /></div>
               <img class="own" src="img/family/network-commander-icon.svg" width="56" height="56" alt="" loading="lazy" decoding="async" />
               <h3 class="name"><a href="https://krocon.de/products/network-commander/">Network <span>Commander</span></a></h3>
@@ -542,7 +752,7 @@ pnpm tauri build</code></pre>
         <div class="col">
           <span class="tick l" aria-hidden="true"></span><span class="tick r" aria-hidden="true"></span>
           <header class="head">
-            <p class="label"><span class="faint">06 /</span> Get started</p>
+            <p class="label"><span class="faint">07 /</span> Get started</p>
             <p class="label note">Free and open source</p>
           </header>
           <div class="close">
@@ -561,13 +771,14 @@ pnpm tauri build</code></pre>
         <div class="foot">
           <div class="about">
             <img src="img/logo.svg" width="40" height="40" alt="" />
-            <p>A fast photo viewer and non-destructive developer that never touches your originals — for desktop, NAS and AI agents.</p>
+            <p>A fast photo viewer, non-destructive RAW developer and offline AI portrait studio that never touches your originals — for desktop, NAS and AI agents.</p>
             <a class="label" href="https://krocon.de">By Marc Kronberg · krocon.de</a>
           </div>
           <nav aria-label="This page">
             <h2>This page</h2>
             <ul>
               <li><a href="#highlights">Highlights</a></li>
+              <li><a href="#portrait">Portrait Studio</a></li>
               <li><a href="#screenshots">Screenshots</a></li>
               <li><a href="#get-it">Get it</a></li>
               <li><a href="#family">Family</a></li>
@@ -606,5 +817,18 @@ pnpm tauri build</code></pre>
         <p class="bottom label"><span>© 2026–2027 Marc Kronberg</span><span>No cookies · No trackers</span></p>
       </div>
     </footer>
+
+    <dialog class="lightbox" id="lightbox" aria-labelledby="lb-caption">
+      <div class="lb-head">
+        <p class="label muted" id="lb-caption"></p>
+        <div class="lb-actions">
+          <a class="lb-open label" id="lb-raw" href="#" target="_blank" rel="noopener">Open raw <svg class="icon small" aria-hidden="true"><use href="#i-out" /></svg></a>
+          <button type="button" class="lb-close" id="lb-close" aria-label="Close full-size view"><svg class="icon" aria-hidden="true"><use href="#i-close" /></svg></button>
+        </div>
+      </div>
+      <div class="lb-stage">
+        <img id="lb-img" alt="" />
+      </div>
+    </dialog>
   </body>
 </html>

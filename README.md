@@ -6,7 +6,7 @@ A fast photo viewer and non-destructive photo manager that works directly on you
 database, and **strict original protection**. Original photo files are never modified, renamed or deleted — tags,
 development variants and edits live in small, human-readable JSON sidecar files alongside your photos.
 
-![Photo Commander: the folder tree on the left, the photos as a grid, information about the selected photo on the right](site/img/library.webp)
+![Photo Commander: folder tree on the left, rated photo grid with colour labels in the middle, live RGB histogram, EXIF info and Edit button on the right](site/img/library.webp)
 
 One Rust core, three ways to run it:
 
@@ -66,6 +66,22 @@ One Rust core, three ways to run it:
 By design, it has no catalogue database, no deleting of original files (“rejected” is a non-destructive filter/export
 flag), no videos and no maps. RAW + JPEG pairs and Live Photos appear as separate files; the film part of a Live Photo
 is left out.
+
+## Edit Panel & Portrait Studio
+
+| Live WebGL2 Edit Panel (`E`) | Offline AI Portrait Studio (`Shift + P`) |
+|---|---|
+| ![Photo Commander live WebGL2 Edit Panel with Light sliders, 3-Way Colour Grading wheels, live RGB histogram and ordered Actions chain](site/img/edit-panel.webp) | ![Photo Commander Portrait Studio Pro mode with live Split Compare dividing original and retouched portrait right on the stage](site/img/portrait-studio.webp) |
+
+| Original (untouched) | Portrait Studio + Optical Bokeh (100 % local) |
+|---|---|
+| ![Original unedited synthetic portrait before Photo Commander retouching](site/img/portrait/cafe-before.webp) | ![Retouched portrait exported by Photo Commander: healed blemishes, preserved skin pores, brightened eyes, sclera-calibrated teeth and optical f/1.4 bokeh](site/img/portrait/cafe-after.webp) |
+
+| 468-Landmark FaceMesh Masks (`O`) | Light Theme & Context Menu |
+|---|---|
+| ![Photo Commander Masks tab with translucent red FaceMesh skin mask overlay excluding eyebrows, eyes and lips](site/img/masks-retouch.webp) | ![Photo Commander in light mode with rated grid and full right-click menu](site/img/light.webp) |
+
+Try the interactive before/after slider on the [product page](https://krocon.de/products/photo-commander/#portrait).
 
 ## Installation
 
